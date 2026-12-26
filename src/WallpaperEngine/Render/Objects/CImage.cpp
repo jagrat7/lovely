@@ -38,12 +38,6 @@ using namespace WallpaperEngine::Data::Utils;
 extern float g_Time;
 
 namespace {
-glm::vec2 rotateVec2 (const glm::vec2& value, float angle) {
-    const float cosAngle = std::cos (angle);
-    const float sinAngle = std::sin (angle);
-    return { value.x * cosAngle - value.y * sinAngle, value.x * sinAngle + value.y * cosAngle };
-}
-
 bool isMagentaNeonTint (const glm::vec3& color) { return color.r > 0.55f && color.g < 0.25f && color.b > 0.45f; }
 
 std::optional<glm::vec3> findMagentaCompositeTint (const Image& image, const std::vector<int>& skippedEffectIds) {
@@ -83,21 +77,21 @@ std::optional<glm::vec3> findMagentaCompositeTint (const Image& image, const std
 CImage::ResolvedTransform CImage::localTransform (const Object& object) {
     glm::vec3 origin = object.origin->value->getVec3 ();
     glm::vec3 scale = glm::vec3 (1.0f);
-    float angle = 0.0f;
+    glm::vec3 angles = glm::vec3 (0.0f);
 
     if (object.is<Image> ()) {
 	const auto* image = object.as<Image> ();
 	scale = image->scale->value->getVec3 ();
-	angle = image->angles->value->getVec3 ().z;
+	angles = image->angles->value->getVec3 ();
     } else if (object.is<Text> ()) {
 	const auto* text = object.as<Text> ();
 	scale = text->scale->value->getVec3 ();
     } else {
 	scale = object.groupScale->value->getVec3 ();
-	angle = object.groupAngles->value->getVec3 ().z;
+	angles = object.groupAngles->value->getVec3 ();
     }
 
-    return { origin, scale, angle };
+    return { origin, scale, EngineUniforms::layerRotation (angles) };
 }
 
 CImage::ResolvedTransform CImage::resolveTransform (const Object& object) const {
@@ -127,13 +121,9 @@ CImage::ResolvedTransform CImage::resolveTransform (const Object& object) const 
     // transform, then fold each child onto its already-resolved parent.
     ResolvedTransform resolved = localTransform (*chain[count - 1]);
     for (int i = count - 2; i >= 0; --i) {
-	ResolvedTransform local = localTransform (*chain[i]);
-	const glm::vec2 offset
-	    = rotateVec2 ({ local.origin.x * resolved.scale.x, local.origin.y * resolved.scale.y }, resolved.angle);
-	local.origin.x = resolved.origin.x + offset.x;
-	local.origin.y = resolved.origin.y + offset.y;
-	local.origin.z = resolved.origin.z + local.origin.z * resolved.scale.z;
-	resolved = { local.origin, local.scale * resolved.scale, local.angle + resolved.angle };
+	const ResolvedTransform local = localTransform (*chain[i]);
+	resolved = { resolved.origin + resolved.rotation * (local.origin * resolved.scale),
+		     local.scale * resolved.scale, resolved.rotation * local.rotation };
     }
 
     return resolved;
@@ -1228,10 +1218,7 @@ void CImage::updateScenePosition (
     this->m_pos.w = sceneHeight / 2.0f - this->m_pos.w;
 }
 
-void CImage::uploadGeometryBuffers (const glm::vec2& size) {
-    // perspective:true objects sit at their authored z (e.g. 3D Earth at z=-3000);
-    // everything else renders on the z=0 plane
-    const GLfloat z = this->getImage ().perspective ? this->getImage ().origin->value->getVec3 ().z : 0.0f;
+void CImage::uploadGeometryBuffers (const glm::vec2& size, const GLfloat z) {
     GLfloat sceneSpacePosition[]
 	= { this->m_pos.x, this->m_pos.y, z, this->m_pos.x, this->m_pos.w, z, this->m_pos.z, this->m_pos.y, z,
 	    this->m_pos.z, this->m_pos.y, z, this->m_pos.x, this->m_pos.w, z, this->m_pos.z, this->m_pos.w, z };
@@ -1282,7 +1269,7 @@ void CImage::uploadGeometryBuffers (const glm::vec2& size) {
     glBufferData (GL_ARRAY_BUFFER, sizeof (texcoordCopy), texcoordCopy, GL_DYNAMIC_DRAW);
 
     this->m_sceneCenter
-	= glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, 0.0f);
+	= glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, z);
     this->m_modelViewProjectionCopy = this->getImage ().model->passthrough
 	? this->m_modelViewProjectionScreen
 	: glm::ortho<float> (0.0, size.x, 0.0, size.y);
@@ -1304,7 +1291,9 @@ CImage::ResolvedTransform CImage::updateGeometryBuffers () {
     }
 
     this->updateScenePosition (origin, size, scale, sceneWidth, sceneHeight);
-    this->uploadGeometryBuffers (size);
+    // perspective:true objects sit at their authored z (e.g. 3D Earth at z=-3000);
+    // everything else renders on the z=0 plane
+    this->uploadGeometryBuffers (size, this->getImage ().perspective ? transform.origin.z : 0.0f);
     if (this->m_isShape) {
 	this->applyShapeGeometry (transform);
     }
@@ -1370,26 +1359,22 @@ void CImage::applyShapeGeometry (const ResolvedTransform& transform) {
     const auto sceneW = static_cast<float> (this->getScene ().getWidth ());
     const auto sceneH = static_cast<float> (this->getScene ().getHeight ());
     const glm::vec3 origin = transform.origin;
-    const float ca = std::cos (transform.angle);
-    const float sa = std::sin (transform.angle);
 
     static const bool s_shapeProbe = getenv ("LWE_IMGPROBE") != nullptr;
     static int s_shapeProbeCount = 0;
     if (s_shapeProbe && s_shapeProbeCount < 4 && ++s_shapeProbeCount > 0) {
 	sLog.out (
-	    "LWE-SHAPEPROBE id=", this->getId (), " origin=(", origin.x, ",", origin.y, ") angle=", transform.angle,
-	    " canvas=", sceneW, "x", sceneH
+	    "LWE-SHAPEPROBE id=", this->getId (), " origin=(", origin.x, ",", origin.y, ") canvas=", sceneW, "x", sceneH
 	);
     }
 
     glm::vec3 corners[4];
     for (int i = 0; i < 4; i++) {
 	const glm::vec2 local = sceneH * glm::vec2 (pts[i].x - 0.5f, 0.5f - pts[i].y) * glm::vec2 (transform.scale);
-	const glm::vec2 world
-	    = glm::vec2 (origin) + glm::vec2 (ca * local.x - sa * local.y, sa * local.x + ca * local.y);
+	const glm::vec3 world = origin + transform.rotation * glm::vec3 (local, 0.0f);
 	// authored y-up world -> our centered, y-flipped scene space (same
 	// conversion updateScenePosition applies to rectangular layers)
-	corners[i] = { world.x - sceneW / 2.0f, sceneH / 2.0f - world.y, 0.0f };
+	corners[i] = { world.x - sceneW / 2.0f, sceneH / 2.0f - world.y, world.z - origin.z };
     }
 
     // reference triangulation (0,2,1)(0,3,2); UVs follow the same order
@@ -1399,7 +1384,7 @@ void CImage::applyShapeGeometry (const ResolvedTransform& transform) {
     for (int v = 0; v < 6; v++) {
 	positions[v * 3 + 0] = corners[order[v]].x;
 	positions[v * 3 + 1] = corners[order[v]].y;
-	positions[v * 3 + 2] = 0.0f;
+	positions[v * 3 + 2] = corners[order[v]].z;
 	uvs[v * 2 + 0] = pts[order[v]].x;
 	uvs[v * 2 + 1] = pts[order[v]].y;
     }
@@ -1459,13 +1444,9 @@ glm::mat4 CImage::buildScreenViewProjection () const {
 void CImage::updateScreenSpacePosition () {
     const ResolvedTransform transform = this->updateGeometryBuffers ();
 
-    const float angle = this->m_isShape ? 0.0f : transform.angle;
-    glm::mat4 rotModel = glm::mat4 (1.0f);
-    if (angle != 0.0f) {
-	rotModel = glm::translate (rotModel, this->m_sceneCenter);
-	rotModel = glm::rotate (rotModel, -angle, glm::vec3 (0.0f, 0.0f, 1.0f));
-	rotModel = glm::translate (rotModel, -this->m_sceneCenter);
-    }
+    const glm::mat4 rotModel = this->m_isShape
+	? glm::mat4 (1.0f)
+	: EngineUniforms::rotationAbout (this->m_sceneCenter, transform.rotation);
 
     glm::mat4 mvp = this->buildScreenViewProjection ();
 
@@ -1486,7 +1467,7 @@ void CImage::updateScreenSpacePosition () {
 
     this->m_lweMPosFromWorld = glm::inverse (glm::translate (glm::mat4 (1.0f), { lweParX, lweParY, 0.0f }) * rotModel);
 
-    const float z = this->getImage ().perspective ? this->getImage ().origin->value->getVec3 ().z : 0.0f;
+    const float z = this->m_sceneCenter.z;
     this->m_effectTextureProjection = Effects::EngineUniforms::textureProjection (mvp, this->m_pos, z);
 
     // a layer scaled to zero on either axis has no inverse; keep the last one so simulations that feed their own
@@ -1511,7 +1492,7 @@ void CImage::updateScreenSpacePosition () {
     {
 	const float sx = (this->m_pos.z - this->m_pos.x) / std::max (this->m_size.x, 1.0f);
 	const float sy = (this->m_pos.y - this->m_pos.w) / std::max (this->m_size.y, 1.0f);
-	glm::mat4 localToScene = glm::translate (glm::mat4 (1.0f), { this->m_pos.x, this->m_pos.w, 0.0f });
+	glm::mat4 localToScene = glm::translate (glm::mat4 (1.0f), { this->m_pos.x, this->m_pos.w, z });
 	localToScene = glm::scale (localToScene, { sx, sy, 1.0f });
 	this->m_lweScreenVPComposite = mvp * localToScene;
     }

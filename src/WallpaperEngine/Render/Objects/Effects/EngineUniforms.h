@@ -1,5 +1,6 @@
 #pragma once
 
+#include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
 #include <optional>
 #include <glm/vec4.hpp>
@@ -8,6 +9,15 @@
 // (0x1400d8250) and its per-pass matrix builder (0x1401e8030). Pure, so it is tested without a
 // GL context
 namespace WallpaperEngine::Render::Objects::Effects::EngineUniforms {
+
+/**
+ * A layer's rotation from its scene.json `angles`, in radians: Wallpaper Engine turns it about its own x, then y, then
+ * z axis (0x1401d9700), in y-up space where +z points at the viewer
+ */
+[[nodiscard]] glm::mat3 layerRotation (const glm::vec3& angles);
+
+/** Turns scene space, where y grows down, about a point by a y-up `layerRotation` */
+[[nodiscard]] glm::mat4 rotationAbout (const glm::vec3& center, const glm::mat3& rotation);
 
 /**
  * g_EffectTextureProjectionMatrix: maps the layer's effect quad, [-1,1] with +y at the image's

@@ -5,6 +5,18 @@
 #include <glm/mat3x3.hpp>
 
 namespace WallpaperEngine::Render::Objects::Effects::EngineUniforms {
+glm::mat3 layerRotation (const glm::vec3& angles) {
+    glm::mat4 rotation = glm::rotate (glm::mat4 (1.0f), angles.z, { 0.0f, 0.0f, 1.0f });
+    rotation = glm::rotate (rotation, angles.y, { 0.0f, 1.0f, 0.0f });
+    return glm::mat3 (glm::rotate (rotation, angles.x, { 1.0f, 0.0f, 0.0f }));
+}
+
+glm::mat4 rotationAbout (const glm::vec3& center, const glm::mat3& rotation) {
+    const glm::mat4 flip = glm::scale (glm::mat4 (1.0f), { 1.0f, -1.0f, 1.0f });
+    return glm::translate (glm::mat4 (1.0f), center) * flip * glm::mat4 (rotation) * flip
+	* glm::translate (glm::mat4 (1.0f), -center);
+}
+
 glm::mat4 textureProjection (const glm::mat4& screenMvp, const glm::vec4& rect, const float z) {
     const glm::vec3 center { (rect.x + rect.z) * 0.5f, (rect.y + rect.w) * 0.5f, z };
     const glm::vec3 halfExtent { (rect.z - rect.x) * 0.5f, (rect.w - rect.y) * 0.5f, 1.0f };

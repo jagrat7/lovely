@@ -73,7 +73,8 @@ protected:
     struct ResolvedTransform {
 	glm::vec3 origin;
 	glm::vec3 scale;
-	float angle;
+	/** In scene.json's y-up space */
+	glm::mat3 rotation;
     };
 
     [[nodiscard]] ResolvedTransform resolveTransform (const WallpaperEngine::Data::Model::Object& object) const;
@@ -83,7 +84,7 @@ protected:
     [[nodiscard]] float classicLocalRadianceScale () const override;
 
     /**
-     * Computes the object's own transform (origin/scale/angle) without walking the
+     * Computes the object's own transform (origin/scale/rotation) without walking the
      * parent chain. Used as the per-node step of resolveTransform.
      */
     [[nodiscard]] static ResolvedTransform localTransform (const WallpaperEngine::Data::Model::Object& object);
@@ -100,7 +101,7 @@ private:
     void updateScenePosition (
 	const glm::vec3& origin, const glm::vec2& size, const glm::vec3& scale, float sceneWidth, float sceneHeight
     );
-    void uploadGeometryBuffers (const glm::vec2& size);
+    void uploadGeometryBuffers (const glm::vec2& size, GLfloat z);
     [[nodiscard]] bool shouldRenderFinalPass (bool isLastPass) const;
     /** The binds of an effect pass that apply to this instance's combos */
     const TextureMap& bindsFor (const EffectPass& pass, const ComboMap& combos);
