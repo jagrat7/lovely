@@ -763,6 +763,7 @@ void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentVal
     });
 
     if (JS_IsException (result)) {
+	logJSException (this->m_context, key.c_str ());
 	return;
     }
 
@@ -831,7 +832,7 @@ void ScriptEngine::tick () {
 	    if (s_scriptDumpCounts[modKey] < 3) {
 		s_scriptDumpCounts[modKey]++;
 		sLog.error ("Script update() threw (module '", modKey, "' suppressed):");
-		logJSException (this->m_context, "module.update");
+		logJSException (this->m_context, modKey.c_str ());
 	    }
 	    continue;
 	}

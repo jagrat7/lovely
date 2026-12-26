@@ -152,8 +152,25 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     this->registerProperty ("angles", *image.angles->value);
     this->registerProperty ("visible", *image.visible->value);
     this->registerProperty ("alpha", *image.alpha->value);
+    this->registerProperty ("brightness", *image.brightness->value);
     this->registerProperty ("color", *image.color->value);
     this->registerProperty ("parallaxDepth", *image.parallaxDepth->value);
+
+    // Pass overrides own the DynamicValues bound to shader uniforms. Each pass
+    // may have its own script even when several passes use the same uniform.
+    for (const auto& effect : image.effects) {
+	for (size_t index = 0; index < effect->passOverrides.size (); ++index) {
+	    const auto& pass = effect->passOverrides[index];
+	    for (const auto& [name, setting] : pass->constants) {
+		if (setting->value->getScriptSource ().has_value ()) {
+		    this->registerProperty (
+			"effect_" + std::to_string (effect->id) + "_" + std::to_string (index) + "_" + name,
+			*setting->value
+		    );
+		}
+	    }
+	}
+    }
 
     this->m_isShape
 	= image.model->material != nullptr && image.model->material->filename == "materials/wpenginelinux_shape.json";
