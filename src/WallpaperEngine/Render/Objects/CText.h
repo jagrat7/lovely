@@ -27,17 +27,9 @@ namespace WallpaperEngine::Render::Objects {
 using namespace WallpaperEngine::Data::Model;
 
 /**
- * Phase 1 text renderer.
- *
- * Renders static text objects as a single FreeType-rasterized RGBA texture
- * drawn on a textured quad with its own minimal GLSL shader. Does NOT go
- * through CRenderable / materials / passes - Phase 1 does not need effects.
- *
- * Phase 2 (scripted/dynamic text, alignment from properties, effect passes)
- * is intentionally not implemented here. When the scene provides a dynamic
- * `text: { script: "..." }` object this class captures the script source in
- * the data model but renders an empty string - the Wallpaper Engine JS
- * runtime required to evaluate it is out of scope for Phase 1.
+ * Draws a text object: its rows rasterized by FreeType into one texture on a quad with its own
+ * minimal GLSL shader. It does NOT go through CRenderable / materials / passes, so a text object's
+ * effects are not drawn.
  */
 class CText final : virtual public CObject, public Scripting::ScriptableObject {
 public:
@@ -66,12 +58,13 @@ private:
     bool initFreeType ();
     bool loadEmbeddedFont ();
     bool loadSystemFont ();
-    unsigned int computeEffectivePixelSize () const;
+    // Sets the font to the layer's point size; true when that changed it
+    bool applyPointSize ();
     void initScriptLayer ();
 
     const Text& m_text;
     std::string m_lastRenderedText;
-    unsigned int m_lastPixelSize = 0;
+    float m_pointSize = 0.0f;
     Scripting::ScriptLayerHandle m_layerHandle = Scripting::kInvalidLayerHandle;
 
     FT_Library m_ftLibrary = nullptr;
@@ -86,8 +79,8 @@ private:
     GLint m_uMVP = -1;
     GLint m_uColor = -1;
     GLint m_uTexture = -1;
+    GLint m_uBackground = -1;
 
-    glm::ivec2 m_textureSize = { 0, 0 };
     glm::vec2 m_quadSize = { 0.0f, 0.0f };
     glm::vec2 m_alignOffset = { 0.0f, 0.0f };
 

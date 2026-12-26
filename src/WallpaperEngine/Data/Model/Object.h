@@ -636,12 +636,16 @@ struct TextData {
     std::string alignment;
     /** Vertical alignment: "top", "center", "bottom" */
     std::string verticalalign;
-    /** Padding inside the bounding box */
-    int padding;
-    /** Width limit: truncate the text to maxwidth px (canvas/effective-px space) when set */
+    /** Screen edge the text keeps its distance to: "none", "center", "top", "topright", ... */
+    std::string anchor;
+    /** Draws backgroundcolor behind the text, padding pixels past it on every side */
+    bool opaquebackground;
+    UserSettingUniquePtr backgroundcolor;
+    glm::vec2 padding;
+    /** Wrap rows at maxwidth pixels, before the object's scale */
     bool limitwidth;
-    /** Max width in pixels (canvas space); 0 = unset */
     float maxwidth;
+    /** Draw at most maxrows rows, ending cut text with an ellipsis if limituseellipsis is set */
     bool limitrows;
     int maxrows;
     bool limituseellipsis;

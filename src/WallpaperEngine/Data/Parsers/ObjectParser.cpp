@@ -156,10 +156,17 @@ SoundUniquePtr ObjectParser::parseSound (const JSON& it, const Project& project,
 }
 
 TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, ObjectData base) {
+    auto text = it.user ("text", project.properties);
+    // The generic setting parser reads "0 0" as a vector and "007" as a number; here both are words
+    const JSON literal = it.at ("text").is_object () ? it.at ("text").at ("value") : it.at ("text");
+    if (literal.is_string () && text->property == nullptr) {
+	text->value->update (literal.get<std::string> (), DynamicValue::UpdateSource::Initialization);
+    }
+
     return std::make_unique<Text> (
 	std::move (base),
 	TextData {
-	    .text = it.user ("text", project.properties),
+	    .text = std::move (text),
 	    .font = it.optional ("font", std::string ()),
 	    .pointSize = it.user ("pointsize", project.properties, 32.0f),
 	    .size = it.optional ("size", glm::vec2 (0.0f)),
@@ -169,9 +176,13 @@ TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, O
 	    .visible = it.user ("visible", project.properties, true),
 	    .alignment = it.optional ("horizontalalign", it.optional ("alignment", std::string ("center"))),
 	    .verticalalign = it.optional ("verticalalign", std::string ("center")),
-	    .padding = it.optional ("padding", 0),
+	    .anchor = it.optional ("anchor", std::string ("none")),
+	    .opaquebackground = it.optional ("opaquebackground", false),
+	    .backgroundcolor = it.color ("backgroundcolor", project.properties, Builders::ColorBuilder::Black),
+	    // a number, or the "x y" pair newer editors write
+	    .padding = it.user ("padding", project.properties, glm::vec2 (32.0f))->value->getVec2 (),
 	    .limitwidth = it.optional ("limitwidth", false),
-	    .maxwidth = it.optional ("maxwidth", 0.0f),
+	    .maxwidth = it.user ("maxwidth", project.properties, 500.0f)->value->getFloat (),
 	    .limitrows = it.optional ("limitrows", false),
 	    .maxrows = it.optional ("maxrows", 1),
 	    .limituseellipsis = it.optional ("limituseellipsis", false),

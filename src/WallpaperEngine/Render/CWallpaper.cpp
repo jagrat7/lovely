@@ -249,6 +249,8 @@ void CWallpaper::render (
     glPushDebugGroup (GL_DEBUG_SOURCE_APPLICATION, 0, -1, "Rendering scene");
 #endif /* !NDEBUG */
     if (needsSceneRender) {
+	// Screen-anchored text reads the crop while the scene renders
+	this->updateUVs (this->m_spanInfo.has_value () ? this->m_spanInfo->totalBounds : viewport, vflip);
 	this->renderFrame (sceneViewport);
 	this->m_lastRenderedFrame = currentFrame;
     }

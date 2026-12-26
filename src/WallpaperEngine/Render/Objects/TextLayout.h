@@ -1,0 +1,47 @@
+#pragma once
+
+#include <cstddef>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <glm/vec2.hpp>
+#include <glm/vec4.hpp>
+
+namespace WallpaperEngine::Render::Objects {
+
+/** How far a glyph moves the pen, and where its ink ends, both from the pen in pixels */
+struct GlyphExtent {
+    float advance;
+    float right;
+};
+
+struct TextLimits {
+    /** Widest a row may be in pixels; 0 = no limit */
+    float maxWidth = 0.0f;
+    /** Most rows to draw; 0 = no limit */
+    size_t maxRows = 0;
+    /** Ends text cut by the row limit; empty = cut without a mark */
+    std::u32string ellipsis;
+};
+
+std::u32string decodeUtf8 (std::string_view text);
+
+/**
+ * Splits text into the rows Wallpaper Engine draws (wallpaper64.exe 2.8.52, FUN_1401ac4e0): one per
+ * line, broken at the last blank before `maxWidth`, or inside a word too wide for a row of its own.
+ */
+std::vector<std::u32string> layoutTextRows (
+    std::u32string_view text, const TextLimits& limits, const std::function<GlyphExtent (char32_t)>& measure
+);
+
+/**
+ * How far a screen anchor moves text, in canvas pixels with y up, so it keeps its distance from the
+ * visible edge when the screen crops the canvas (wallpaper64.exe 2.8.52, 0x1402546a0).
+ *
+ * @param cropped Canvas pixels hidden at the left, top, right and bottom
+ */
+glm::vec2 screenAnchorOffset (std::string_view anchor, const glm::vec4& cropped);
+
+} // namespace WallpaperEngine::Render::Objects
