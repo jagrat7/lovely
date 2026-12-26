@@ -123,21 +123,17 @@ static void jsToDynamicValue (JSContext* ctx, JSValue val, DynamicValue& source,
     }
 
     const auto type = source.getType ();
-    const auto mismatch = [&] (const char* outcome) {
+    const auto mismatch = [&] () {
 	if (!module.reportedTypeError) {
 	    module.reportedTypeError = true;
-	    sLog.error ("ScriptEngine [", module.key, "]: Returned the wrong type for this property. ", outcome);
+	    sLog.error (
+		"ScriptEngine [", module.key, "]: Returned the wrong type for this property. Value left unchanged."
+	    );
 	}
     };
-    const bool vector = type == DynamicValue::Vec2 || type == DynamicValue::Vec3 || type == DynamicValue::Vec4;
 
     if (type != DynamicValue::Null && JS_IsString (val) != (type == DynamicValue::String)) {
-	return mismatch ("Value left unchanged.");
-    }
-    // Existing wallpapers mix scalars and vectors, so these still apply
-    const bool converted = type != DynamicValue::Null && JS_IsObject (val) != vector;
-    if (converted && !JS_IsObject (val)) {
-	mismatch ("Converted.");
+	return mismatch ();
     }
 
     if (tag == JS_TAG_INT) {
@@ -176,10 +172,7 @@ static void jsToDynamicValue (JSContext* ctx, JSValue val, DynamicValue& source,
 	});
 
 	if (!JS_IsNumber (x) || !JS_IsNumber (y)) {
-	    return mismatch ("Value left unchanged.");
-	}
-	if (converted) {
-	    mismatch ("Converted.");
+	    return mismatch ();
 	}
 
 	double xVal = 0.0f, yVal = 0.0f, zVal = source.getVec4 ().z, wVal = source.getVec4 ().w;
