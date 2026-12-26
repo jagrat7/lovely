@@ -14,10 +14,12 @@ std::map<uint32_t, ScriptPropertiesObject&> scriptPropertiesObjectInstances;
 struct OpaqueScriptPropertiesInstance {
     ScriptPropertiesObject& object;
     DynamicValue& value;
+    JSValue defaults;
 };
 
 struct OpaqueScriptProperties {
     ScriptPropertiesObject& object;
+    JSValue defaults;
 };
 
 JSValue scriptproperties_property_get (JSContext* ctx, JSValueConst obj_val, JSAtom atom, JSValueConst receiver) {
@@ -54,7 +56,7 @@ JSValue scriptproperties_property_get (JSContext* ctx, JSValueConst obj_val, JSA
 	}
 
 	if (it == properties.end ()) {
-	    return JS_UNDEFINED;
+	    return JS_GetProperty (ctx, container->defaults, atom);
 	}
 
 	return container->object.getEngine ().dynamicToJs (*it->second->value);
@@ -73,6 +75,17 @@ int scriptproperties_property_set (
 }
 
 JSValue scriptpropertiescreator_add (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    JSClassID classId = 0;
+    const auto container = static_cast<OpaqueScriptProperties*> (JS_GetAnyOpaque (this_val, &classId));
+
+    if (container != nullptr && argc > 0 && JS_IsObject (argv[0])) {
+	JSValue name = JS_GetPropertyStr (ctx, argv[0], "name");
+	const JSAtom atom = JS_ValueToAtom (ctx, name);
+	JS_FreeValue (ctx, name);
+	JS_SetProperty (ctx, container->defaults, atom, JS_GetPropertyStr (ctx, argv[0], "value"));
+	JS_FreeAtom (ctx, atom);
+    }
+
     return JS_DupValue (ctx, this_val);
 }
 
@@ -95,7 +108,8 @@ JSValue scriptpropertiescreator_finish (JSContext* ctx, JSValueConst this_val, i
     JS_SetOpaque (
 	result,
 	new OpaqueScriptPropertiesInstance { .object = container->object,
-					     .value = container->object.getEngine ().getRunningModule ()->value }
+					     .value = container->object.getEngine ().getRunningModule ()->value,
+					     .defaults = JS_DupValue (ctx, container->defaults) }
     );
 
     return result;
@@ -104,13 +118,21 @@ JSValue scriptpropertiescreator_finish (JSContext* ctx, JSValueConst this_val, i
 void scriptpropertiescreator_finalizer (JSRuntime* rt, JSValueConst val) {
     JSClassID classId = 0;
 
-    delete static_cast<OpaqueScriptProperties*> (JS_GetAnyOpaque (val, &classId));
+    const auto container = static_cast<OpaqueScriptProperties*> (JS_GetAnyOpaque (val, &classId));
+    if (container != nullptr) {
+	JS_FreeValueRT (rt, container->defaults);
+	delete container;
+    }
 }
 
 void scriptproperties_finalizer (JSRuntime* rt, JSValueConst val) {
     JSClassID classId = 0;
 
-    delete static_cast<OpaqueScriptPropertiesInstance*> (JS_GetAnyOpaque (val, &classId));
+    const auto container = static_cast<OpaqueScriptPropertiesInstance*> (JS_GetAnyOpaque (val, &classId));
+    if (container != nullptr) {
+	JS_FreeValueRT (rt, container->defaults);
+	delete container;
+    }
 }
 
 JSValue
@@ -124,7 +146,7 @@ scriptpropertiescreator_create (JSContext* ctx, JSValueConst this_val, int argc,
     JSValue creator = JS_NewObjectClass (ctx, instance->second.getCreatorClassId ());
 
     // setup the current script properties creator
-    JS_SetOpaque (creator, new OpaqueScriptProperties { .object = instance->second });
+    JS_SetOpaque (creator, new OpaqueScriptProperties { .object = instance->second, .defaults = JS_NewObject (ctx) });
 
     return creator;
 }

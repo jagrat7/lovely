@@ -170,7 +170,7 @@ JSValue engine_register_audio_buffers (JSContext* ctx, JSValueConst this_val, in
 }
 
 EngineObject::EngineObject (ScriptEngine& engine, Render::Wallpapers::CScene& scene) :
-    m_timers (engine.getContext ()), m_scene (scene), m_engine (engine), m_instanceId (++EngineInstanceId),
+    m_timers (engine.getContext (), &engine), m_scene (scene), m_engine (engine), m_instanceId (++EngineInstanceId),
     m_classId (0) {
     engineInstances[this->m_instanceId] = this;
     this->m_definition = { .class_name = "IEngine" };

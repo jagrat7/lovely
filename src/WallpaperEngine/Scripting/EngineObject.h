@@ -27,6 +27,7 @@ public:
     JSValue registerAudioBuffers (int requestedResolution);
 
     void tick ();
+    void forgetTimers (const std::string& key) { m_timers.forget (key); }
 
 private:
     void updateAudioBuffers ();

@@ -27,17 +27,7 @@ namespace WallpaperEngine::Render::Objects {
 using namespace WallpaperEngine::Data::Model;
 
 /**
- * Phase 1 text renderer.
- *
- * Renders static text objects as a single FreeType-rasterized RGBA texture
- * drawn on a textured quad with its own minimal GLSL shader. Does NOT go
- * through CRenderable / materials / passes - Phase 1 does not need effects.
- *
- * Phase 2 (scripted/dynamic text, alignment from properties, effect passes)
- * is intentionally not implemented here. When the scene provides a dynamic
- * `text: { script: "..." }` object this class captures the script source in
- * the data model but renders an empty string - the Wallpaper Engine JS
- * runtime required to evaluate it is out of scope for Phase 1.
+ * Rebuilds the glyph texture when the text property or its size changes.
  */
 class CText final : virtual public CObject, public Scripting::ScriptableObject {
 public:
@@ -67,12 +57,10 @@ private:
     bool loadEmbeddedFont ();
     bool loadSystemFont ();
     unsigned int computeEffectivePixelSize () const;
-    void initScriptLayer ();
 
     const Text& m_text;
     std::string m_lastRenderedText;
     unsigned int m_lastPixelSize = 0;
-    Scripting::ScriptLayerHandle m_layerHandle = Scripting::kInvalidLayerHandle;
 
     FT_Library m_ftLibrary = nullptr;
     FT_Face m_ftFace = nullptr;
