@@ -48,6 +48,7 @@ public:
     struct LoadedModule {
 	DynamicValue& value;
 	JSValue module;
+	JSValue layer = JS_UNDEFINED;
 	// WE script-space object angles are DEGREES; engine-space angles are RADIANS.
 	// For "angles_*" modules this stable mirror carries the degrees view across the
 	// update() call (linked vector args write through to it, and it must outlive the
@@ -185,6 +186,7 @@ private:
     std::map<std::string, LoadedModule> m_scriptModules = {};
 
     LoadedModule* m_runningModule = nullptr;
+    void activateModule (LoadedModule& module);
 
     ScriptLayerHandle m_nextLayerId = 1;
     bool m_layerRegistryReady = false;

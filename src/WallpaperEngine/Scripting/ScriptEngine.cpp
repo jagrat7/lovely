@@ -276,6 +276,7 @@ ScriptEngine::~ScriptEngine () {
 
     for (const auto& module : this->m_scriptModules | std::views::values) {
 	JS_FreeValue (this->m_context, module.module);
+	JS_FreeValue (this->m_context, module.layer);
     }
 
     JS_FreeValue (this->m_context, this->m_globalThis);
@@ -615,6 +616,13 @@ JSValue ScriptEngine::call (JSValue module, int argc, JSValue argv[], const char
     return JS_Call (this->m_context, function, module, argc, argv);
 }
 
+// All modules share the global object. Restore the owning layer before each
+// callback, without allocating a new adapter on every frame.
+void ScriptEngine::activateModule (LoadedModule& module) {
+    this->m_runningModule = &module;
+    JS_SetPropertyStr (this->m_context, this->m_globalThis, "thisLayer", JS_DupValue (this->m_context, module.layer));
+}
+
 void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentValue, ScriptableObject& object) {
     static const bool s_scriptDbg = getenv ("LWE_SCRIPTDBG") != nullptr;
     const auto source = currentValue.getScriptSource ();
@@ -667,10 +675,8 @@ void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentVal
 	return;
     }
 
-    JS_SetPropertyStr (this->m_context, this->m_globalThis, "thisLayer", this->m_adapters.object->instantiate (object));
-
-    // must point at this module BEFORE the body runs: scriptProperties binds through it
-    this->m_runningModule = &inserted.first->second;
+    inserted.first->second.layer = this->m_adapters.object->instantiate (object);
+    this->activateModule (inserted.first->second);
 
     JSValue evalResult = JS_EvalFunction (this->m_context, compiled); // consumes `compiled`
 
@@ -789,6 +795,7 @@ void ScriptEngine::unregisterScriptable (const ScriptableObject* object) {
 	}
 
 	JS_FreeValue (this->m_context, it->second.module);
+	JS_FreeValue (this->m_context, it->second.layer);
 	it = this->m_scriptModules.erase (it);
     }
 }
@@ -809,7 +816,7 @@ void ScriptEngine::tick () {
 	    const auto v = module.value.getVec3 ();
 	    sLog.out ("LWE-SCRIPTTRACE ", modKey, " angles=(", v.x, ",", v.y, ",", v.z, ")");
 	}
-	this->m_runningModule = &module;
+	this->activateModule (module);
 
 	// Object angle scripts speak DEGREES (WE convention: 0..360 wraps); the engine
 	// stores RADIANS (authored 1.5708 = pi/2). Refresh the degrees mirror, hand THAT
@@ -897,17 +904,19 @@ void ScriptEngine::notifyMediaUpdate (const Media::MediaSource::MediaInfo& media
     JSValue mediaTimelineArgs[] = { mediaTimelineEvent };
     JSValue mediaThumbnailArgs[] = { mediaThumbnailEvent };
 
-    for (auto& module : this->m_scriptModules | std::views::values) {
-	// call all methods
-	JSValue result1 = this->call (module.module, 1, propertiesArgs, "mediaPropertiesChanged");
-	JSValue result2 = this->call (module.module, 1, playbackArgs, "mediaPlaybackChanged");
-	JSValue result3 = this->call (module.module, 1, mediaTimelineArgs, "mediaTimelineChanged");
-	JSValue result4 = this->call (module.module, 1, mediaThumbnailArgs, "mediaThumbnailChanged");
-
-	JS_FreeValue (ctx, result1);
-	JS_FreeValue (ctx, result2);
-	JS_FreeValue (ctx, result3);
-	JS_FreeValue (ctx, result4);
+    for (auto& [key, module] : this->m_scriptModules) {
+	this->activateModule (module);
+	const auto notify = [&] (JSValue* args, const char* hook) {
+	    JSValue result = this->call (module.module, 1, args, hook);
+	    if (JS_IsException (result)) {
+		logJSException (ctx, key.c_str ());
+	    }
+	    JS_FreeValue (ctx, result);
+	};
+	notify (propertiesArgs, "mediaPropertiesChanged");
+	notify (playbackArgs, "mediaPlaybackChanged");
+	notify (mediaTimelineArgs, "mediaTimelineChanged");
+	notify (mediaThumbnailArgs, "mediaThumbnailChanged");
     }
 
     // free all created objects as we don't keep a ref to them anymore
@@ -986,19 +995,12 @@ void ScriptEngine::dispatchCursorEvents () {
 	    if (s_cursorDbg) {
 		sLog.out ("LWE-CURSORDBG FIRE ", hook, " on ", key);
 	    }
-	    this->m_runningModule = &module;
+	    this->activateModule (module);
 	    JSValue event = this->makeCursorEvent (worldPosition, localPosition.value_or (glm::vec3 (0.0f)));
 	    JSValue args[] = { event };
 	    JSValue result = JS_Call (this->m_context, fn, JS_UNDEFINED, 1, args);
 	    if (JS_IsException (result)) {
-		sLog.error ("ScriptEngine [", key, "] ", hook, ": exception");
-		JSValue exception = JS_GetException (this->m_context);
-		const char* text = JS_ToCString (this->m_context, exception);
-		if (text != nullptr) {
-		    sLog.error ("  ", text);
-		    JS_FreeCString (this->m_context, text);
-		}
-		JS_FreeValue (this->m_context, exception);
+		logJSException (this->m_context, key.c_str ());
 	    }
 	    JS_FreeValue (this->m_context, result);
 	    JS_FreeValue (this->m_context, event);
@@ -1059,11 +1061,7 @@ void ScriptEngine::notifyUserPropertiesChanged (const std::map<std::string, Prop
 	    continue;
 	}
 
-	this->m_runningModule = &loaded;
-	JS_SetPropertyStr (
-	    this->m_context, this->m_globalThis, "thisLayer",
-	    this->m_adapters.object->instantiate (*const_cast<ScriptableObject*> (loaded.object))
-	);
+	this->activateModule (loaded);
 
 	JSValue propsArgs[] = { this->buildUserPropertiesObject (changed) };
 	JSValue propsResult = this->call (loaded.module, 1, propsArgs, "applyUserProperties");
