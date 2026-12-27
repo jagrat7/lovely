@@ -9,7 +9,7 @@ using namespace WallpaperEngine::Render::Objects;
 CCamera::CCamera (Wallpapers::CScene& scene, const CameraObject& camera) :
     CObject (scene, camera), ScriptableObject (scene, camera), m_camera (camera),
     m_sequence (
-	camera.paths, { .sequential = camera.sequential, .repeat = camera.repeatSequence }, CScene::randomIndex
+	camera.paths, { .sequential = camera.sequential, .repeat = camera.repeatSequence }, Wallpapers::CScene::randomIndex
     ) {
     this->registerProperty ("origin", *camera.origin->value);
     this->registerProperty ("angles", *camera.groupAngles->value);

@@ -698,6 +698,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/MouseHook.cpp
         src/WallpaperEngine/Testing/Cases/StereoSpectrum.cpp
         src/WallpaperEngine/Testing/Cases/SharedFonts.cpp
+        src/WallpaperEngine/Testing/Cases/CameraPaths.cpp
         src/WallpaperEngine/Testing/Cases/CameraShake.cpp
         src/WallpaperEngine/Testing/Cases/TextLayout.cpp)
 endif()
