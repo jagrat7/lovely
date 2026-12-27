@@ -386,6 +386,13 @@ void CScene::queueAnimation (DynamicValue& value, CObject& object) {
 	return;
     }
 
+    // An object registers its own properties, and createObject queues the same ones again.
+    // Twice the entry would run its events twice.
+    if (std::ranges::any_of (this->m_animatedProperties, [&value] (const auto& entry) { return entry.value == &value; }
+	)) {
+	return;
+    }
+
     this->m_animatedProperties.push_back (AnimatedPropertyEntry { .value = &value, .object = &object });
     sLog.out (
 	"LWE-TIMELINE registered obj=", object.getId (), " mode=", static_cast<int> (animation->mode),
@@ -446,12 +453,17 @@ void CScene::tickAnimations () {
     }
 
     const auto delta = static_cast<double> (g_Time - g_TimeLast);
+    // Run after every property has its value for this frame. A script may also remove an
+    // object here, so nothing may point into the list, only at the objects still in it.
+    std::vector<std::pair<const CObject*, AnimationEvent>> events;
 
     for (auto& entry : this->m_animatedProperties) {
 	if (entry.completed) {
 	    continue;
 	}
 
+	const double previousTime = entry.started ? entry.elapsedTime : -1.0;
+	entry.started = true;
 	entry.elapsedTime += delta;
 
 	const auto& animation = entry.value->getAnimation ();
@@ -459,6 +471,10 @@ void CScene::tickAnimations () {
 	if (!animation.has_value ()) {
 	    entry.completed = true;
 	    continue;
+	}
+
+	for (const auto* event : animation->eventsBetween (previousTime, entry.elapsedTime)) {
+	    events.emplace_back (entry.object, *event);
 	}
 
 	double sampleTime = entry.elapsedTime;
@@ -503,6 +519,10 @@ void CScene::tickAnimations () {
 	if (animation->mode == AnimationMode::Single && entry.elapsedTime >= animation->durationSeconds ()) {
 	    entry.completed = true;
 	}
+    }
+
+    for (const auto& [object, event] : events) {
+	this->getScriptEngine ().notifyAnimationEvent (object, event);
     }
 }
 

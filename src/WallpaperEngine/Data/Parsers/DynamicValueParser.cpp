@@ -160,6 +160,19 @@ AnimationTimeline DynamicValueParser::parseAnimation (const json& data, const gl
 		timeline.mode = AnimationMode::Mirror;
 	    }
 	}
+	const auto eventsIt = optionsIt->optional ("events");
+	if (eventsIt.has_value () && eventsIt->is_array ()) {
+	    for (const auto& cur : *eventsIt) {
+		if (!cur.is_object ()) {
+		    continue;
+		}
+		const auto nameIt = cur.optional ("name");
+		const auto frameIt = cur.optional ("frame");
+		if (nameIt.has_value () && nameIt->is_string () && frameIt.has_value () && frameIt->is_number ()) {
+		    timeline.events.push_back ({ .name = nameIt->get<std::string> (), .frame = frameIt->get<float> () });
+		}
+	    }
+	}
 	const auto wrapIt = optionsIt->optional ("wraploop");
 	wrap = timeline.mode == AnimationMode::Loop && timeline.length > 0.0f &&
 	       wrapIt.has_value () && wrapIt->is_boolean () && wrapIt->get<bool> ();

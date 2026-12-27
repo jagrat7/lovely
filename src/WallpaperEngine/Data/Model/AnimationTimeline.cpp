@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <ranges>
 
 using namespace WallpaperEngine::Data::Model;
 
@@ -67,5 +68,46 @@ glm::vec4 AnimationTimeline::evaluate (const double elapsedSeconds) const {
 	result += this->baseValue;
     }
 
+    return result;
+}
+
+std::vector<const AnimationEvent*> AnimationTimeline::eventsBetween (const double from, const double to) const {
+    std::vector<std::pair<double, const AnimationEvent*>> reached;
+    const double first = from * this->fps;
+    const double last = to * this->fps;
+    const double length = this->length;
+    const double cycle = this->mode == AnimationMode::Mirror ? length * 2.0 : length;
+
+    for (const auto& event : this->events) {
+	if (event.frame < 0.0f || event.frame > length || length <= 0.0) {
+	    continue;
+	}
+
+	// the latest time at or before `last` that playback stands on this frame
+	const auto latest = [&] (const double frame) {
+	    if (this->mode == AnimationMode::Single || last < frame) {
+		return frame;
+	    }
+	    return frame + std::floor ((last - frame) / cycle) * cycle;
+	};
+	double at = latest (event.frame);
+	if (this->mode == AnimationMode::Mirror) {
+	    const double returning = latest (cycle - event.frame);
+	    if (returning <= last) {
+		at = std::max (at, returning);
+	    }
+	}
+	if (at > first && at <= last) {
+	    reached.emplace_back (at, &event);
+	}
+    }
+
+    std::ranges::stable_sort (reached, {}, &std::pair<double, const AnimationEvent*>::first);
+
+    std::vector<const AnimationEvent*> result;
+    result.reserve (reached.size ());
+    for (const auto* event : reached | std::views::values) {
+	result.push_back (event);
+    }
     return result;
 }
