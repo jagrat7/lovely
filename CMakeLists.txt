@@ -509,6 +509,7 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Objects/CCamera.cpp
     src/WallpaperEngine/Render/Objects/CLight.cpp
     src/WallpaperEngine/Render/CameraSequence.cpp
+    src/WallpaperEngine/Render/MotionPlayer.cpp
     src/WallpaperEngine/Render/SceneLighting.cpp
     src/WallpaperEngine/Data/Parsers/CameraParser.cpp
     src/WallpaperEngine/Render/Objects/CModel.cpp
@@ -653,6 +654,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Input/TestingMouseInput.h
         src/WallpaperEngine/Testing/Harnesses/RenderHarness.cpp
         src/WallpaperEngine/Testing/Harnesses/RenderHarness.h
+        src/WallpaperEngine/Testing/Cases/MotionPlayer.cpp
         src/WallpaperEngine/Testing/Cases/MouseCoordinates.cpp
         src/WallpaperEngine/Testing/Cases/PointerMoveGate.cpp
         src/WallpaperEngine/Testing/Cases/WebHelperStartupCost.cpp
