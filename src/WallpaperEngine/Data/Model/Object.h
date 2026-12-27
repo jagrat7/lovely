@@ -636,16 +636,42 @@ struct TextData {
     std::string alignment;
     /** Vertical alignment: "top", "center", "bottom" */
     std::string verticalalign;
-    /** Padding inside the bounding box */
-    int padding;
-    /** Width limit: truncate the text to maxwidth px (canvas/effective-px space) when set */
+    /** Screen edge the text keeps its distance to: "none", "center", "top", "topright", ... */
+    std::string anchor;
+    /** Draws backgroundcolor behind the text, padding pixels past it on every side */
+    bool opaquebackground;
+    UserSettingUniquePtr backgroundcolor;
+    glm::vec2 padding;
+    /** Wrap rows at maxwidth pixels, before the object's scale */
     bool limitwidth;
-    /** Max width in pixels (canvas space); 0 = unset */
     float maxwidth;
+    /** Draw at most maxrows rows, ending cut text with an ellipsis if limituseellipsis is set */
     bool limitrows;
     int maxrows;
     bool limituseellipsis;
     bool perspective = false;
+    /** Pixels added after every glyph and between rows */
+    glm::vec2 spacing;
+    /** Widens the blanks of wrapped rows until they fill maxwidth */
+    bool blockalign;
+    /** Draws glyphs from a distance field, which stays sharp at any scale and is what the font effects below use */
+    bool msdf;
+    UserSettingUniquePtr outline;
+    UserSettingUniquePtr outlineThickness;
+    UserSettingUniquePtr outlineColor;
+    UserSettingUniquePtr blur;
+    UserSettingUniquePtr blurSize;
+    UserSettingUniquePtr dropShadow;
+    UserSettingUniquePtr dropShadowSize;
+    UserSettingUniquePtr dropShadowOpacity;
+    UserSettingUniquePtr dropShadowColor;
+    /** Pixels right and down */
+    UserSettingUniquePtr dropShadowOffset;
+    /**
+     * The image the text is drawn into, which holds its effects and blend mode. The text keeps its size and
+     * place up to date. Null when it has neither
+     */
+    std::unique_ptr<Image> layer;
 };
 
 class Text : public Object, public TextData {
@@ -654,6 +680,14 @@ public:
 	Object (std::move (data)), TextData (std::move (textData)) { };
     ~Text () override = default;
 };
+
+/** The image that runs an object's effects: the object itself, or the layer of a text; null for the rest */
+inline const Image* effectImage (const Object& object) {
+    if (const auto* text = dynamic_cast<const Text*> (&object)) {
+	return text->layer.get ();
+    }
+    return dynamic_cast<const Image*> (&object);
+}
 
 struct AnimationKey {
     float frame;

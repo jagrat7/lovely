@@ -155,11 +155,72 @@ SoundUniquePtr ObjectParser::parseSound (const JSON& it, const Project& project,
     );
 }
 
+std::unique_ptr<Image> ObjectParser::parseTextLayer (const JSON& it, const Project& project, const ObjectData& text) {
+    using Builders::UserSettingBuilder;
+
+    const auto& effects = it.optional ("effects");
+    auto colorBlendMode = it.user ("colorBlendMode", project.properties, 0);
+    auto parsed = effects.has_value () ? parseEffects (*effects, project) : std::vector<ImageEffectUniquePtr> {};
+
+    if (parsed.empty () && colorBlendMode->value->getInt () == 0) {
+	return nullptr;
+    }
+
+    auto pass = std::make_unique<MaterialPass> (MaterialPass {
+	.blending = BlendingMode_Translucent,
+	.cullmode = CullingMode_Disable,
+	.depthtest = DepthtestMode_Disabled,
+	.depthwrite = DepthwriteMode_Disabled,
+	.shader = "genericimage4",
+	.textures = { { 0, "_rt_textLayer_" + std::to_string (text.id) } },
+    });
+    auto material = std::make_unique<Material> ();
+    material->passes.push_back (std::move (pass));
+
+    return std::make_unique<Image> (
+	ObjectData {
+	    .id = text.id,
+	    .name = text.name,
+	    .origin = UserSettingBuilder::fromValue (glm::vec3 (0.0f)),
+	    .groupScale = UserSettingBuilder::fromValue (glm::vec3 (1.0f)),
+	    .groupAngles = UserSettingBuilder::fromValue (glm::vec3 (0.0f)),
+	    .groupVisible = UserSettingBuilder::fromValue (true),
+	},
+	ImageData {
+	    .scale = UserSettingBuilder::fromValue (glm::vec3 (1.0f)),
+	    .angles = UserSettingBuilder::fromValue (glm::vec3 (0.0f)),
+	    .visible = UserSettingBuilder::fromValue (true),
+	    .alpha = UserSettingBuilder::fromValue (1.0f),
+	    .color = UserSettingBuilder::fromValue (glm::vec3 (1.0f)),
+	    .alignment = "center",
+	    .size = glm::vec2 (1.0f),
+	    // text doesn't move with the camera parallax
+	    .parallaxDepth = UserSettingBuilder::fromValue (glm::vec2 (0.0f)),
+	    .colorBlendMode = std::move (colorBlendMode),
+	    .brightness = UserSettingBuilder::fromValue (1.0f),
+	    .copyBackground = false,
+	    .model = std::make_unique<ModelStruct> (ModelStruct { .material = std::move (material) }),
+	    .effects = std::move (parsed),
+	    .animationLayers = {},
+	    .perspective = it.optional ("perspective", false),
+	}
+    );
+}
+
 TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, ObjectData base) {
+    auto text = it.user ("text", project.properties);
+    // The generic setting parser reads "0 0" as a vector and "007" as a number; here both are words
+    const JSON literal = it.at ("text").is_object () ? it.at ("text").at ("value") : it.at ("text");
+    if (literal.is_string () && text->property == nullptr) {
+	text->value->update (literal.get<std::string> (), DynamicValue::UpdateSource::Initialization);
+    }
+
+    auto layer = parseTextLayer (it, project, base);
+
     return std::make_unique<Text> (
 	std::move (base),
 	TextData {
-	    .text = it.user ("text", project.properties),
+	    .text = std::move (text),
 	    .font = it.optional ("font", std::string ()),
 	    .pointSize = it.user ("pointsize", project.properties, 32.0f),
 	    .size = it.optional ("size", glm::vec2 (0.0f)),
@@ -169,13 +230,32 @@ TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, O
 	    .visible = it.user ("visible", project.properties, true),
 	    .alignment = it.optional ("horizontalalign", it.optional ("alignment", std::string ("center"))),
 	    .verticalalign = it.optional ("verticalalign", std::string ("center")),
-	    .padding = it.optional ("padding", 0),
+	    .anchor = it.optional ("anchor", std::string ("none")),
+	    .opaquebackground = it.optional ("opaquebackground", false),
+	    .backgroundcolor = it.color ("backgroundcolor", project.properties, Builders::ColorBuilder::Black),
+	    // a number, or the "x y" pair newer editors write
+	    .padding = it.user ("padding", project.properties, glm::vec2 (32.0f))->value->getVec2 (),
 	    .limitwidth = it.optional ("limitwidth", false),
-	    .maxwidth = it.optional ("maxwidth", 0.0f),
+	    .maxwidth = it.user ("maxwidth", project.properties, 500.0f)->value->getFloat (),
 	    .limitrows = it.optional ("limitrows", false),
 	    .maxrows = it.optional ("maxrows", 1),
 	    .limituseellipsis = it.optional ("limituseellipsis", false),
 	    .perspective = it.optional ("perspective", false),
+	    .spacing = it.user ("spacing", project.properties, glm::vec2 (0.0f))->value->getVec2 (),
+	    .blockalign = it.optional ("blockalign", false),
+	    // font effect defaults come from the constructor of its text objects (wallpaper64.exe 2.8.52, FUN_140252bc0)
+	    .msdf = it.optional ("msdf", false),
+	    .outline = it.user ("outline", project.properties, false),
+	    .outlineThickness = it.user ("outlinethickness", project.properties, 4.0f),
+	    .outlineColor = it.color ("outlinecolor", project.properties, Builders::ColorBuilder::Black),
+	    .blur = it.user ("blur", project.properties, false),
+	    .blurSize = it.user ("blursize", project.properties, 6.0f),
+	    .dropShadow = it.user ("dropshadow", project.properties, false),
+	    .dropShadowSize = it.user ("dropshadowsize", project.properties, 6.0f),
+	    .dropShadowOpacity = it.user ("dropshadowopacity", project.properties, 1.0f),
+	    .dropShadowColor = it.color ("dropshadowcolor", project.properties, Builders::ColorBuilder::Black),
+	    .dropShadowOffset = it.user ("dropshadowoffset", project.properties, glm::vec2 (4.0f)),
+	    .layer = std::move (layer),
 	}
     );
 }
