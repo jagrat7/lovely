@@ -643,6 +643,11 @@ namespace {
  */
 glm::mat4
 swing (const PuppetModel::Dynamics& d, PuppetModel::Motion& m, const glm::mat4& world, float scale, float dt) {
+    // A bone scaled to nothing has no room to swing, and starts over once it is back
+    if (std::abs (glm::determinant (glm::mat2 (world))) < 1e-8f) {
+	m = {};
+	return glm::mat4 (1);
+    }
     const glm::vec2 anchor (world[3]);
     const glm::mat2 toBone = glm::inverse (glm::mat2 (world));
     const glm::vec2 behind = toBone * (glm::vec2 (m.world * glm::vec4 (d.tip, 0, 1)) - anchor);
@@ -657,7 +662,8 @@ swing (const PuppetModel::Dynamics& d, PuppetModel::Motion& m, const glm::mat4& 
 	    m.velocity += d.gravityDirection * d.gravityStrength * dt * 1000.0f;
 	}
     }
-    if (d.rotate) {
+    // Time can stand still, which leaves the bone where it swung to
+    if (d.rotate && dt > 0) {
 	const float lag = std::atan2 (reach.x * behind.y - reach.y * behind.x, glm::dot (reach, behind));
 	const float distance = std::min (glm::length (reach - behind), 900 * dt);
 	m.spin += lag * std::min (1.0f, distance * glm::radians (d.rotationInertia));
@@ -678,7 +684,7 @@ swing (const PuppetModel::Dynamics& d, PuppetModel::Motion& m, const glm::mat4& 
 	}
 	m.spin *= 1 - std::min (1.0f, d.rotationFriction * dt);
     }
-    if (d.translate) {
+    if (d.translate && dt > 0) {
 	m.offset -= (m.offset + anchor - glm::vec2 (m.world[3])) * d.translationInertia;
 	if (d.spring) {
 	    m.velocity -= m.offset * d.translationStiffness * dt;
@@ -910,7 +916,6 @@ void PuppetModel::evaluateSkinning (
     const auto place
 	= [&] (size_t b) { world[b] = bones[b].parent >= 0 ? world[bones[b].parent] * locals[b] : locals[b]; };
     for (size_t b = 0; b < boneCount; b++) {
-	const auto owner = std::ranges::find (chains, static_cast<int> (b), [] (const auto& c) { return c.joints[0]; });
 	const bool solved = std::ranges::any_of (chains, [b] (const auto& c) {
 	    return std::ranges::find (c.joints.begin () + 1, c.joints.end (), static_cast<int> (b)) != c.joints.end ();
 	});
@@ -920,33 +925,45 @@ void PuppetModel::evaluateSkinning (
 	const auto& dynamics = bones[b].dynamics;
 	if (state && (dynamics.rotate || dynamics.translate)) {
 	    auto& motion = state->motion[b];
-	    if (moving && dt > 0) {
+	    if (moving) {
 		world[b] = world[b] * swing (dynamics, motion, object * world[b], scale, dt);
 	    }
 	    motion.world = object * world[b];
 	}
-	if (owner == chains.end ()) {
-	    continue;
+	// Several can start here, such as two arms at one chest
+	for (const auto& chain : chains) {
+	    for (size_t i = 1; chain.joints[0] == static_cast<int> (b) && i < chain.joints.size (); ++i) {
+		place (chain.joints[i]);
+	    }
 	}
-	for (size_t i = 1; i < owner->joints.size (); ++i) {
-	    place (owner->joints[i]);
-	}
-	const int end = owner->joints.back ();
-	std::optional<glm::mat4> target;
-	std::optional<glm::vec2> pole;
-	for (size_t c = 0; c < controllers.size (); ++c) {
-	    if (controllers[c].bone != end) {
+	bool turned = false;
+	for (const auto& chain : chains) {
+	    if (chain.joints[0] != static_cast<int> (b)) {
 		continue;
 	    }
-	    const auto matrix = controllerMatrix (*this, c, layers, time);
-	    if (controllers[c].kind == 0) {
-		target = matrix;
-	    } else if (controllers[c].kind == 1) {
-		pole = glm::vec2 (matrix[3]);
+	    const int end = chain.joints.back ();
+	    std::optional<glm::mat4> target;
+	    std::optional<glm::vec2> pole;
+	    for (size_t c = 0; c < controllers.size (); ++c) {
+		if (controllers[c].bone != end) {
+		    continue;
+		}
+		const auto matrix = controllerMatrix (*this, c, layers, time);
+		if (controllers[c].kind == 0) {
+		    target = matrix;
+		} else if (controllers[c].kind == 1) {
+		    pole = glm::vec2 (matrix[3]);
+		}
 	    }
-	}
-	if (target) {
-	    reach (*owner, bones[end], *target, pole ? &*pole : nullptr, world);
+	    if (target) {
+		// The bone they share turns with the first
+		const auto shared = world[b];
+		reach (chain, bones[end], *target, pole ? &*pole : nullptr, world);
+		if (turned) {
+		    world[b] = shared;
+		}
+		turned = true;
+	    }
 	}
     }
     for (size_t b = 0; b < boneCount; ++b) {

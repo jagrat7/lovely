@@ -107,6 +107,49 @@ TEST_CASE ("A chain reaches its controller, bent to the side of its pole", "[pup
     REQUIRE (glm::distance (placeOf (model, skin, 2), glm::vec2 (0, 200)) < 0.1f);
 }
 
+TEST_CASE ("Two chains from one bone each reach their own controller", "[puppet]") {
+    auto model = arm (3, 100);
+    for (const int parent : { 0, 3 }) {
+	auto bone = model.bones[1];
+	bone.parent = parent;
+	const auto world = glm::inverse (model.bones[parent].bindWorldInverse) * bone.bindLocal;
+	bone.bindWorldInverse = glm::inverse (world);
+	model.bones.push_back (bone);
+    }
+    model.chains = { { .joints = { 0, 1, 2 }, .length = 200 }, { .joints = { 0, 3, 4 }, .length = 200 } };
+    model.controllers = {
+	{ 2, 0, glm::translate (glm::mat4 (1), { 60, 150, 0 }) },
+	{ 4, 0, glm::translate (glm::mat4 (1), { 60, -150, 0 }) },
+    };
+    std::vector<glm::mat4> skin;
+    model.evaluateSkinning ({}, 0, skin);
+    REQUIRE (glm::distance (placeOf (model, skin, 2), glm::vec2 (60, 150)) < 3);
+    REQUIRE (glm::distance (placeOf (model, skin, 4), glm::vec2 (60, -150)) < 3);
+}
+
+TEST_CASE ("A swinging bone holds still with time, and comes back from a scale of nothing", "[puppet]") {
+    auto model = arm (1, 0);
+    model.simulated = true;
+    model.bones[0].dynamics.rotate = model.bones[0].dynamics.gravity = true;
+    std::vector<glm::mat4> skin;
+    PuppetModel::Simulation state;
+    double time = 0;
+    const auto run = [&] (const int frames, const float scale = 1) {
+	const auto object = glm::scale (glm::mat4 (1), glm::vec3 (scale));
+	for (int frame = 0; frame < frames; ++frame) {
+	    model.evaluateSkinning ({}, time += 1 / 60.0, skin, &state, object);
+	}
+    };
+    run (600);
+    const float hanging = angleOf (skin[0]);
+    REQUIRE (hanging < -1);
+    model.evaluateSkinning ({}, time, skin, &state);
+    REQUIRE (std::abs (angleOf (skin[0]) - hanging) < 0.01f);
+    run (5, 0);
+    run (1200);
+    REQUIRE (std::abs (angleOf (skin[0]) + 1.5708f) < 0.05f);
+}
+
 TEST_CASE ("A model without normals gets ones that point out of its front", "[puppet]") {
     std::vector<char> data;
     const auto add = [&] (const auto& value) {

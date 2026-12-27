@@ -276,14 +276,17 @@ void ApplicationContext::loadSettingsFromArgv () {
 	});
 
     program.add_argument ("--check-model")
-	.help ("Checks that a .mdl file can be drawn as a 3D model and exits, with the reason if not")
+	.help ("Says whether a .mdl file can be drawn as a 3D model, or only as a puppet, with the reason if neither")
 	.action ([] (const std::string& file) -> void {
 	    std::ifstream stream (file, std::ios::binary);
 	    const std::vector<char> data { std::istreambuf_iterator<char> (stream), {} };
 	    std::string error;
-	    const auto model = WallpaperEngine::Render::Objects::PuppetModel::parse (data, error, true);
-	    std::cout << (model ? "ok" : error) << std::endl;
-	    std::exit (model ? 0 : 1);
+	    using WallpaperEngine::Render::Objects::PuppetModel;
+	    const bool model = PuppetModel::parse (data, error, true).has_value ();
+	    std::string puppetError;
+	    const bool puppet = !model && PuppetModel::parse (data, puppetError).has_value ();
+	    std::cout << (model ? "model" : puppet ? "puppet" : error) << std::endl;
+	    std::exit (model || puppet ? 0 : 1);
 	});
 
     auto& backgroundGroup = program.add_group ("Background options");
