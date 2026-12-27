@@ -70,3 +70,14 @@ TEST_CASE ("Only a user says what a shortcut opens") {
 	CHECK_FALSE (shortcut->getShortcut ().has_value ());
     }
 }
+
+TEST_CASE ("Only a user picks a file or folder a page can read") {
+    for (const char* type : { "file", "directory" }) {
+	const auto property = PropertyParser::parse (JSON { { "type", type }, { "value", "/home" } }, "picked");
+
+	REQUIRE (property != nullptr);
+	CHECK (property->toString ().empty ());
+	property->update (std::string ("/home/me/pictures"), DynamicValue::UpdateSource::User);
+	CHECK (property->toString () == "/home/me/pictures");
+    }
+}

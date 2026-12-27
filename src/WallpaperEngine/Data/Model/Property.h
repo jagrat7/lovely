@@ -191,12 +191,16 @@ struct FolderData {
     bool fetchAll;
 };
 
+/**
+ * A file or folder of the user's own. A page may read what it holds, so an absolute path only ever
+ * comes from the user, and never from the wallpaper or a preset.
+ */
 class PropertyFile final : public Property {
 public:
     explicit PropertyFile (
 	PropertyData data, const std::string& value, std::optional<FolderData> folder = std::nullopt
     ) : Property (std::move (data)), m_folder (std::move (folder)) {
-	this->PropertyFile::update (value, UpdateSource::Initialization);
+	this->PropertyFile::update (value.starts_with ('/') ? std::string () : value, UpdateSource::Initialization);
     }
 
     /** Set when it picks a folder, and not one file */

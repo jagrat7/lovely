@@ -8,6 +8,7 @@
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 
 #include <cstdlib>
+#include <fstream>
 #include <ranges>
 #include <sstream>
 #include <sys/wait.h>
@@ -27,6 +28,15 @@ JSValue engine_set_value (JSContext* ctx, JSValueConst this_val, int argc, JSVal
     return JS_ThrowTypeError (ctx, "property is read-only");
 }
 
+/** A binary or a script; some drives mark every file as executable */
+static bool isProgram (const std::string& path) {
+    char magic[4] = {};
+    std::ifstream file (path, std::ios::binary);
+    file.read (magic, sizeof (magic));
+    const std::string_view start (magic, static_cast<size_t> (file.gcount ()));
+    return access (path.c_str (), X_OK) == 0 && (start == "\x7f""ELF" || start.starts_with ("#!"));
+}
+
 /** Starts a shortcut's program on its own, so that it outlives the engine */
 static bool openShortcut (const UserShortcut& shortcut) {
     std::vector<std::string> command;
@@ -34,7 +44,7 @@ static bool openShortcut (const UserShortcut& shortcut) {
     if (shortcut.type == "cmd") {
 	command = { "/bin/sh", "-c", shortcut.path };
     } else if (shortcut.type == "file" && !shortcut.path.ends_with (".desktop")
-	       && access (shortcut.path.c_str (), X_OK) == 0) {
+	       && isProgram (shortcut.path)) {
 	command = { shortcut.path };
 	std::istringstream arguments (shortcut.arguments);
 	for (std::string argument; arguments >> argument;) {
@@ -58,7 +68,8 @@ static bool openShortcut (const UserShortcut& shortcut) {
     if (child == 0) {
 	setsid ();
 	if (fork () == 0) {
-	    execvp (args[0], args.data ());
+	    // execvp hands a file the kernel rejects to the shell
+	    args[0][0] == '/' ? execv (args[0], args.data ()) : execvp (args[0], args.data ());
 	    _exit (127);
 	}
 	_exit (0);

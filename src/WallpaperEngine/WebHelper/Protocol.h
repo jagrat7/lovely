@@ -55,6 +55,8 @@ struct PropertyValue {
 	String = 2,
 	/** a folder: its path in `stringValue`, and what is in it */
 	Folder = 3,
+	/** a file's path, in `stringValue` as the page puts it after `file:///` */
+	File = 4,
     };
 
     std::string key;

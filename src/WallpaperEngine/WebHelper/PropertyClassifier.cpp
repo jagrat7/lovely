@@ -101,9 +101,9 @@ std::optional<PropertyValue> WallpaperEngine::WebHelper::classifyProperty (
     } else if (const auto* slider = dynamic_cast<const PropertySlider*> (&property); slider != nullptr) {
 	value.kind = PropertyValue::Kind::Number;
 	value.numberValue = slider->getFloat ();
-    } else if (const auto* file = dynamic_cast<const PropertyFile*> (&property); file != nullptr) {
+    } else if (const auto* file = dynamic_cast<const PropertyFile*> (&property); file != nullptr && property.toString ().starts_with ('/')) {
 	const auto& folder = file->getFolder ();
-	value.kind = folder.has_value () ? PropertyValue::Kind::Folder : PropertyValue::Kind::String;
+	value.kind = folder.has_value () ? PropertyValue::Kind::Folder : PropertyValue::Kind::File;
 	value.stringValue = encodePath (property.toString ());
 	if (folder.has_value ()) {
 	    value.fetchAll = folder->fetchAll;

@@ -243,8 +243,9 @@ ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
 		    sLog.out ("Preset value for unknown property ignored: ", key);
 		    continue;
 		}
-		// a preset is somebody else's, and only the user says what a shortcut opens
-		if (dynamic_cast<PropertyUserShortcut*> (prop->second.get ()) != nullptr) {
+		// a preset is somebody else's, and only the user says what a shortcut opens or a page reads
+		if (dynamic_cast<PropertyUserShortcut*> (prop->second.get ()) != nullptr
+		    || dynamic_cast<PropertyFile*> (prop->second.get ()) != nullptr) {
 		    continue;
 		}
 		const std::string str = value.is_string () ? value.get<std::string> () : value.dump ();

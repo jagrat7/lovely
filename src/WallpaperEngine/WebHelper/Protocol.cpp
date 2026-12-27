@@ -205,6 +205,7 @@ void WallpaperEngine::WebHelper::writeProperty (PayloadWriter& writer, const Pro
 	    writer.f64 (property.numberValue);
 	    break;
 	case PropertyValue::Kind::String:
+	case PropertyValue::Kind::File:
 	    writer.str (property.stringValue);
 	    break;
 	case PropertyValue::Kind::Folder:
@@ -230,6 +231,7 @@ bool WallpaperEngine::WebHelper::readProperty (PayloadReader& reader, PropertyVa
 	    property.numberValue = reader.f64 ();
 	    return true;
 	case PropertyValue::Kind::String:
+	case PropertyValue::Kind::File:
 	    property.stringValue = reader.str ();
 	    return true;
 	case PropertyValue::Kind::Folder:

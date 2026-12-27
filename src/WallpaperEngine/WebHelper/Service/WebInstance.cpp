@@ -176,6 +176,7 @@ std::string WebInstance::renderPropertyValue (const PropertyValue& property) {
 	    }
 	case PropertyValue::Kind::String:
 	case PropertyValue::Kind::Folder:
+	case PropertyValue::Kind::File:
 	    return "\"" + jsEscapeString (property.stringValue) + "\"";
     }
 
@@ -206,7 +207,21 @@ std::string WebInstance::renderApplyUserProperties (const std::vector<PropertyVa
     return js.str ();
 }
 
+void WebInstance::allowPicked (const PropertyValue& property) {
+    if (this->m_client == nullptr) {
+	return;
+    }
+
+    // anything else, such as a setting put back to the wallpaper's own, takes the last pick away
+    const bool folder = property.kind == PropertyValue::Kind::Folder;
+    const bool picked = folder || property.kind == PropertyValue::Kind::File;
+    this->m_client->allowFile (property.key, picked ? property.stringValue : std::string (), folder);
+}
+
 void WebInstance::injectProperties (const std::vector<PropertyValue>& properties) {
+    for (const auto& property : properties) {
+	this->allowPicked (property);
+    }
     this->execute (WallpaperEngine::WebBrowser::CEF::SubprocessApp::audioListenerShim ());
     this->execute (renderApplyUserProperties (properties));
 }
@@ -214,6 +229,8 @@ void WebInstance::injectProperties (const std::vector<PropertyValue>& properties
 void WebInstance::setProperty (const PropertyValue& property) {
     // Same renderer as the bulk injection, so a live single-key update cannot type a value
     // differently from the way the initial injection typed it (Protocol.h, encodeSetProperty).
+    this->allowPicked (property);
+
     if (property.kind == PropertyValue::Kind::Folder) {
 	std::ostringstream js;
 	js << "window.__lweSetFolder(\"" << jsEscapeString (property.key) << "\","
