@@ -1,12 +1,19 @@
 #include "EngineObject.h"
 #include "ScriptEngine.h"
 #include "WallpaperEngine/Audio/Drivers/Recorders/PlaybackRecorder.h"
+#include "WallpaperEngine/Data/Model/Project.h"
+#include "WallpaperEngine/Data/Model/Property.h"
+#include "WallpaperEngine/Data/Model/Wallpaper.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 
 #include <cstdlib>
 #include <ranges>
+#include <sstream>
+#include <sys/wait.h>
+#include <unistd.h>
 
+using namespace WallpaperEngine::Data::Model;
 using namespace WallpaperEngine::Scripting;
 
 extern float g_Time;
@@ -20,8 +27,74 @@ JSValue engine_set_value (JSContext* ctx, JSValueConst this_val, int argc, JSVal
     return JS_ThrowTypeError (ctx, "property is read-only");
 }
 
+/** Starts a shortcut's program on its own, so that it outlives the engine */
+static bool openShortcut (const UserShortcut& shortcut) {
+    std::vector<std::string> command;
+
+    if (shortcut.type == "cmd") {
+	command = { "/bin/sh", "-c", shortcut.path };
+    } else if (shortcut.type == "file" && !shortcut.path.ends_with (".desktop")
+	       && access (shortcut.path.c_str (), X_OK) == 0) {
+	command = { shortcut.path };
+	std::istringstream arguments (shortcut.arguments);
+	for (std::string argument; arguments >> argument;) {
+	    command.push_back (argument);
+	}
+    } else if (shortcut.path.ends_with (".desktop")) {
+	command = { "gio", "launch", shortcut.path };
+    } else {
+	command = { "xdg-open", shortcut.path };
+    }
+
+    std::vector<char*> args;
+    for (auto& part : command) {
+	args.push_back (part.data ());
+    }
+    args.push_back (nullptr);
+
+    // the child in between exits at once, which leaves the program to init
+    const pid_t child = fork ();
+
+    if (child == 0) {
+	setsid ();
+	if (fork () == 0) {
+	    execvp (args[0], args.data ());
+	    _exit (127);
+	}
+	_exit (0);
+    }
+
+    int status = 0;
+    return child > 0 && waitpid (child, &status, 0) == child;
+}
+
 JSValue engine_open_user_shortcut (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    return JS_UNDEFINED;
+    JSClassID classId;
+    auto* container = static_cast<EngineObject*> (JS_GetAnyOpaque (this_val, &classId));
+    const char* name = argc > 0 ? JS_ToCString (ctx, argv[0]) : nullptr;
+
+    if (container == nullptr || name == nullptr) {
+	return JS_ThrowTypeError (ctx, "openUserShortcut takes the key of a user property");
+    }
+
+    const std::string key = name;
+    JS_FreeCString (ctx, name);
+
+    if (!container->getEngine ().takeShortcut ()) {
+	return JS_ThrowTypeError (ctx, "a click can open one user shortcut, from its own event");
+    }
+
+    const auto& properties = container->getScene ().getScene ().project.properties;
+    const auto property = properties.find (key);
+    const auto* user = property != properties.end ()
+	? dynamic_cast<const PropertyUserShortcut*> (property->second.get ())
+	: nullptr;
+
+    if (user == nullptr || !user->getShortcut ().has_value ()) {
+	return JS_FALSE;
+    }
+
+    return JS_NewBool (ctx, openShortcut (*user->getShortcut ()));
 }
 
 JSValue engine_get_frametime (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {

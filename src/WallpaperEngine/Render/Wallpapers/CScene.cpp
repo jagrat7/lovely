@@ -1322,6 +1322,8 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
     // camera shake pans the view before anything reads it this frame
     this->m_camera->update (g_Time);
 
+    this->getContext ().getTextureCache ().updateUserTextures ();
+
     // update main textures for images
     for (const auto& cur : this->m_objectsByRenderOrder) {
 	if (!cur->is<Objects::CImage> ()) {

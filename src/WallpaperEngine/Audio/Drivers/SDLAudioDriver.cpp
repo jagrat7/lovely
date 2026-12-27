@@ -1,11 +1,27 @@
 #include "SDLAudioDriver.h"
 #include "WallpaperEngine/Logging/Log.h"
 
+#include <algorithm>
+
 #define SDL_AUDIO_BUFFER_SIZE 4096
 #define MAX_AUDIO_FRAME_SIZE 192000
 
 using namespace WallpaperEngine::Audio;
 using namespace WallpaperEngine::Audio::Drivers;
+
+/** Turns down the speaker on the other side, for the stereo float samples the driver asks SDL for */
+static void panSamples (uint8_t* samples, const int length, const SDL_AudioSpec& spec, const float pan) {
+    if (pan == 0.0f || spec.format != AUDIO_F32SYS || spec.channels != 2) {
+	return;
+    }
+
+    auto* values = reinterpret_cast<float*> (samples);
+    const float gains[2] = { std::min (1.0f, 1.0f - pan), std::min (1.0f, 1.0f + pan) };
+
+    for (size_t i = 0; i < length / sizeof (float); i++) {
+	values[i] *= gains[i % 2];
+    }
+}
 
 void audio_callback (void* userdata, uint8_t* streamData, int length) {
     auto* driver = static_cast<SDLAudioDriver*> (userdata);
@@ -25,7 +41,7 @@ void audio_callback (void* userdata, uint8_t* streamData, int length) {
 
 	// sound is not initialized or stopped and is not in loop mode
 	// ignore mixing it in
-	if (!buffer->stream->isInitialized ()) {
+	if (!buffer->stream->isInitialized () || buffer->stream->isPaused ()) {
 	    continue;
 	}
 
@@ -58,6 +74,9 @@ void audio_callback (void* userdata, uint8_t* streamData, int length) {
 		len1 = streamLength;
 	    }
 
+	    panSamples (
+		&buffer->audio_buf[buffer->audio_buf_index], len1, driver->getSpec (), buffer->stream->getPan ()
+	    );
 	    SDL_MixAudioFormat (
 		streamDataPointer, &buffer->audio_buf[buffer->audio_buf_index], driver->getSpec ().format, len1,
 		static_cast<int> (

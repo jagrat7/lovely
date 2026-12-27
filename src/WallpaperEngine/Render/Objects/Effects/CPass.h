@@ -221,6 +221,11 @@ private:
     void setupRenderFramebuffer () const;
     void setupRenderTexture ();
     [[nodiscard]] std::shared_ptr<const TextureProvider> resolveTexture0 ();
+    /** The user property of that name, or null */
+    [[nodiscard]] Data::Model::PropertySharedPtr findUserProperty (const std::string& name) const;
+    /** What a slot of `usertextures` shows: a system texture such as $mediaThumbnail, or what a user property picks */
+    [[nodiscard]] std::shared_ptr<const TextureProvider>
+    resolveUserTexture (int index, const std::string& name) const;
     [[nodiscard]] TextureAnimationState
     resolveTextureAnimationState (const std::shared_ptr<const TextureProvider>& texture) const;
     void bindTextureUnit (int index, const std::shared_ptr<const TextureProvider>& texture, uint32_t frame) const;

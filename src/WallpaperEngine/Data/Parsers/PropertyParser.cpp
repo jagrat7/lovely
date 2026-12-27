@@ -33,10 +33,17 @@ PropertySharedPtr PropertyParser::parse (const JSON& it, const std::string& name
 	return parseTextInput (it, name);
     }
     if (type == "usershortcut") {
-	return parseTextInput (it, name);
+	return std::make_shared<PropertyUserShortcut> (PropertyData {
+	    .name = name,
+	    .text = it.optional<std::string> ("text", ""),
+	});
     }
 
-    if (type.has_value () && type != "group") {
+    // these only lay out the list the user sees
+    const bool layout
+	= type == "group" || type == "groupend" || type == "title" || type == "image" || type == "divider";
+
+    if (type.has_value () && !layout) {
 	// show the error and ignore this property
 	sLog.error ("Unexpected type for property: ", type);
 	sLog.error (it.dump ());

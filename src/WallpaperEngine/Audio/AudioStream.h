@@ -97,6 +97,21 @@ public:
     void setVolume (float volume);
     [[nodiscard]] float getVolume () const;
     /**
+     * Holds the stream where it is; it plays nothing until it is let go again
+     */
+    void setPaused (bool paused);
+    [[nodiscard]] bool isPaused () const;
+    /**
+     * @param pan Where a mono sound comes from, -1 the left speaker and 1 the right
+     */
+    void setPan (float pan);
+    [[nodiscard]] float getPan () const;
+    [[nodiscard]] bool isMono () const;
+    /**
+     * @return If a stream that does not repeat has played to its end
+     */
+    [[nodiscard]] bool isFinished () const;
+    /**
      * Stops decoding and playback of the stream
      */
     void stop ();
@@ -185,6 +200,8 @@ private:
     bool m_repeat = false;
     /** Per-object linear playback gain 0..1 (authored sound.volume) */
     std::atomic<float> m_volume = 1.0f;
+    std::atomic<bool> m_paused = false;
+    std::atomic<float> m_pan = 0.0f;
     /** The codec context that contains the original audio format information */
     AVCodecContext* m_context = nullptr;
     /** The format context that controls how data is read off the file */
