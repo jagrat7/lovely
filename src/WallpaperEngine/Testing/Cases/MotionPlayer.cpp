@@ -149,11 +149,12 @@ TEST_CASE ("a state left midway goes on there when it may", "[motion]") {
     auto player = play (motion);
     player.advance (0.6f);
     player.requestTarget ("wave");
-    player.advance (1.0f);
+    // the wave plays out, and idle has a quarter second of its fade behind it
+    player.advance (1.25f);
     CHECK (player.getState () == "Idle");
     const auto parts = player.parts ();
     CHECK (std::ranges::any_of (parts, [] (const auto& part) {
-	return part.clip == 1 && std::abs (part.time - 0.6f) < 1e-3f;
+	return part.clip == 1 && std::abs (part.time - 0.85f) < 1e-3f;
     }));
 }
 
