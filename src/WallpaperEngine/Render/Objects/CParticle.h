@@ -365,6 +365,8 @@ private:
 
     // Transformed origin (screen space to centered space conversion)
     glm::vec3 m_transformedOrigin { 0.0f };
+    /** Where the root system is this frame, with its parents or the path it follows */
+    ResolvedTransform m_place {};
 
     // Random number generator
     std::mt19937 m_rng;

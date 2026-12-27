@@ -28,6 +28,7 @@ ObjectUniquePtr ObjectParser::parse (const JSON& it, const Project& project) {
     // use shape to refer to VolumeLight
     const auto shapeIt = it.find ("shape");
     const auto modelIt = it.find ("model");
+    const auto pathIt = it.find ("path");
 
     // Parse base object data
     // Some particle objects have numeric 'name' fields, so handle type mismatches gracefully
@@ -68,7 +69,17 @@ ObjectUniquePtr ObjectParser::parse (const JSON& it, const Project& project) {
 	};
     }
 
-    if (imageIt != it.end () && imageIt->is_string ()) {
+    basedata.pathFollow = parsePathFollow (it, project);
+    // The path has to be there before what uses it is set up
+    for (const char* key : { "pathsource", "pathdeformsource" }) {
+	if (const int source = it.optional (key, 0); source != 0) {
+	    basedata.dependencies.push_back (source);
+	}
+    }
+
+    if (pathIt != it.end () && pathIt->is_object ()) {
+	return parsePath (it, project, std::move (basedata));
+    } else if (imageIt != it.end () && imageIt->is_string ()) {
 	return parseImage (it, project, std::move (basedata), *imageIt);
     } else if (soundIt != it.end () && soundIt->is_array ()) {
 	return parseSound (it, project, std::move (basedata));
@@ -138,6 +149,81 @@ std::vector<int> ObjectParser::parseDependencies (const JSON& it) {
     return result;
 }
 
+namespace {
+/** The path layer a layer uses: 0 means its parent */
+int pathSource (const JSON& it, const char* key) {
+    const int source = it.optional (key, 0);
+    return source != 0 ? source : it.optional ("parent", 0);
+}
+} // namespace
+
+std::unique_ptr<PathFollow> ObjectParser::parsePathFollow (const JSON& it, const Project& project) {
+    if (!it.contains ("pathsource") && !it.contains ("pathfollow")) {
+	return nullptr;
+    }
+
+    return std::make_unique<PathFollow> (PathFollow {
+	.source = pathSource (it, "pathsource"),
+	.enabled = it.user ("pathfollow", project.properties, false),
+	.progress = it.user ("pathprogress", project.properties, 0.0f),
+	.align = it.user ("pathalign", project.properties, false),
+    });
+}
+
+std::shared_ptr<PathDeform> ObjectParser::parsePathDeform (const JSON& it, const Project& project) {
+    if (!it.contains ("pathdeformsource")) {
+	return nullptr;
+    }
+
+    // The defaults are its constructor's (wallpaper64.exe 2.9.74, FUN_1402435f0)
+    return std::make_shared<PathDeform> (PathDeform {
+	.source = pathSource (it, "pathdeformsource"),
+	.enabled = it.user ("pathdeform", project.properties, false),
+	.mode = it.user ("pathdeformmode", project.properties, 0),
+	.progress = it.user ("pathdeformprogress", project.properties, 1.0f),
+	.stayAtStart = it.user ("pathdeformalignstart", project.properties, true),
+	.stayAtEnd = it.user ("pathdeformalignend", project.properties, true),
+	.width = it.user ("pathdeformwidth", project.properties, 0.0f),
+	.length = it.user ("pathdeformlength", project.properties, 0.0f),
+	.feather = it.user ("pathdeformfeather", project.properties, 0.0f),
+	.align = it.user ("pathdeformalign", project.properties, true),
+    });
+}
+
+PathUniquePtr ObjectParser::parsePath (const JSON& it, const Project& project, ObjectData base) {
+    constexpr size_t maxPoints = 1024;
+    const auto& path = it.at ("path");
+    std::vector<PathData::Point> points;
+
+    if (const auto& found = path.find ("points"); found != path.end () && found->is_array ()) {
+	for (const auto& point : *found) {
+	    if (points.size () == maxPoints) {
+		break;
+	    }
+	    if (!point.is_object () || !point.contains ("position")) {
+		continue;
+	    }
+	    const int handles = point.optional ("mode", 0);
+	    points.push_back (PathData::Point {
+		.handles = handles >= 0 && handles <= 3 ? handles : 0,
+		.position = point.user ("position", project.properties, glm::vec3 (0.0f)),
+		.incoming = point.user ("incoming", project.properties, glm::vec3 (0.0f)),
+		.outgoing = point.user ("outgoing", project.properties, glm::vec3 (0.0f)),
+		.id = std::to_string (point.optional ("id", static_cast<int> (points.size ()) + 1)),
+	    });
+	}
+    }
+
+    return std::make_unique<Path> (
+	std::move (base),
+	PathData {
+	    .points = std::move (points),
+	    .closed = path.optional ("closed", false),
+	    .quality = it.user ("pathquality", project.properties, 1),
+	}
+    );
+}
+
 SoundUniquePtr ObjectParser::parseSound (const JSON& it, const Project& project, ObjectData base) {
     const auto soundIt = it.require ("sound", "Object must have a sound");
     std::vector<std::string> sounds = {};
@@ -163,7 +249,9 @@ std::unique_ptr<Image> ObjectParser::parseTextLayer (const JSON& it, const Proje
     auto colorBlendMode = it.user ("colorBlendMode", project.properties, 0);
     auto parsed = effects.has_value () ? parseEffects (*effects, project) : std::vector<ImageEffectUniquePtr> {};
 
-    if (parsed.empty () && colorBlendMode->value->getInt () == 0) {
+    auto pathDeform = parsePathDeform (it, project);
+
+    if (parsed.empty () && colorBlendMode->value->getInt () == 0 && pathDeform == nullptr) {
 	return nullptr;
     }
 
@@ -204,6 +292,7 @@ std::unique_ptr<Image> ObjectParser::parseTextLayer (const JSON& it, const Proje
 	    .effects = std::move (parsed),
 	    .animationLayers = {},
 	    .perspective = it.optional ("perspective", false),
+	    .pathDeform = std::move (pathDeform),
 	}
     );
 }
@@ -383,6 +472,7 @@ ObjectParser::parseImage (const JSON& it, const Project& project, ObjectData bas
 	    .animationLayers = animationLayers.has_value () ? parseAnimationLayers (*animationLayers, project)
 							    : std::vector<ImageAnimationLayerUniquePtr> {},
 	    .perspective = it.optional ("perspective", false),
+	    .pathDeform = parsePathDeform (it, project),
 	}
     );
 

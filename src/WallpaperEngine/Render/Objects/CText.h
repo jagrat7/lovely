@@ -59,6 +59,9 @@ private:
     struct PlacedGlyph {
 	char32_t code;
 	glm::vec2 pen;
+	float advance;
+	/** Counts the words of the text, for the ones that go along a path in one piece */
+	size_t word;
     };
     /** Where a glyph's distance field sits in the atlas, and its corner relative to the pen, in atlas pixels */
     struct GlyphField {
@@ -83,6 +86,12 @@ private:
     // Adds the glyphs' distance fields to the atlas; they fit every point size, so they are kept
     void loadFields (const std::vector<PlacedGlyph>& glyphs);
     std::vector<Vertex> fieldVertices (const std::vector<PlacedGlyph>& glyphs);
+    // Whether every character or word finds its own place on the path the text bends along
+    [[nodiscard]] bool goesAlongPath () const;
+    // Whether the text is drawn into a layer: for its effects, its blend mode, or to bend as a whole
+    [[nodiscard]] bool wantsLayer () const;
+    // The glyphs' quads moved from their rows to the path, in the path's space
+    [[nodiscard]] std::vector<Vertex> verticesAlongPath () const;
     // Uploads the text's box, then the quads that draw from distance fields
     void uploadVertices (const std::vector<Vertex>& fields);
     // Draws the background and the glyphs into the bound framebuffer
@@ -122,7 +131,6 @@ private:
     GLint m_uShadow = -1;
     GLint m_uShadowOffset = -1;
 
-    // Whether the text has effects to run or a blend mode
     bool m_usesLayer = false;
     std::shared_ptr<const CFBO> m_layerFBO;
     std::unique_ptr<CImage> m_layer;
@@ -134,6 +142,9 @@ private:
     int m_fieldShelfHeight = 0;
     GLuint m_fieldTexture = 0;
     GLsizei m_fieldVertexCount = 0;
+    bool m_alongPath = false;
+    std::vector<PlacedGlyph> m_glyphs;
+    std::vector<Vertex> m_fieldVertices;
 
     glm::vec2 m_quadSize = { 0.0f, 0.0f };
     glm::vec2 m_alignOffset = { 0.0f, 0.0f };

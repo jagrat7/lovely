@@ -1,4 +1,5 @@
 #include "CImage.h"
+#include "CPath.h"
 #include "Effects/EngineUniforms.h"
 
 #include "WallpaperEngine/Render/MipResidency.h"
@@ -108,6 +109,14 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
 		    );
 		}
 	    }
+	}
+    }
+
+    if (const auto& bend = image.pathDeform) {
+	m_effectVisibility.emplace_back (bend->enabled->value.get (), bend->enabled->value->getBool ());
+	// A text registers these itself, for the script on it to belong to the text
+	if (!image.model->filename.empty ()) {
+	    this->registerPathDeform (*bend);
 	}
     }
 
@@ -809,8 +818,10 @@ void CImage::setup () {
 	}
     }
 
+    m_strip = !m_hasPuppetMesh && this->bendsAlong (m_image) != nullptr ? std::make_unique<PathStrip> () : nullptr;
+
     // extra render pass if there's any blending to be done
-    if (!debug.baseOnly && this->m_image.colorBlendMode->value->getInt () > 0) {
+    if (!debug.baseOnly && m_strip == nullptr && this->m_image.colorBlendMode->value->getInt () > 0) {
 	this->m_materials.colorBlending.material
 	    = MaterialParser::load (this->getScene ().getScene ().project, "materials/util/effectpassthrough.json");
 	this->m_materials.colorBlending.override = std::make_unique<ImageEffectPassOverride> (ImageEffectPassOverride {
@@ -843,8 +854,12 @@ void CImage::setup () {
 	));
     }
 
+    if (m_strip != nullptr) {
+	m_stripBlending = m_passes.front ()->getBlendingMode ();
+	m_passes.front ()->setBlendingMode (BlendingMode_Normal);
+    }
     // if there's more than one pass the blendmode has to be moved from the beginning to the end
-    if (this->m_passes.size () > 1) {
+    else if (this->m_passes.size () > 1) {
 	const auto first = this->m_passes.begin ();
 	const auto last = this->m_passes.rbegin ();
 
@@ -1001,10 +1016,11 @@ void CImage::setupPasses () {
 	    effectInput = nullptr;
 	}
     }
+    m_stripInput = m_strip != nullptr ? asInput : nullptr;
 }
 
 bool CImage::shouldRenderFinalPass (bool isLastPass) const {
-    if (!isLastPass || !this->getImage ().visible->value->getBool ()) {
+    if (!isLastPass || m_strip != nullptr || !this->getImage ().visible->value->getBool ()) {
 	return false;
     }
 
@@ -1140,7 +1156,7 @@ void CImage::render () {
     for (size_t index = 0; index < this->m_passes.size (); index++) {
 	runSwapsBefore (index);
 
-	if (index + 1 == this->m_passes.size () && imgVisible) {
+	if (index + 1 == this->m_passes.size () && imgVisible && m_strip == nullptr) {
 	    glColorMask (true, true, true, this->getScene ().isRenderingToComposition () ? GL_TRUE : GL_FALSE);
 	}
 
@@ -1149,9 +1165,61 @@ void CImage::render () {
 
     runSwapsBefore (this->m_passes.size ());
 
+    if (m_strip != nullptr && imgVisible) {
+	this->drawAlongPath ();
+    }
+
 #if !NDEBUG
     glPopDebugGroup ();
 #endif /* DEBUG */
+}
+
+void CImage::drawAlongPath () {
+    const auto* path = this->bendsAlong (m_image);
+    if (path == nullptr || m_stripInput == nullptr) {
+	return;
+    }
+    const auto& bend = *m_image.pathDeform;
+    const auto value = [] (const UserSettingUniquePtr& setting) { return setting->value->getFloat (); };
+    const auto mode = bend.getMode ();
+    const float width = value (bend.width), length = value (bend.length);
+    auto vertices = pathStrip (
+	path->getCurve (),
+	{ .mode = mode == PathDeformMode::Stretch ? PathStripLayout::Mode::Stretch
+	      : mode == PathDeformMode::Reveal    ? PathStripLayout::Mode::Reveal
+						  : PathStripLayout::Mode::FixedLength,
+	  .progress = value (bend.progress),
+	  .width = width > 0.0f ? width : m_size.y,
+	  .length = length > 0.0f ? length : m_size.x,
+	  .stayAtStart = bend.stayAtStart->value->getBool (),
+	  .stayAtEnd = bend.stayAtEnd->value->getBool () }
+    );
+    const glm::vec2 reveal = mode == PathDeformMode::Reveal
+	? pathReveal (value (bend.progress), value (bend.feather), path->getCurve ().getLength ())
+	: glm::vec2 (-1.0f, 0.0f);
+
+    const auto place = this->getTransform ();
+    const auto& scene = this->getScene ();
+    const glm::vec2 half (static_cast<float> (scene.getWidth ()) / 2.0f, static_cast<float> (scene.getHeight ()) / 2.0f);
+    const auto toScene = [&half] (const glm::vec3& world) {
+	return glm::vec3 (world.x - half.x, half.y - world.y, world.z);
+    };
+    for (auto& vertex : vertices) {
+	vertex.position = toScene (place.origin + place.rotation * (vertex.position * place.scale));
+    }
+
+    const glm::mat4 matrix = glm::translate (
+	this->layerProjection (m_image.perspective), glm::vec3 (scene.parallaxOffset (m_image), 0.0f)
+    );
+    const auto target = scene.getActiveRenderTarget ();
+    glBindFramebuffer (GL_FRAMEBUFFER, target->getFramebuffer ());
+    glViewport (0, 0, static_cast<GLsizei> (target->getRealWidth ()), static_cast<GLsizei> (target->getRealHeight ()));
+    glColorMask (true, true, true, scene.isRenderingToComposition ());
+    glDisable (GL_DEPTH_TEST);
+    glDisable (GL_CULL_FACE);
+    glEnable (GL_BLEND);
+    glBlendFunc (GL_SRC_ALPHA, m_stripBlending == BlendingMode_Additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+    m_strip->draw (vertices, matrix, m_stripInput->getTextureID (0), reveal);
 }
 
 const float& CImage::getBrightness () const { return this->m_image.brightness->value->getFloat (); }

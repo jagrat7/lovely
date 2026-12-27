@@ -1,6 +1,7 @@
 #include "CObject.h"
 
 #include "Camera.h"
+#include "Objects/CPath.h"
 #include "Objects/Effects/EngineUniforms.h"
 #include "WallpaperEngine/Data/Model/DynamicValue.h"
 #include "WallpaperEngine/Data/Model/Object.h"
@@ -41,6 +42,14 @@ CObject::ResolvedTransform CObject::localTransform (const Object& object) {
 	const auto* text = object.as<Text> ();
 	scale = text->scale->value->getVec3 ();
 	angles = text->groupAngles->value->getVec3 ();
+    } else if (object.is<Particle> ()) {
+	const auto* particle = object.as<Particle> ();
+	scale = particle->scale->value->getVec3 ();
+	angles = particle->angles->value->getVec3 ();
+    } else if (object.is<ModelObject> ()) {
+	const auto* model = object.as<ModelObject> ();
+	scale = model->scale->value->getVec3 ();
+	angles = model->angles->value->getVec3 ();
     } else {
 	scale = object.groupScale->value->getVec3 ();
 	angles = object.groupAngles->value->getVec3 ();
@@ -49,36 +58,52 @@ CObject::ResolvedTransform CObject::localTransform (const Object& object) {
     return { origin, scale, Objects::Effects::EngineUniforms::layerRotation (angles) };
 }
 
+const Objects::CPath* CObject::pathLayer (const int id) const {
+    return dynamic_cast<const Objects::CPath*> (this->getScene ().getObject (id));
+}
+
+const Objects::CPath* CObject::bendsAlong (const Object& object) const {
+    const auto* image = effectImage (object);
+    if (image == nullptr || image->pathDeform == nullptr || !image->pathDeform->enabled->value->getBool ()) {
+	return nullptr;
+    }
+    const auto* path = this->pathLayer (image->pathDeform->source);
+    return path != nullptr && !path->getCurve ().getSamples ().empty () ? path : nullptr;
+}
+
 CObject::ResolvedTransform CObject::resolveTransform (const Object& object) const {
+    // Bounds the walk up, which a cycle would make endless
     constexpr int kMaxParentDepth = 32;
 
-    // Walk up the parent chain leaf-first, bounded by kMaxParentDepth to guard
-    // against cycles. chain[0] is the requested object; the last entry is the root.
-    const Object* chain[kMaxParentDepth + 1];
-    int count = 0;
+    ResolvedTransform resolved = localTransform (object);
     const Object* current = &object;
-    chain[count++] = current;
-
-    while (current->parent.has_value ()) {
-	if (count > kMaxParentDepth) {
+    for (int depth = 0;; depth++) {
+	if (depth > kMaxParentDepth) {
 	    sLog.error ("Parent transform chain is too deep; possible cycle at object id=", current->id);
 	    break;
 	}
-	const auto* parentObject = this->getScene ().getObject (current->parent.value ());
-	if (parentObject == nullptr) {
+	// A path takes the place of the parent of what follows it or bends along it
+	const CObject* parent = nullptr;
+	if (const auto* bend = this->bendsAlong (*current)) {
+	    parent = bend;
+	} else if (const auto& follow = current->pathFollow; follow != nullptr && follow->enabled->value->getBool ()) {
+	    if (const auto* path = this->pathLayer (follow->source)) {
+		const auto pose = path->getCurve ().at (follow->progress->value->getFloat ());
+		const float turn = follow->align->value->getBool () ? std::atan2 (pose.tangent.y, pose.tangent.x) : 0.0f;
+		resolved = ResolvedTransform { pose.position, glm::vec3 (1.0f),
+					       Objects::Effects::EngineUniforms::layerRotation ({ 0.0f, 0.0f, turn }) }
+		    * resolved;
+		parent = path;
+	    }
+	}
+	if (parent == nullptr && current->parent.has_value ()) {
+	    parent = this->getScene ().getObject (*current->parent);
+	}
+	if (parent == nullptr) {
 	    break;
 	}
-	current = &parentObject->getObject ();
-	chain[count++] = current;
-    }
-
-    // Accumulate top-down: the root's local transform is already its resolved
-    // transform, then fold each child onto its already-resolved parent.
-    ResolvedTransform resolved = localTransform (*chain[count - 1]);
-    for (int i = count - 2; i >= 0; --i) {
-	const ResolvedTransform local = localTransform (*chain[i]);
-	resolved = { resolved.origin + resolved.rotation * (local.origin * resolved.scale),
-		     local.scale * resolved.scale, resolved.rotation * local.rotation };
+	current = &parent->getObject ();
+	resolved = localTransform (*current) * resolved;
     }
 
     return resolved;

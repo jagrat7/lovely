@@ -19,6 +19,9 @@ public:
 
 private:
     static std::vector<int> parseDependencies (const JSON& it);
+    static std::unique_ptr<PathFollow> parsePathFollow (const JSON& it, const Project& project);
+    static std::shared_ptr<PathDeform> parsePathDeform (const JSON& it, const Project& project);
+    static PathUniquePtr parsePath (const JSON& it, const Project& project, ObjectData base);
     static SoundUniquePtr parseSound (const JSON& it, const Project& project, ObjectData base);
     static ImageUniquePtr
     parseImage (const JSON& it, const Project& project, ObjectData base, const std::string& image);
