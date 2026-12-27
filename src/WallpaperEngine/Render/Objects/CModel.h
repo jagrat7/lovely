@@ -1,5 +1,7 @@
 #pragma once
 
+#include "PuppetModel.h"
+#include "WallpaperEngine/Render/MotionPlayer.h"
 #include "CRenderable.h"
 #include "WallpaperEngine/Data/Model/Object.h"
 #include "WallpaperEngine/Render/Objects/Effects/CPass.h"
