@@ -728,8 +728,11 @@ void CImage::setup () {
 				continue;
 			    }
 
-			    this->m_swapCommands.push_back (SwapCommand {
-				.beforePass = this->m_passes.size (), .first = first->second, .second = second->second });
+			    this->m_swapCommands.push_back (
+				SwapCommand { .beforePass = this->m_passes.size (),
+					      .first = first->second,
+					      .second = second->second }
+			    );
 			    continue;
 			}
 
@@ -759,7 +762,8 @@ void CImage::setup () {
 				: std::optional<std::reference_wrapper<std::string>> (std::nullopt);
 
 			    this->m_passes.push_back (new CPass (
-				*this, fboProvider, *pass, override, this->bindsFor (**curEffect, cur->combos), target, true
+				*this, fboProvider, *pass, override, this->bindsFor (**curEffect, cur->combos), target,
+				true
 			    ));
 			}
 
@@ -958,6 +962,13 @@ void CImage::setupPasses () {
 	pass->setModelViewProjectionMatrix (projection);
 	pass->setModelViewProjectionMatrixInverse (inverseProjection);
 	pass->setViewProjectionMatrix (projection);
+	if (pass->isLitPicture ()) {
+	    pass->setViewProjectionMatrix (&this->m_litViewProjection);
+	    pass->setLitMatrices (
+		spacePosition == this->getSceneSpacePosition () ? &this->m_litModelScene : &this->m_litModelLocal,
+		&this->m_litNormal, &this->m_litViewProjection
+	    );
+	}
 	// a pass drawing to an effect FBO places its vertices on the layer through the effect matrices; the pass
 	// drawing the layer already does through its own (0x1401e8030). Only a passthrough fullscreen layer's last pass
 	// draws the screen quad itself; any other layer's last pass is placed, scaled and turned like a normal layer
@@ -1272,8 +1283,7 @@ void CImage::uploadGeometryBuffers (const glm::vec2& size, const GLfloat z) {
     glBindBuffer (GL_ARRAY_BUFFER, this->m_texcoordCopy);
     glBufferData (GL_ARRAY_BUFFER, sizeof (texcoordCopy), texcoordCopy, GL_DYNAMIC_DRAW);
 
-    this->m_sceneCenter
-	= glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, z);
+    this->m_sceneCenter = glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, z);
     this->m_modelViewProjectionCopy = this->getImage ().model->passthrough
 	? this->m_modelViewProjectionScreen
 	: glm::ortho<float> (0.0, size.x, 0.0, size.y);
@@ -1430,9 +1440,8 @@ glm::mat4 CImage::buildScreenViewProjection () const {
 void CImage::updateScreenSpacePosition () {
     const ResolvedTransform transform = this->updateGeometryBuffers ();
 
-    const glm::mat4 rotModel = this->m_isShape
-	? glm::mat4 (1.0f)
-	: EngineUniforms::rotationAbout (this->m_sceneCenter, transform.rotation);
+    const glm::mat4 rotModel
+	= this->m_isShape ? glm::mat4 (1.0f) : EngineUniforms::rotationAbout (this->m_sceneCenter, transform.rotation);
 
     glm::mat4 mvp = this->buildScreenViewProjection ();
 
@@ -1481,6 +1490,12 @@ void CImage::updateScreenSpacePosition () {
 	glm::mat4 localToScene = glm::translate (glm::mat4 (1.0f), { this->m_pos.x, this->m_pos.w, z });
 	localToScene = glm::scale (localToScene, { sx, sy, 1.0f });
 	this->m_lweScreenVPComposite = mvp * localToScene;
+
+	this->m_litModelScene = glm::translate (glm::mat4 (1.0f), { lweParX, lweParY, 0.0f }) * rotModel;
+	this->m_litModelLocal = this->m_litModelScene * localToScene;
+	// the lights' space has y down and Wallpaper Engine's up, so a normal map's green leans the other way in it
+	this->m_litNormal = glm::mat3 (rotModel) * glm::mat3 (glm::scale (glm::mat4 (1.0f), { 1.0f, -1.0f, 1.0f }));
+	this->m_litViewProjection = this->buildScreenViewProjection ();
     }
     if (this->getImage ().model->passthrough) {
 	this->m_modelViewProjectionCopy = this->m_modelViewProjectionScreen;

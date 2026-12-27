@@ -1085,6 +1085,21 @@ void CPass::setupShaders () {
 	}
     }
 
+    const auto turnedOn = [this] (const char* combo) {
+	const auto found = this->m_pass.combos.find (combo);
+	return found != this->m_pass.combos.end () && found->second != 0;
+    };
+    this->m_litPicture = !this->m_effectPass && this->m_pass.shader == "genericimage4"
+	&& dynamic_cast<const CImage*> (&this->m_renderable) != nullptr
+	&& (turnedOn ("LIGHTING") || turnedOn ("REFLECTION"));
+    if (this->m_litPicture) {
+	this->m_combos.insert_or_assign ("PRELIGHTING", 1);
+	// a 2D scene is looked at straight on from everywhere
+	if (!this->m_renderable.getScene ().getScene ().camera.projection.isPerspective) {
+	    this->m_combos.insert_or_assign ("SCENE_ORTHO", 1);
+	}
+    }
+
     const auto& fog = this->m_renderable.getScene ().getFog ();
     const auto fogOverride = this->m_override.combos.find ("FOG");
     const auto fogMaterial = this->m_pass.combos.find ("FOG");
@@ -1583,6 +1598,9 @@ void CPass::setupUniforms () {
     this->addUniform ("g_ModelMatrix", &this->m_modelMatrix);
     this->addUniform ("g_EffectModelMatrix", &this->m_effectModelMatrix);
     this->addUniform ("g_NormalModelMatrix", glm::identity<glm::mat3> ());
+    this->addUniform ("g_AltModelMatrix", &this->m_litModelMatrix);
+    this->addUniform ("g_AltNormalModelMatrix", &this->m_litNormalMatrix);
+    this->addUniform ("g_AltViewProjectionMatrix", &this->m_litViewProjectionMatrix);
     this->addUniform ("g_ViewProjectionMatrix", &this->m_viewProjectionMatrix);
     this->addUniform (
 	"g_LWEScreenVP", this->m_lweScreenVP != nullptr ? &this->m_lweScreenVP : &this->m_viewProjectionMatrix
@@ -1684,7 +1702,7 @@ void CPass::refreshLightStage () {
 		    break;
 		}
 
-		if (dynamic_cast<const CImage*> (&this->m_renderable) != nullptr) {
+		if (dynamic_cast<const CImage*> (&this->m_renderable) != nullptr && !this->m_litPicture) {
 		    break;
 		}
 
