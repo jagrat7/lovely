@@ -102,7 +102,10 @@ std::vector<const AnimationEvent*> AnimationTimeline::eventsBetween (const doubl
 	}
     }
 
-    std::ranges::stable_sort (reached, {}, &std::pair<double, const AnimationEvent*>::first);
+    // A loop's last frame and its first one share an instant: the pass ends before the next starts
+    std::ranges::stable_sort (reached, [] (const auto& a, const auto& b) {
+	return a.first != b.first ? a.first < b.first : a.second->frame > b.second->frame;
+    });
 
     std::vector<const AnimationEvent*> result;
     result.reserve (reached.size ());

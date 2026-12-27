@@ -12,7 +12,7 @@ AnimationTimeline timeline (const AnimationMode mode) {
     result.mode = mode;
     result.fps = 10.0f;
     result.length = 10.0f;
-    result.events = { { "end", 10.0f }, { "start", 0.0f }, { "late", 8.0f }, { "beyond", 11.0f } };
+    result.events = { { "start", 0.0f }, { "late", 8.0f }, { "end", 10.0f }, { "beyond", 11.0f } };
     return result;
 }
 

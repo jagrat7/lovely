@@ -854,6 +854,12 @@ void ScriptEngine::tick () {
 }
 
 void ScriptEngine::notifyAnimationEvent (const Render::CObject* object, const AnimationEvent& event) {
+    // update() reads the same global, so it has to come back as it was
+    const JSValue previousLayer = JS_GetPropertyStr (this->m_context, this->m_globalThis, "thisLayer");
+    ScopeGuard restoreLayer ([this, previousLayer] () {
+	JS_SetPropertyStr (this->m_context, this->m_globalThis, "thisLayer", previousLayer);
+    });
+
     for (auto& [key, module] : this->m_scriptModules) {
 	if (module.object == nullptr || module.object != object || JS_IsUndefined (module.module)) {
 	    continue;
