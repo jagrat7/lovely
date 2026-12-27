@@ -71,7 +71,7 @@ DynamicValueParser::parse (const json& data, const Properties& properties, bool 
 
 	if (scriptPropsJson.has_value () && scriptPropsJson->is_object ()) {
 	    for (const auto& [key, propData] : scriptPropsJson->items ()) {
-		scriptProps[key] = UserSettingParser::parse (propData, properties);
+		scriptProps[key] = UserSettingParser::parse (propData, properties, false, true);
 	    }
 	}
 

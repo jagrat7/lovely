@@ -183,6 +183,7 @@ private:
     glm::vec3 m_sceneCenter = {};
     glm::vec2 m_size = {};
 
+    std::vector<std::pair<DynamicValue*, bool>> m_effectVisibility;
     bool m_initialized = false;
 
     struct {

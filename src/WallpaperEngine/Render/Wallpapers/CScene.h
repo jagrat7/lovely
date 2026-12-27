@@ -219,6 +219,8 @@ private:
     std::vector<AnimatedPropertyEntry> m_animatedProperties = {};
     std::vector<CObject*> m_objectsByRenderOrder = {};
     std::vector<DynamicValue*> m_scriptedValues = {};
+    ObjectUniquePtr m_generalData;
+    std::unique_ptr<CObject> m_generalScripts;
     glm::vec2 m_mousePosition = {};
     glm::vec2 m_mousePositionLast = {};
     glm::vec2 m_mousePositionNormalized = {};

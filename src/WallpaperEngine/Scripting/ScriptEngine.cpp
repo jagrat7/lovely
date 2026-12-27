@@ -235,6 +235,7 @@ ScriptEngine::ScriptEngine (Wallpapers::CScene& scene, Media::MediaSource& media
 	sLog.exception ("ScriptEngine: Failed to create JS context");
     }
 
+    JS_SetContextOpaque (this->m_context, this);
     this->m_globalThis = JS_GetGlobalObject (this->m_context);
 
     this->m_adapters = {

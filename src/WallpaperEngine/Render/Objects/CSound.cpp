@@ -8,7 +8,8 @@
 
 using namespace WallpaperEngine::Render::Objects;
 
-CSound::CSound (Wallpapers::CScene& scene, const Sound& sound) : CObject (scene, sound), m_sound (sound) {
+CSound::CSound (Wallpapers::CScene& scene, const Sound& sound) : CObject (scene, sound), ScriptableObject (scene, sound), m_sound (sound) {
+    this->registerProperty ("volume", *sound.volume->value);
     if (this->getContext ().getApp ().getContext ().settings.audio.enabled) {
 	this->load ();
     }
@@ -39,4 +40,12 @@ void CSound::load () {
     }
 }
 
-void CSound::render () { }
+void CSound::render () {
+    static const bool disabled = getenv ("LWE_NOOBJVOL") != nullptr;
+    if (!disabled && m_sound.volume->value->getScriptSource ()) {
+        const float volume = std::clamp (m_sound.volume->value->getFloat (), 0.0f, 1.0f);
+        for (const auto& [id, stream] : m_audioStreams) {
+            stream->setVolume (volume);
+        }
+    }
+}
