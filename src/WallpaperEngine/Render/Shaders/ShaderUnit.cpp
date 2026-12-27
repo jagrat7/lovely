@@ -354,6 +354,8 @@ static std::string withoutComments (const std::string& source) {
 	    break;
 	}
 
+	// a comment still separates what is on either side of it
+	result += block ? " " : "";
 	at = block ? end + 2 : end;
     }
 
