@@ -256,67 +256,7 @@ void CModel::setupPass (Submesh& submesh) {
     );
 }
 
-namespace {
-float bezierEase (const float t, const float x1, const float x2) {
-    const auto bx = [x1, x2] (const float s) {
-	const float inv = 1.0f - s;
-	return 3.0f * inv * inv * s * x1 + 3.0f * inv * s * s * x2 + s * s * s;
-    };
-    float s = t;
-    for (int i = 0; i < 6; i++) {
-	const float inv = 1.0f - s;
-	const float dx = 3.0f * inv * inv * x1 + 6.0f * inv * s * (x2 - x1) + 3.0f * s * s * (1.0f - x2);
-	if (std::abs (dx) < 1e-6f) {
-	    break;
-	}
-	s -= (bx (s) - t) / dx;
-	s = std::clamp (s, 0.0f, 1.0f);
-    }
-    const float inv = 1.0f - s;
-    return 3.0f * inv * s * s + s * s * s;
-}
-
-float evalChannel (const AnimationChannel& channel, const float frame, const float fallback) {
-    if (channel.keys.empty ()) {
-	return fallback;
-    }
-    if (channel.keys.size () == 1 || frame <= channel.keys.front ().frame) {
-	return channel.keys.front ().value;
-    }
-    if (frame >= channel.keys.back ().frame) {
-	return channel.keys.back ().value;
-    }
-    for (size_t i = 0; i + 1 < channel.keys.size (); i++) {
-	const auto& k0 = channel.keys[i];
-	const auto& k1 = channel.keys[i + 1];
-	if (frame < k0.frame || frame > k1.frame) {
-	    continue;
-	}
-	const float span = std::max (k1.frame - k0.frame, 1e-6f);
-	const float t = (frame - k0.frame) / span;
-	const float x1 = std::clamp (k0.frontX * 0.5f, 0.0f, 1.0f);
-	const float x2 = std::clamp (1.0f + k1.backX * 0.5f, 0.0f, 1.0f);
-	return k0.value + (k1.value - k0.value) * bezierEase (t, x1, x2);
-    }
-    return fallback;
-}
-} // namespace
-
 extern float g_Time;
-
-glm::vec3 CModel::effectiveAngles () const {
-    const glm::vec3 authored = m_model.angles->value->getVec3 ();
-    const auto* anim = m_model.anglesAnimation.get ();
-    if (anim == nullptr || anim->maxFrame <= 0.0f) {
-	return authored;
-    }
-    const float frame = std::fmod (g_Time * PropertyAnimation::FPS, anim->maxFrame);
-    return {
-	evalChannel (anim->channels[0], frame, authored.x),
-	evalChannel (anim->channels[1], frame, authored.y),
-	evalChannel (anim->channels[2], frame, authored.z),
-    };
-}
 
 // Shadows and color share the same deformed vertex buffer, even with several cascades.
 void CModel::updatePose () {
@@ -380,49 +320,17 @@ void CModel::updateMatrices () {
     const float sceneW = cam.getWidth ();
     const float sceneH = cam.getHeight ();
 
+    // a canvas counts y down, so what faced the viewer keeps doing so
+    m_modelMatrix = this->worldMatrix ();
+    m_normalMatrix = glm::inverseTranspose (glm::mat3 (m_modelMatrix));
+
     if (!cam.isOrthogonal ()) {
-	const glm::vec3 rawOrigin = m_model.origin->value->getVec3 ();
-	const glm::vec3 rawAngles = this->effectiveAngles ();
-	const glm::vec3 rawScale = m_model.scale->value->getVec3 ();
-
-	m_modelMatrix = glm::translate (glm::mat4 (1.0f), rawOrigin);
-	m_modelMatrix = glm::rotate (m_modelMatrix, rawAngles.z, glm::vec3 (0, 0, 1));
-	m_modelMatrix = glm::rotate (m_modelMatrix, rawAngles.y, glm::vec3 (0, 1, 0));
-	m_modelMatrix = glm::rotate (m_modelMatrix, rawAngles.x, glm::vec3 (1, 0, 0));
-	m_modelMatrix = glm::scale (m_modelMatrix, rawScale);
-
 	m_viewProjectionMatrix = cam.getProjection () * cam.getLookAt ();
 	m_eyePosition = cam.getEye () + cam.getShakeOffset ();
-
-	static const bool s_vpProbe = getenv ("LWE_CAMPROBE") != nullptr;
-	static int s_vpProbeCount = 0;
-	if (s_vpProbe && s_vpProbeCount < 3 && ++s_vpProbeCount > 0) {
-	    const auto& m = m_viewProjectionMatrix;
-	    for (int r = 0; r < 4; r++) {
-		sLog.out ("LWE-VPPROBE row", r, ": ", m[0][r], " ", m[1][r], " ", m[2][r], " ", m[3][r]);
-	    }
-	}
-
 	m_mvpMatrix = m_viewProjectionMatrix * m_modelMatrix;
 	m_mvpMatrixInverse = glm::inverse (m_mvpMatrix);
-	m_normalMatrix = glm::inverseTranspose (glm::mat3 (m_modelMatrix));
 	return;
     }
-
-    glm::vec3 origin = m_model.origin->value->getVec3 ();
-    origin.x -= sceneW / 2.0f;
-    origin.y = sceneH / 2.0f - origin.y;
-
-    const glm::vec3 angles = this->effectiveAngles ();
-    const glm::vec3 scale = m_model.scale->value->getVec3 ();
-
-    m_modelMatrix = glm::translate (glm::mat4 (1.0f), origin);
-    // Negate X and Z rotations to account for the Y-flipped coordinate system (CParticle convention)
-    m_modelMatrix = glm::rotate (m_modelMatrix, -angles.z, glm::vec3 (0, 0, 1));
-    m_modelMatrix = glm::rotate (m_modelMatrix, angles.y, glm::vec3 (0, 1, 0));
-    m_modelMatrix = glm::rotate (m_modelMatrix, -angles.x, glm::vec3 (1, 0, 0));
-    m_modelMatrix = glm::scale (m_modelMatrix, scale);
-    m_modelMatrix = glm::scale (m_modelMatrix, glm::vec3 (1.0f, -1.0f, 1.0f));
 
     if (m_model.perspective) {
 	// Same construction as CImage::buildScreenViewProjection: perspectiveoverridefov,
@@ -447,7 +355,6 @@ void CModel::updateMatrices () {
 
     m_mvpMatrix = m_viewProjectionMatrix * m_modelMatrix;
     m_mvpMatrixInverse = glm::inverse (m_mvpMatrix);
-    m_normalMatrix = glm::inverseTranspose (glm::mat3 (m_modelMatrix));
 }
 
 void CModel::renderShadow (const glm::mat4& lightViewProjection) {

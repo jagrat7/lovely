@@ -14,6 +14,9 @@
 namespace WallpaperEngine::Render {
 class Camera;
 class CObject;
+namespace Objects {
+    class CCamera;
+}
 }
 
 namespace WallpaperEngine::Render::Wallpapers {
@@ -179,6 +182,11 @@ public:
 
     [[nodiscard]] const SceneFog& getFog () const { return m_fog; }
 
+    /** A random number from 0 up to, and not including, `count`. */
+    [[nodiscard]] static size_t randomIndex (size_t count);
+    /** The camera layer the scene is seen through, or null. */
+    [[nodiscard]] Objects::CCamera* getActiveCamera () const { return m_activeCamera; }
+
 protected:
     void renderFrame (const glm::ivec4& viewport) override;
     void updateMouse (const glm::ivec4& viewport);
@@ -190,12 +198,19 @@ private:
     Render::CObject* dispatchObjectType (const Object& object);
     /** Recomputes m_lightState from the scene's light objects (colors/intensity can be dynamic) */
     void updateLights ();
+    /** Plays the camera layers' paths, and picks the one the scene is seen through */
+    void updateCameras ();
     void collectSharedComposites (const Scene& scene);
     void reportPoolHighWater () const;
     [[nodiscard]] glm::vec2 clampToFactor (glm::vec2 size, float factor) const;
 
     std::unique_ptr<Scripting::ScriptEngine> m_scriptEngine;
     std::unique_ptr<Camera> m_camera;
+    /** Bottom layer first */
+    std::vector<Objects::CCamera*> m_cameras = {};
+    Objects::CCamera* m_activeCamera = nullptr;
+    /** The paths a scene lists beside its view, from before camera layers */
+    std::unique_ptr<CameraSequence> m_scenePaths;
     int m_canvasWidth = 0;
     int m_canvasHeight = 0;
     ObjectUniquePtr m_bloomObjectData;

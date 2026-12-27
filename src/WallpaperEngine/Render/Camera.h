@@ -1,5 +1,9 @@
 #pragma once
 
+#include "CameraSequence.h"
+
+#include <optional>
+
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 #include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
@@ -37,12 +41,22 @@ public:
      *  and the layout dims. */
     void setPerspectiveProjection (const float width, const float height);
     void setScriptedView (const glm::vec3& eye, const glm::vec3& center);
+    /** The view a camera layer has this frame; none leaves the scene's own. */
+    void setLayerView (const std::optional<CameraPose>& pose);
+    /** The scene's own view, which a camera without the view, or a path without some keys, falls back to. */
+    [[nodiscard]] CameraPose getScenePose () const;
     /** Per frame: applies general.camerashake at the scene time (zero offset while it's off). */
     void update (float time);
 
     [[nodiscard]] const glm::vec3& getCenter () const;
     [[nodiscard]] const glm::vec3& getEye () const;
     [[nodiscard]] const glm::vec3& getUp () const;
+    /** From scene.json's coordinates to those models are drawn in: the same in a 3D scene, y-down in a 2D one. */
+    [[nodiscard]] glm::mat4 sceneToWorld () const;
+    /** For layers laid out on a canvas (centred, y-down) in a 3D scene, where the canvas is the plane z = 0. */
+    [[nodiscard]] glm::mat4 getLayerViewProjection () const;
+    /** The eye in that layout, for what is drawn towards the viewer. */
+    [[nodiscard]] glm::vec3 getLayerEye () const;
     /** The camera shake added to eye and center this frame; getEye/getCenter leave it out. */
     [[nodiscard]] const glm::vec3& getShakeOffset () const;
     [[nodiscard]] const glm::mat4& getProjection () const;
@@ -61,6 +75,8 @@ public:
 
 private:
     void updateView ();
+    void updateProjection ();
+    [[nodiscard]] glm::mat4 canvasToWorld () const;
 
     float m_width;
     float m_height;
@@ -72,7 +88,12 @@ private:
     glm::mat4 m_screenProjection = glm::mat4 (1.0f);
     glm::mat4 m_lookat = {};
     glm::vec3 m_shakeOffset = {};
+    float m_canvasWidth = 0.0f;
     float m_canvasHeight = 0.0f;
+    /** What the projection was built from, to build it again only when that changes */
+    glm::vec4 m_builtFrom { -1.0f };
+    std::optional<CameraPose> m_layerPose = std::nullopt;
+    CameraPose m_pose = {};
     const SceneData::Camera& m_camera;
     Wallpapers::CScene& m_scene;
 };

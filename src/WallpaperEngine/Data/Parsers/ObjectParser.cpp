@@ -1,4 +1,5 @@
 #include "ObjectParser.h"
+#include "CameraParser.h"
 #include "EffectParser.h"
 #include "MaterialParser.h"
 #include "ModelParser.h"
@@ -95,6 +96,8 @@ ObjectUniquePtr ObjectParser::parse (const JSON& it, const Project& project) {
 	}
     } else if (lightIt != it.end () && lightIt->is_string ()) {
 	return parseLight (it, project, std::move (basedata));
+    } else if (const auto camera = it.optional ("camera"); camera.has_value () && camera->is_string ()) {
+	return CameraParser::parse (it, project, std::move (basedata));
     } else if (shapeIt != it.end ()) {
 	static const bool shapesEnabled = [] {
 	    const char* env = std::getenv ("LWE_SHAPES");
@@ -278,31 +281,6 @@ ObjectParser::parseModelObject (const JSON& it, const Project& project, ObjectDa
     const auto layers = it.optional ("animationlayers");
     const auto& properties = project.properties;
 
-    std::unique_ptr<PropertyAnimation> anglesAnimation;
-    if (const auto anglesIt = it.find ("angles"); anglesIt != it.end () && anglesIt->is_object ()) {
-	if (const auto animIt = anglesIt->find ("animation"); animIt != anglesIt->end () && animIt->is_object ()) {
-	    anglesAnimation = std::make_unique<PropertyAnimation> ();
-	    for (int channel = 0; channel < 3; channel++) {
-		const std::string name = "c" + std::to_string (channel);
-		const auto chanIt = animIt->find (name);
-		if (chanIt == animIt->end () || !chanIt->is_array ()) {
-		    continue;
-		}
-		for (const auto& key : *chanIt) {
-		    AnimationKey k {};
-		    k.frame = key.value ("frame", 0.0f);
-		    k.value = key.value ("value", 0.0f);
-		    k.frontX
-			= key.contains ("front") && key["front"].is_object () ? key["front"].value ("x", 1.0f) : 1.0f;
-		    k.backX
-			= key.contains ("back") && key["back"].is_object () ? key["back"].value ("x", -1.0f) : -1.0f;
-		    anglesAnimation->channels[channel].keys.push_back (k);
-		    anglesAnimation->maxFrame = std::max (anglesAnimation->maxFrame, k.frame);
-		}
-	    }
-	}
-    }
-
     std::vector<MaterialUniquePtr> extraMaterials;
     for (size_t i = 1; i < materialPaths.size (); i++) {
 	extraMaterials.push_back (MaterialParser::load (project, materialPaths[i]));
@@ -323,7 +301,6 @@ ObjectParser::parseModelObject (const JSON& it, const Project& project, ObjectDa
 	    .material = MaterialParser::load (project, materialPaths.front ()),
 	    .extraMaterials = std::move (extraMaterials),
 	    .perspective = it.optional ("perspective", false),
-	    .anglesAnimation = std::move (anglesAnimation),
 	}
     );
 }
@@ -344,10 +321,10 @@ LightUniquePtr ObjectParser::parseLight (const JSON& it, const Project& project,
 		}(),
 	    .color = it.color ("color", properties, Builders::ColorBuilder::White),
 	    .intensity = it.user ("intensity", properties, 1.0f),
-	    .radius = it.optional ("radius", 500.0f),
-	    .exponent = it.optional ("exponent", 2.0f),
-	    .innercone = it.optional ("innercone", 45.0f),
-	    .outercone = it.optional ("outercone", 60.0f),
+	    .radius = it.user ("radius", properties, 500.0f),
+	    .exponent = it.user ("exponent", properties, 2.0f),
+	    .innercone = it.user ("innercone", properties, 45.0f),
+	    .outercone = it.user ("outercone", properties, 60.0f),
 	    .controlPoint = it.optional ("controlpoint", glm::vec3 (2.0f, 0.0f, 0.0f)),
 	    .cascadeDistances = glm::vec3 (
 		it.optional ("cascadedistance0", 3.0f), it.optional ("cascadedistance1", 10.0f),

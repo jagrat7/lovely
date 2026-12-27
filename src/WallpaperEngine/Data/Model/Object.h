@@ -8,6 +8,7 @@
 
 #include <glm/glm.hpp>
 
+#include "AnimationTimeline.h"
 #include "DynamicValue.h"
 #include "Effect.h"
 #include "Material.h"
@@ -697,23 +698,41 @@ inline const Image* effectImage (const Object& object) {
     return dynamic_cast<const Image*> (&object);
 }
 
-struct AnimationKey {
-    float frame;
-    float value;
-    /** bezier handle x components (y ignored until a scene authors nonzero) */
-    float frontX;
-    float backX;
+/** One shot of a camera. A channel without keys keeps the camera's own value. */
+struct CameraPath {
+    std::string id;
+    std::string name;
+    bool visible = true;
+    float rate = 1.0f;
+    AnimationTimeline center;
+    AnimationTimeline eye;
+    AnimationTimeline up;
+    AnimationTimeline zoom;
+    AnimationTimeline fov;
+    /** Carries the length, speed, mode and events every channel shares */
+    AnimationTimeline clock;
 };
 
-struct AnimationChannel {
-    std::vector<AnimationKey> keys;
+/** A camera layer. Its place and turn live in the ObjectData base. */
+struct CameraObjectData {
+    /** Degrees, for 3D scenes */
+    UserSettingUniquePtr fov;
+    /** For 2D scenes */
+    UserSettingUniquePtr zoom;
+    std::vector<CameraPath> paths;
+    /** Plays the paths in their order rather than at random */
+    bool sequential = false;
+    bool repeatSequence = true;
+    bool disableAfterCompletion = false;
+    /** Paths go on while another camera has the view */
+    bool backgroundPlay = true;
 };
 
-/** Keyframe animation over a vec3 property: channels[0..2] = x/y/z. */
-struct PropertyAnimation {
-    AnimationChannel channels[3];
-    float maxFrame = 0.0f;
-    static constexpr float FPS = 30.0f;
+class CameraObject : public Object, public CameraObjectData {
+public:
+    explicit CameraObject (ObjectData data, CameraObjectData cameraData) noexcept :
+	Object (std::move (data)), CameraObjectData (std::move (cameraData)) { };
+    ~CameraObject () override = default;
 };
 
 struct ModelObjectData {
@@ -730,8 +749,6 @@ struct ModelObjectData {
     /** Materials of submeshes 1..N-1 (multi-submesh .mdl; empty for single-mesh models) */
     std::vector<MaterialUniquePtr> extraMaterials;
     bool perspective;
-    /** keyframed angles animation (Starscape statue: 360deg/60s on Y); null = static */
-    std::unique_ptr<PropertyAnimation> anglesAnimation;
 };
 
 class ModelObject : public Object, public ModelObjectData {
@@ -751,12 +768,12 @@ struct LightData {
     UserSettingUniquePtr color;
     UserSettingUniquePtr intensity;
     /** Falloff radius (world units) */
-    float radius;
-    float exponent;
+    UserSettingUniquePtr radius;
+    UserSettingUniquePtr exponent;
     /** Spot inner cone (degrees) */
-    float innercone;
+    UserSettingUniquePtr innercone;
     /** Spot outer cone (degrees) */
-    float outercone;
+    UserSettingUniquePtr outercone;
     glm::vec3 controlPoint;
     glm::vec3 cascadeDistances;
     bool castShadow;

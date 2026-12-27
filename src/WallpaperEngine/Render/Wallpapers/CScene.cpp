@@ -1,5 +1,6 @@
 #include "WallpaperEngine/Render/FBOProvider.h"
 #include "WallpaperEngine/Render/Objects/CImage.h"
+#include "WallpaperEngine/Render/Objects/CCamera.h"
 #include "WallpaperEngine/Render/Objects/CLight.h"
 #include "WallpaperEngine/Render/Objects/CModel.h"
 #include "WallpaperEngine/Render/Objects/CParticle.h"
@@ -24,6 +25,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
+#include <random>
 #include <ranges>
 #include <typeinfo>
 #include <unordered_map>
@@ -77,7 +79,12 @@ CScene::CScene (
     float width = scene->camera.projection.width;
     float height = scene->camera.projection.height;
 
-    if (scene->camera.projection.isAuto || scene->camera.projection.isPerspective) {
+    if (scene->camera.projection.isPerspective) {
+	// a 3D scene has no canvas: it is drawn as large as the screen
+	const glm::ivec2 screen = this->largestOutputSize ();
+	width = static_cast<float> (screen.x);
+	height = static_cast<float> (screen.y);
+    } else if (scene->camera.projection.isAuto) {
 	glm::vec2 maxExtent = { 0.0f, 0.0f };
 
 	for (const auto& object : scene->objects) {
@@ -144,6 +151,12 @@ CScene::CScene (
     general ("cameraparallaxamount", scene->camera.parallax.amount);
     general ("cameraparallaxdelay", scene->camera.parallax.delay);
     general ("cameraparallaxmouseinfluence", scene->camera.parallax.mouseInfluence);
+
+    if (!scene->camera.configuration.paths.empty ()) {
+	this->m_scenePaths = std::make_unique<CameraSequence> (
+	    scene->camera.configuration.paths, CameraSequence::Rules {}, randomIndex
+	);
+    }
 
     if (scene->camera.projection.isPerspective) {
 	this->m_camera->setPerspectiveProjection (width, height);
@@ -996,9 +1009,6 @@ void CScene::updateLights () {
 
     m_lightState.clear ();
 
-    const float sceneW = static_cast<float> (this->getWidth ());
-    const float sceneH = static_cast<float> (this->getHeight ());
-
     static const int s_killLight = [] () -> int {
 	const char* v = getenv ("LWE_KILLLIGHT");
 	return v != nullptr ? atoi (v) : -1;
@@ -1011,33 +1021,14 @@ void CScene::updateLights () {
 	if (!light->groupVisible->value->getBool () || !this->groupAncestorsVisible (*light)) {
 	    continue;
 	}
-	glm::vec3 origin = light->origin->value->getVec3 ();
-	glm::vec3 angles = light->groupAngles->value->getVec3 ();
-
-	std::optional<int> parentId = light->parent;
-	for (int depth = 0; parentId.has_value () && depth < 8; depth++) {
-	    const auto parent
-		= std::ranges::find_if (this->getScene ().objects, [&] (const auto& o) { return o->id == *parentId; });
-	    if (parent == this->getScene ().objects.end ()) {
-		break;
-	    }
-	    const glm::vec3 pOrigin = (*parent)->origin->value->getVec3 ();
-	    const float pAngle = (*parent)->groupAngles->value->getVec3 ().z;
-	    const float c = std::cos (pAngle), s = std::sin (pAngle);
-	    origin = { pOrigin.x + origin.x * c - origin.y * s, pOrigin.y + origin.x * s + origin.y * c,
-		       pOrigin.z + origin.z };
-	    angles.z += pAngle;
-	    parentId = (*parent)->parent;
+	// where the light is among the models, whatever groups it is in
+	const auto* object = this->getObject (light->id);
+	if (object == nullptr) {
+	    continue;
 	}
-
-	const glm::vec3 position = { origin.x - sceneW / 2.0f, sceneH / 2.0f - origin.y, origin.z };
-
-	glm::mat4 rot (1.0f);
-	rot = glm::rotate (rot, angles.z, glm::vec3 (0, 0, 1));
-	rot = glm::rotate (rot, angles.y, glm::vec3 (0, 1, 0));
-	rot = glm::rotate (rot, angles.x, glm::vec3 (1, 0, 0));
-	glm::vec3 travel = glm::normalize (glm::vec3 (rot * glm::vec4 (1.0f, 0.0f, 0.0f, 0.0f)));
-	travel.y = -travel.y;
+	const glm::mat4 world = object->worldMatrix ();
+	const glm::vec3 position = world[3];
+	const glm::vec3 travel = glm::normalize (glm::vec3 (world[0]));
 
 	const glm::vec3 rgb = light->color->value->getVec3 () * light->intensity->value->getFloat ();
 
@@ -1046,8 +1037,8 @@ void CScene::updateLights () {
 	// directionals: TO-LIGHT = -travel; spots/points: travel = beam axis
 	sl.direction = travel;
 	sl.color = rgb;
-	sl.radius = light->radius;
-	sl.exponent = light->exponent;
+	sl.radius = light->radius->value->getFloat ();
+	sl.exponent = light->exponent->value->getFloat ();
 	sl.lightId = light->id;
 	sl.castShadow = light->castShadow;
 	sl.cascadeDistances = light->cascadeDistances;
@@ -1061,16 +1052,15 @@ void CScene::updateLights () {
 	    m_lightState.push_back (sl);
 	} else if (light->lightType == "lspot") {
 	    sl.type = SceneLight::Type::Spot;
-	    sl.innerConeDeg = light->innercone;
-	    sl.outerConeDeg = light->outercone;
+	    sl.innerConeDeg = light->innercone->value->getFloat ();
+	    sl.outerConeDeg = light->outercone->value->getFloat ();
 	    if (const auto it = m_spotFeatureByLight.find (light->id); it != m_spotFeatureByLight.end ()) {
 		sl.spotShadowFeature = it->second;
 	    }
 	    m_lightState.push_back (sl);
 	} else if (light->lightType == "ltube") {
 	    sl.type = SceneLight::Type::Tube;
-	    const glm::vec3 endLocal = glm::vec3 (rot * glm::vec4 (light->controlPoint, 0.0f));
-	    sl.tubeEnd = position + glm::vec3 (endLocal.x, -endLocal.y, endLocal.z);
+	    sl.tubeEnd = glm::vec3 (world * glm::vec4 (light->controlPoint, 1.0f));
 	    m_lightState.push_back (sl);
 	} else if (light->lightType == "lpoint") {
 	    sl.type = SceneLight::Type::Point;
@@ -1087,9 +1077,44 @@ void CScene::updateLights () {
 	    sLog.out (
 		"LWE-LIGHTDUMP id=", light->id, " type=", light->lightType, " pos=(", position.x, ",", position.y, ",",
 		position.z, ") travel=(", travel.x, ",", travel.y, ",", travel.z, ") rgb=(", rgb.r, ",", rgb.g, ",",
-		rgb.b, ") radius=", light->radius, " exp=", light->exponent
+		rgb.b, ") radius=", sl.radius, " exp=", sl.exponent
 	    );
 	}
+    }
+}
+
+size_t CScene::randomIndex (const size_t count) {
+    static std::mt19937 generator { std::random_device {} () };
+    return count > 1 ? std::uniform_int_distribution<size_t> (0, count - 1) (generator) : 0;
+}
+
+void CScene::updateCameras () {
+    // the last visible one, as the editor lists them
+    const auto visible = [this] (const Objects::CCamera* camera) {
+	return camera->isVisible () && this->groupAncestorsVisible (camera->getObject ());
+    };
+    const auto active = [&] () -> Objects::CCamera* {
+	const auto found = std::find_if (this->m_cameras.rbegin (), this->m_cameras.rend (), visible);
+	return found == this->m_cameras.rend () ? nullptr : *found;
+    };
+
+    const double seconds = g_Time - g_TimeLast;
+    const auto* before = active ();
+    for (auto* camera : this->m_cameras) {
+	if (visible (camera)) {
+	    camera->advance (seconds, camera == before);
+	}
+    }
+    // one that switched itself off after its last path hands over at once
+    this->m_activeCamera = active ();
+
+    if (this->m_activeCamera != nullptr) {
+	this->m_camera->setLayerView (this->m_activeCamera->pose ());
+    } else if (this->m_scenePaths != nullptr) {
+	this->m_scenePaths->advance (seconds);
+	this->m_camera->setLayerView (this->m_scenePaths->pose (this->m_camera->getScenePose ()));
+    } else {
+	this->m_camera->setLayerView (std::nullopt);
     }
 }
 
@@ -1110,6 +1135,10 @@ Render::CObject* CScene::dispatchObjectType (const Object& object) {
 	// properties (color/intensity/transforms) tick
 	this->m_lights.push_back (object.as<Light> ());
 	renderObject = new Objects::CLight (*this, *object.as<Light> ());
+    } else if (object.is<CameraObject> ()) {
+	auto* camera = new Objects::CCamera (*this, *object.as<CameraObject> ());
+	this->m_cameras.push_back (camera);
+	renderObject = camera;
     } else if (object.is<Particle> ()) {
 	static const bool s_noParticles = getenv ("LWE_NOPARTICLES") != nullptr;
 	if (s_noParticles) {
@@ -1287,9 +1316,6 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
     this->getScriptEngine ().tick ();
 
     const auto& camera = getScene ().camera;
-    if (!camera.projection.isPerspective && camera.projection.zoom->value->getScriptSource ()) {
-	m_camera->setOrthogonalProjection (m_canvasWidth, m_canvasHeight);
-    }
     if (m_bloomObject && m_generalScripts) {
 	// Bloom uses generated passes with copies of the scene constants.
 	const auto& bloom = camera.bloom;
@@ -1319,6 +1345,7 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 
     this->simulateParticles ();
 
+    this->updateCameras ();
     // camera shake pans the view before anything reads it this frame
     this->m_camera->update (g_Time);
 
@@ -1964,7 +1991,7 @@ glm::vec2 CScene::parallaxOffset (const Object& object) const {
 
     if (!camera.projection.isPerspective) {
 	const glm::vec3 origin = root->origin->value->getVec3 ();
-	const glm::vec3& eye = camera.configuration.eye;
+	const glm::vec3 eye = camera.configuration.eye->value->getVec3 ();
 	offset.x += (origin.x - width / 2.0f - eye.x) * amount * depth.x;
 	offset.y += (origin.y - height / 2.0f - eye.y) * amount * depth.y;
     }

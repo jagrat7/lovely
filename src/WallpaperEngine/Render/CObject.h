@@ -35,6 +35,9 @@ protected:
 
     [[nodiscard]] ResolvedTransform resolveTransform (const WallpaperEngine::Data::Model::Object& object) const;
 
+    /** The object's place in the space models and lights are drawn in: the world of a 3D scene, or a 2D canvas. */
+    [[nodiscard]] glm::mat4 worldMatrix () const;
+
     [[nodiscard]] glm::mat4 layerProjection (bool perspective) const;
 
 private:

@@ -20,6 +20,10 @@ CLight::CLight (Wallpapers::CScene& scene, const Light& light) :
     this->registerProperty ("visible", *light.groupVisible->value);
     this->registerProperty ("color", *light.color->value);
     this->registerProperty ("intensity", *light.intensity->value);
+    this->registerProperty ("radius", *light.radius->value);
+    this->registerProperty ("exponent", *light.exponent->value);
+    this->registerProperty ("innercone", *light.innercone->value);
+    this->registerProperty ("outercone", *light.outercone->value);
 }
 
 void CLight::render () { }

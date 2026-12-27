@@ -108,9 +108,11 @@ struct SceneData {
 	 * Position configuration
 	 */
 	struct {
-	    glm::vec3 center;
-	    glm::vec3 eye;
-	    glm::vec3 up;
+	    UserSettingUniquePtr center;
+	    UserSettingUniquePtr eye;
+	    UserSettingUniquePtr up;
+	    /** The paths older 3D scenes list beside the view, which the camera plays with no camera layer */
+	    std::vector<CameraPath> paths;
 	} configuration;
 
 	/**
