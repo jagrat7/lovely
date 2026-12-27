@@ -1,11 +1,13 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include <GL/glew.h>
+#include <glm/mat4x4.hpp>
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
@@ -27,8 +29,8 @@ namespace WallpaperEngine::Render::Objects {
 using namespace WallpaperEngine::Data::Model;
 
 /**
- * Draws a text object: its rows rasterized by FreeType into one texture on a quad with its own
- * minimal GLSL shader. It does NOT go through CRenderable / materials / passes, so a text object's
+ * Draws a text object with its own small GLSL shader: its rows rasterized by FreeType into one texture
+ * on a quad, or a quad per glyph from distance fields when it has an outline, blur or shadow. It does NOT go through CRenderable / materials / passes, so a text object's
  * effects are not drawn.
  */
 class CText final : virtual public CObject, public Scripting::ScriptableObject {
@@ -47,12 +49,38 @@ public:
     readFont (const Assets::AssetLocator& locator, const std::string& path);
 
 private:
+    /** A glyph and where its pen starts, in pixels right and down from the corner of the text's box */
+    struct PlacedGlyph {
+	char32_t code;
+	glm::vec2 pen;
+    };
+    /** Where a glyph's distance field sits in the atlas, and its corner relative to the pen, in atlas pixels */
+    struct GlyphField {
+	glm::vec4 cell = {};
+	glm::vec2 bearing = {};
+    };
+    struct Vertex {
+	glm::vec2 position;
+	glm::vec2 uv;
+	glm::vec4 cell;
+    };
+
     // Rebuilds the glyph texture (and matching quad VBO) from the given string.
     // Reuses existing GL handles if already allocated, so this is safe to call
     // every time the rendered text changes.
     void rebuildTextureFrom (const std::string& text);
     void buildShader ();
-    void uploadQuadVertices ();
+    // Fills the texture a plain text draws as one quad
+    void rasterize (const std::vector<PlacedGlyph>& glyphs, const glm::ivec2& size);
+    // Whether the text draws from distance fields, which the font effects need
+    [[nodiscard]] bool wantsFields () const;
+    // Adds the glyphs' distance fields to the atlas; they fit every point size, so they are kept
+    void loadFields (const std::vector<PlacedGlyph>& glyphs);
+    std::vector<Vertex> fieldVertices (const std::vector<PlacedGlyph>& glyphs);
+    // Uploads the text's box, then the quads that draw from distance fields
+    void uploadVertices (const std::vector<Vertex>& fields);
+    // Draws the background and the glyphs into the bound framebuffer
+    void draw (const glm::mat4& mvp) const;
 
     // setup() helpers (kept small to keep the setup flow linear).
     bool initFreeType ();
@@ -78,8 +106,20 @@ private:
 
     GLint m_uMVP = -1;
     GLint m_uColor = -1;
-    GLint m_uTexture = -1;
-    GLint m_uBackground = -1;
+    GLint m_uMode = -1;
+    GLint m_uEffects = -1;
+    GLint m_uSizes = -1;
+    GLint m_uOutlineColor = -1;
+    GLint m_uShadow = -1;
+    GLint m_uShadowOffset = -1;
+
+    bool m_usesFields = false;
+    std::map<char32_t, GlyphField> m_fields;
+    std::vector<uint8_t> m_fieldPixels;
+    glm::ivec2 m_fieldShelf = { 0, 0 };
+    int m_fieldShelfHeight = 0;
+    GLuint m_fieldTexture = 0;
+    GLsizei m_fieldVertexCount = 0;
 
     glm::vec2 m_quadSize = { 0.0f, 0.0f };
     glm::vec2 m_alignOffset = { 0.0f, 0.0f };

@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstdint>
 
+#include <glm/common.hpp>
+
 namespace WallpaperEngine::Render::Objects {
 namespace {
     bool isBlank (const char32_t code) { return code == U' ' || code == U'\t'; }
@@ -62,7 +64,7 @@ std::u32string decodeUtf8 (const std::string_view text) {
     return decoded;
 }
 
-std::vector<std::u32string> layoutTextRows (
+std::vector<TextRow> layoutTextRows (
     const std::u32string_view text, const TextLimits& limits, const std::function<GlyphExtent (char32_t)>& measure
 ) {
     // The first glyph that ends past the width limit, or the length of the row when all of it fits
@@ -89,7 +91,7 @@ std::vector<std::u32string> layoutTextRows (
 	row += limits.ellipsis;
     };
 
-    std::vector<std::u32string> rows;
+    std::vector<TextRow> rows;
     std::u32string rest (text);
     std::erase (rest, U'\r');
 
@@ -100,12 +102,12 @@ std::vector<std::u32string> layoutTextRows (
 	const size_t end = fitting (row);
 
 	if (end == row.size ()) {
-	    rows.push_back (std::move (row));
+	    rows.push_back ({ std::move (row) });
 	    if (lineEnd == rest.size ()) {
 		return rows;
 	    }
 	    if (last) {
-		cut (rows.back ());
+		cut (rows.back ().text);
 		return rows;
 	    }
 	    rest.erase (0, lineEnd + 1);
@@ -115,7 +117,7 @@ std::vector<std::u32string> layoutTextRows (
 	if (last) {
 	    row.resize (end);
 	    cut (row);
-	    rows.push_back (std::move (row));
+	    rows.push_back ({ std::move (row) });
 	    return rows;
 	}
 
@@ -124,8 +126,26 @@ std::vector<std::u32string> layoutTextRows (
 	rest.erase (0, std::min (rest.find_first_not_of (U" \t", breakAt), rest.size ()));
 	row.resize (breakAt);
 	trimEnd (row);
-	rows.push_back (std::move (row));
+	rows.push_back ({ std::move (row), true });
     }
+}
+
+float justifyBlanks (const TextRow& row, const float rowWidth, const float maxWidth) {
+    const auto blanks = std::ranges::count_if (row.text, isBlank);
+    return row.wrapped && blanks > 0 ? (maxWidth - rowWidth) / static_cast<float> (blanks) : 0.0f;
+}
+
+FontEffects fitFontEffects (const FontEffects& effects, const float pixelsPerEm) {
+    constexpr float kMaxOutline = 5.1f;
+    constexpr float kMaxSize = 6.0f;
+    const float scale = kFieldPixelsPerEm / pixelsPerEm;
+    const float blur = std::min (effects.blur * scale, kMaxSize);
+    return {
+	.outline = std::min (effects.outline * scale, std::max (kMaxOutline - blur, 0.0f)),
+	.blur = blur,
+	.shadow = std::min (effects.shadow * scale, kMaxSize),
+	.shadowOffset = glm::min (effects.shadowOffset * scale, glm::vec2 (kMaxSize)),
+    };
 }
 
 glm::vec2 screenAnchorOffset (const std::string_view anchor, const glm::vec4& cropped) {

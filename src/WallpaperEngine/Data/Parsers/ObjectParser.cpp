@@ -186,6 +186,20 @@ TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, O
 	    .limitrows = it.optional ("limitrows", false),
 	    .maxrows = it.optional ("maxrows", 1),
 	    .limituseellipsis = it.optional ("limituseellipsis", false),
+	    .spacing = it.user ("spacing", project.properties, glm::vec2 (0.0f))->value->getVec2 (),
+	    .blockalign = it.optional ("blockalign", false),
+	    // font effect defaults come from the constructor of its text objects (wallpaper64.exe 2.8.52, FUN_140252bc0)
+	    .msdf = it.optional ("msdf", false),
+	    .outline = it.user ("outline", project.properties, false),
+	    .outlineThickness = it.user ("outlinethickness", project.properties, 4.0f),
+	    .outlineColor = it.color ("outlinecolor", project.properties, Builders::ColorBuilder::Black),
+	    .blur = it.user ("blur", project.properties, false),
+	    .blurSize = it.user ("blursize", project.properties, 6.0f),
+	    .dropShadow = it.user ("dropshadow", project.properties, false),
+	    .dropShadowSize = it.user ("dropshadowsize", project.properties, 6.0f),
+	    .dropShadowOpacity = it.user ("dropshadowopacity", project.properties, 1.0f),
+	    .dropShadowColor = it.color ("dropshadowcolor", project.properties, Builders::ColorBuilder::Black),
+	    .dropShadowOffset = it.user ("dropshadowoffset", project.properties, glm::vec2 (4.0f)),
 	}
     );
 }

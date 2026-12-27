@@ -649,6 +649,23 @@ struct TextData {
     bool limitrows;
     int maxrows;
     bool limituseellipsis;
+    /** Pixels added after every glyph and between rows */
+    glm::vec2 spacing;
+    /** Widens the blanks of wrapped rows until they fill maxwidth */
+    bool blockalign;
+    /** Draws glyphs from a distance field, which stays sharp at any scale and is what the font effects below use */
+    bool msdf;
+    UserSettingUniquePtr outline;
+    UserSettingUniquePtr outlineThickness;
+    UserSettingUniquePtr outlineColor;
+    UserSettingUniquePtr blur;
+    UserSettingUniquePtr blurSize;
+    UserSettingUniquePtr dropShadow;
+    UserSettingUniquePtr dropShadowSize;
+    UserSettingUniquePtr dropShadowOpacity;
+    UserSettingUniquePtr dropShadowColor;
+    /** Pixels right and down */
+    UserSettingUniquePtr dropShadowOffset;
 };
 
 class Text : public Object, public TextData {
