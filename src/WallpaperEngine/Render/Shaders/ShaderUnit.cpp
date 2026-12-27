@@ -664,6 +664,9 @@ float lweShadowBias(float depth, vec2 range, float share) {
 // how much light reaches a point of a cell of the atlas: a 3x3 filter, or with soft shadows one as wide as
 // what casts the shadow is far off
 float lweShadowSample(vec4 cell, vec2 at, float depth, vec2 range) {
+#if defined(RECEIVESHADOWS) && !RECEIVESHADOWS
+    return 1.0;
+#endif
     vec2 texel = 1.0 / vec2(textureSize(lwe_ShadowDepth, 0));
     vec2 low = cell.xy + texel;
     vec2 high = cell.xy + cell.zw - texel;

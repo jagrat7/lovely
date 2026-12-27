@@ -189,7 +189,7 @@ public:
     };
     [[nodiscard]] const Cookie& getCookie () const { return m_cookie; }
     /** Null in a 2D scene */
-    [[nodiscard]] const SceneLighting* getLighting () const { return m_lighting.get (); }
+    [[nodiscard]] SceneLighting* getLighting () const { return m_lighting.get (); }
 
     struct SceneFog {
 	bool distanceEnabled = false;

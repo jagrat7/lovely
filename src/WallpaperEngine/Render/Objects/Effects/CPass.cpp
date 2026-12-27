@@ -275,6 +275,14 @@ void CPass::setupRenderTexture () {
 	glUniform2f (this->g_Texture0Translation, animation.translation.x, animation.translation.y);
     }
 
+    if (this->m_blendsSoftly) {
+	if (const auto* lighting = this->m_renderable.getScene ().getLighting (); lighting != nullptr) {
+	    glActiveTexture (GL_TEXTURE8);
+	    glBindTexture (GL_TEXTURE_2D, lighting->getDepthTexture ());
+	    glActiveTexture (GL_TEXTURE0);
+	}
+    }
+
     if (this->m_usesSceneLights) {
 	const auto& shadowAtlas = this->m_renderable.getScene ().getShadowAtlas ();
 	if (shadowAtlas != nullptr && shadowAtlas->getDepthTexture () != GL_NONE) {
@@ -1067,6 +1075,12 @@ void CPass::setupShaders () {
 	this->m_combos.insert_or_assign ("SCENESSAO", 1);
     }
 
+    const auto soft = this->m_combos.find ("SOFTBLENDING");
+    this->m_blendsSoftly = soft != this->m_combos.end () && soft->second != 0;
+    if (auto* lighting = this->m_renderable.getScene ().getLighting (); lighting != nullptr && this->m_blendsSoftly) {
+	lighting->needDepth ();
+    }
+
     const auto& fog = this->m_renderable.getScene ().getFog ();
     const auto fogOverride = this->m_override.combos.find ("FOG");
     const auto fogMaterial = this->m_pass.combos.find ("FOG");
@@ -1534,6 +1548,7 @@ void CPass::setupUniforms () {
 	this->addUniform ("lwe_SoftShadows", lighting->getQuality ().softShadows ? 1 : 0);
 	this->addUniform ("g_TextureSSAO", 19);
 	this->addUniform ("g_TextureSSAOTexel", &lighting->getAmbientTexel ());
+	this->addUniform ("g_DepthLinearizeParams", &lighting->getDepthParams ());
     } else {
 	this->addUniform ("lwe_SoftShadows", 0);
     }

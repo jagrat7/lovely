@@ -58,6 +58,14 @@ public:
     /** After the layers, before bloom: adds the light in the air. */
     void addBeams (const std::vector<Beam>& beams);
 
+    /** Has the models' depth drawn from now on, for what fades near them */
+    void needDepth () { m_needsDepth = true; }
+    [[nodiscard]] GLuint getDepthTexture () const { return m_depth.texture; }
+    [[nodiscard]] GLuint getDepthFramebuffer () const { return m_depth.framebuffer; }
+    [[nodiscard]] glm::ivec2 getDepthSize () const { return m_depth.size; }
+    /** For LinearizeSceneDepth in assets/shaders/common_depth.h */
+    [[nodiscard]] const glm::vec4& getDepthParams () const { return m_depthParams; }
+
     [[nodiscard]] const LightingQuality& getQuality () const { return m_quality; }
     /** Visibility in red and the square root of the view depth in green; none when it is off */
     [[nodiscard]] GLuint getAmbientTexture () const { return m_ambient[0].texture; }
@@ -84,6 +92,8 @@ private:
     Target m_ambient[2];
     Target m_air;
     glm::vec4 m_ambientTexel {};
+    glm::vec4 m_depthParams {};
+    bool m_needsDepth = false;
     GLuint m_vao = GL_NONE;
     GLuint m_ambientProgram = GL_NONE;
     GLuint m_blurProgram = GL_NONE;

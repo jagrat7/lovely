@@ -106,6 +106,7 @@ public:
 	glm::vec3 position, normal;
 	glm::vec4 tangent;
 	glm::vec2 uv;
+	uint32_t color = 0xffffffff;
     };
     struct Mesh {
 	std::string material;
