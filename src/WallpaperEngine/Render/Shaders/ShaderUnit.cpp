@@ -337,6 +337,37 @@ static std::optional<std::string> includeName (const std::string& source, size_t
     return source.substr (quoteStart + 1, quoteEnd - quoteStart - 1);
 }
 
+// The #if, #elif and #else lines `position` is inside of, outermost first, each block's in its own entry
+static std::vector<std::string> enclosingConditions (const std::string& source, size_t position) {
+    std::vector<std::string> blocks;
+    std::istringstream input (source.substr (0, position));
+    std::string line;
+
+    while (std::getline (input, line)) {
+	const size_t hash = line.find_first_not_of (" \t");
+
+	if (hash == std::string::npos || line[hash] != '#') {
+	    continue;
+	}
+
+	const size_t name = line.find_first_not_of (" \t", hash + 1);
+
+	if (name == std::string::npos) {
+	    continue;
+	}
+
+	if (line.compare (name, 2, "if") == 0) {
+	    blocks.push_back (line + "\n");
+	} else if (!blocks.empty () && line.compare (name, 2, "el") == 0) {
+	    blocks.back () += line + "\n";
+	} else if (!blocks.empty () && line.compare (name, 5, "endif") == 0) {
+	    blocks.pop_back ();
+	}
+    }
+
+    return blocks;
+}
+
 std::string ShaderUnit::resolveInclude (const std::string& filename) {
     std::string content;
 
@@ -375,7 +406,19 @@ void ShaderUnit::preprocessIncludes () {
 	    continue;
 	}
 
+	// the include moves to before main, so it takes the conditions around it along: without them
+	// it can use what only exists inside, like the depth sampler of common_softblending.h
+	const auto conditions = enclosingConditions (this->m_preprocessed, start);
+
+	for (const auto& condition : conditions) {
+	    this->m_includes += condition;
+	}
+
 	this->m_includes += this->resolveInclude (*filename);
+
+	for (size_t i = 0; i < conditions.size (); i++) {
+	    this->m_includes += "#endif\n";
+	}
     }
 
     // included files may include others; each file expands a bounded number of times so two
