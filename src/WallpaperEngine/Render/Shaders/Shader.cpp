@@ -12,6 +12,7 @@
 #include "WallpaperEngine/Assets/AssetLoadException.h"
 #include "WallpaperEngine/Assets/AssetLocator.h"
 #include "WallpaperEngine/FileSystem/Container.h"
+#include "WallpaperEngine/Logging/Log.h"
 
 using namespace WallpaperEngine::Assets;
 
@@ -44,6 +45,20 @@ const ShaderUnit& Shader::getVertex () const { return this->m_vertex; }
 const ShaderUnit& Shader::getFragment () const { return this->m_fragment; }
 
 const std::map<std::string, int>& Shader::getCombos () const { return this->m_combos; }
+
+void Shader::logErrors (const std::string& log) const {
+    const ShaderUnit& unit = log.find ("vertex unit") != std::string::npos ? this->m_vertex : this->m_fragment;
+    const auto errors = unit.locateErrors (log);
+
+    for (const auto& error : errors) {
+	sLog.error ("ShaderError [", error.file, ":", error.line, "]: ", error.message);
+    }
+
+    // linking has no line to point at
+    if (errors.empty ()) {
+	sLog.error ("ShaderError [shaders/", this->m_file, "]: ", log.substr (0, log.find ('\n')));
+    }
+}
 
 void Shader::retainActiveParameters (const GLSLContext::Translation& translation) {
     this->m_vertex.retainActiveParameters (translation.vertexUniforms);

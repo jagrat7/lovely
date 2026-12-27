@@ -14,6 +14,18 @@ enum BlendingMode {
     BlendingMode_Normal = 1,
     BlendingMode_Translucent = 2,
     BlendingMode_Additive = 3,
+    BlendingMode_AlphaToCoverage = 4,
+    BlendingMode_Screen = 5,
+    BlendingMode_Multiply = 6,
+    BlendingMode_Subtractive = 7,
+    BlendingMode_Exclusion = 8,
+    BlendingMode_Lighten = 9,
+    BlendingMode_Darken = 10,
+    BlendingMode_Modulate2x = 11,
+    BlendingMode_NegativeTint = 12,
+    BlendingMode_InverseMultiply = 13,
+    BlendingMode_ModulatedAdditive = 14,
+    BlendingMode_TranslucentRgba = 15,
 };
 
 enum CullingMode { CullingMode_Unknown = 0, CullingMode_Normal = 1, CullingMode_Disable = 2 };

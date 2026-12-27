@@ -72,6 +72,13 @@ public:
      */
     [[nodiscard]] ParameterSearchResult findParameter (const std::string& name) const;
     /**
+     * Logs what stopped this shader from compiling, by the file and line of its source it is at:
+     * `ShaderError [shaders/effects/tint.frag:12]: ...`
+     *
+     * @param log What GLSLContext::toGlsl threw
+     */
+    void logErrors (const std::string& log) const;
+    /**
      * Keeps only the parameters each stage reads once translated (0x1400daa90 filters annotations by the
      * stage's reflection)
      *

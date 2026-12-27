@@ -75,16 +75,27 @@ std::map<std::string, int> MaterialParser::parseCombos (const JSON& it) {
 }
 
 BlendingMode MaterialParser::parseBlendMode (const std::string& mode) {
-    if (mode == "normal") {
-	return BlendingMode_Normal;
-    }
+    // the names of wallpaper64.exe 2.9.74's table at 0x1405de250
+    static const std::map<std::string, BlendingMode> modes = {
+	{ "normal", BlendingMode_Normal },
+	{ "translucent", BlendingMode_Translucent },
+	{ "additive", BlendingMode_Additive },
+	{ "alphatocoverage", BlendingMode_AlphaToCoverage },
+	{ "screen", BlendingMode_Screen },
+	{ "multiply", BlendingMode_Multiply },
+	{ "subtractive", BlendingMode_Subtractive },
+	{ "exclusion", BlendingMode_Exclusion },
+	{ "lighten", BlendingMode_Lighten },
+	{ "darken", BlendingMode_Darken },
+	{ "modulate2x", BlendingMode_Modulate2x },
+	{ "negativetint", BlendingMode_NegativeTint },
+	{ "inversemultiply", BlendingMode_InverseMultiply },
+	{ "modulatedadditive", BlendingMode_ModulatedAdditive },
+	{ "translucentrgba", BlendingMode_TranslucentRgba },
+    };
 
-    if (mode == "additive") {
-	return BlendingMode_Additive;
-    }
-
-    if (mode == "translucent") {
-	return BlendingMode_Translucent;
+    if (const auto found = modes.find (mode); found != modes.end ()) {
+	return found->second;
     }
 
     sLog.error ("Unknown blending mode: ", mode, " defaulting to normal");

@@ -100,6 +100,42 @@ std::string textureSizeLabel (const std::shared_ptr<const TextureProvider>& text
 }
 }
 
+namespace {
+struct NativeBlending {
+    GLenum source;
+    GLenum destination;
+    GLenum equation = GL_FUNC_ADD;
+};
+
+/** The blend states wallpaper64.exe 2.9.74 makes for the modes past additive (0x140328ac0) */
+std::optional<NativeBlending> nativeBlending (const BlendingMode mode) {
+    switch (mode) {
+	case BlendingMode_Screen:
+	    return NativeBlending { GL_ONE, GL_ONE_MINUS_SRC_COLOR };
+	case BlendingMode_Multiply:
+	    return NativeBlending { GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA };
+	case BlendingMode_Subtractive:
+	    return NativeBlending { GL_SRC_ALPHA, GL_ONE, GL_FUNC_REVERSE_SUBTRACT };
+	case BlendingMode_Exclusion:
+	    return NativeBlending { GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_COLOR };
+	case BlendingMode_Lighten:
+	    return NativeBlending { GL_ONE, GL_ONE, GL_MAX };
+	case BlendingMode_Darken:
+	    return NativeBlending { GL_ONE, GL_ONE, GL_MIN };
+	case BlendingMode_Modulate2x:
+	    return NativeBlending { GL_DST_COLOR, GL_SRC_COLOR };
+	case BlendingMode_NegativeTint:
+	    return NativeBlending { GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA };
+	case BlendingMode_InverseMultiply:
+	    return NativeBlending { GL_ZERO, GL_ONE_MINUS_SRC_COLOR };
+	case BlendingMode_ModulatedAdditive:
+	    return NativeBlending { GL_DST_COLOR, GL_ONE };
+	default:
+	    return std::nullopt;
+    }
+}
+}
+
 CPass::CPass (
     CRenderable& renderable, std::shared_ptr<const FBOProvider> fboProvider, const MaterialPass& pass,
     std::optional<std::reference_wrapper<const ImageEffectPassOverride>> override,
@@ -187,8 +223,10 @@ void CPass::setupRenderFramebuffer () const {
     glViewport (0, 0, this->m_resolvedDrawTo->getRealWidth (), this->m_resolvedDrawTo->getRealHeight ());
 
     // set texture blending
+    GLenum blendEquation = GL_FUNC_ADD;
     switch (this->getBlendingMode ()) {
 	case BlendingMode_Translucent:
+	case BlendingMode_TranslucentRgba:
 	    glEnable (GL_BLEND);
 	    glBlendFuncSeparate (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	    break;
@@ -196,14 +234,25 @@ void CPass::setupRenderFramebuffer () const {
 	    glEnable (GL_BLEND);
 	    glBlendFuncSeparate (GL_SRC_ALPHA, GL_ONE, GL_SRC_ALPHA, GL_ONE);
 	    break;
+	// without multisampling, coverage is all or nothing and the shader's own alpha test decides it
+	case BlendingMode_AlphaToCoverage:
 	case BlendingMode_Normal:
 	    glEnable (GL_BLEND);
 	    glBlendFuncSeparate (GL_ONE, GL_ZERO, GL_ONE, GL_ZERO);
 	    break;
 	default:
-	    glDisable (GL_BLEND);
+	    if (const auto native = nativeBlending (this->getBlendingMode ()); native.has_value ()) {
+		glEnable (GL_BLEND);
+		// these leave the alpha drawn so far as it is
+		glBlendFuncSeparate (native->source, native->destination, GL_ZERO, GL_ONE);
+		blendEquation = native->equation;
+	    } else {
+		glDisable (GL_BLEND);
+	    }
 	    break;
     }
+
+    glBlendEquationSeparate (blendEquation, GL_FUNC_ADD);
 
     switch (this->m_pass.depthtest) {
 	case DepthtestMode_Enabled:
@@ -509,7 +558,7 @@ void CPass::bindTextureOverrides (uint32_t currentTexture, std::shared_ptr<const
 	    texture0 = expectedTexture;
 	} else if (index < EngineUniforms::RESOLUTION_SLOTS) {
 	    this->m_slotResolutions[index] = expectedTexture != nullptr ? *expectedTexture->getResolution ()
-									  : EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
+									: EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
 	}
     }
 }
@@ -1145,8 +1194,16 @@ void CPass::setupShaders () {
 	}
     }
 
-    const auto translation
-	= Shaders::GLSLContext::get ().toGlsl (this->m_shader->vertex (), this->m_shader->fragment ());
+    const auto translation = [this] {
+	const std::string& vertexSource = this->m_shader->vertex ();
+	const std::string& fragmentSource = this->m_shader->fragment ();
+	try {
+	    return Shaders::GLSLContext::get ().toGlsl (vertexSource, fragmentSource);
+	} catch (const std::exception& ex) {
+	    this->m_shader->logErrors (ex.what ());
+	    throw;
+	}
+    }();
     const auto& vertex = translation.vertex;
     const auto& fragment = translation.fragment;
     this->m_shader->retainActiveParameters (translation);
@@ -1378,7 +1435,8 @@ void CPass::setupTextureUniforms () {
 	this->addUniform ("g_Texture" + std::to_string (unit), unit);
     }
     this->addUniform ("g_TextureReductionScale", 1.0f);
-    this->m_texture0Resolution = texture != nullptr ? *texture->getResolution () : EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
+    this->m_texture0Resolution
+	= texture != nullptr ? *texture->getResolution () : EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
     this->addUniform ("g_Texture0Resolution", &this->m_texture0Resolution);
 
     bool resolved[EngineUniforms::RESOLUTION_SLOTS] = { true };
@@ -1426,7 +1484,7 @@ void CPass::refreshTextureTexels () {
     for (int slot = 0; slot < EngineUniforms::RESOLUTION_SLOTS; slot++) {
 	this->m_textureTexels[slot] = EngineUniforms::texel (
 	    this->m_textureResolutions[slot] != nullptr ? *this->m_textureResolutions[slot]
-							 : EngineUniforms::EMPTY_TEXTURE_RESOLUTION
+							: EngineUniforms::EMPTY_TEXTURE_RESOLUTION
 	);
     }
 }
