@@ -175,6 +175,7 @@ std::string WebInstance::renderPropertyValue (const PropertyValue& property) {
 		return number.str ();
 	    }
 	case PropertyValue::Kind::String:
+	case PropertyValue::Kind::Folder:
 	    return "\"" + jsEscapeString (property.stringValue) + "\"";
     }
 
@@ -213,6 +214,17 @@ void WebInstance::injectProperties (const std::vector<PropertyValue>& properties
 void WebInstance::setProperty (const PropertyValue& property) {
     // Same renderer as the bulk injection, so a live single-key update cannot type a value
     // differently from the way the initial injection typed it (Protocol.h, encodeSetProperty).
+    if (property.kind == PropertyValue::Kind::Folder) {
+	std::ostringstream js;
+	js << "window.__lweSetFolder(\"" << jsEscapeString (property.key) << "\","
+	   << (property.fetchAll ? "true" : "false") << ",[";
+	for (size_t i = 0; i < property.files.size (); i++) {
+	    js << (i > 0 ? "," : "") << "\"" << jsEscapeString (property.files[i]) << "\"";
+	}
+	js << "]);";
+	this->execute (js.str ());
+    }
+
     this->execute (renderApplyUserProperties ({ property }));
 }
 

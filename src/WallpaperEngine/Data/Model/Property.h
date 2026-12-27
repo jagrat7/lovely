@@ -183,11 +183,24 @@ private:
     std::string m_value;
 };
 
+/** What a web page gets of the folder a user picked */
+struct FolderData {
+    /** "image" or "video" */
+    std::string fileType;
+    /** Every file at once, in place of one when it asks */
+    bool fetchAll;
+};
+
 class PropertyFile final : public Property {
 public:
-    explicit PropertyFile (PropertyData data, const std::string& value) : Property (std::move (data)) {
+    explicit PropertyFile (
+	PropertyData data, const std::string& value, std::optional<FolderData> folder = std::nullopt
+    ) : Property (std::move (data)), m_folder (std::move (folder)) {
 	this->PropertyFile::update (value, UpdateSource::Initialization);
     }
+
+    /** Set when it picks a folder, and not one file */
+    [[nodiscard]] const std::optional<FolderData>& getFolder () const { return this->m_folder; }
 
     void update (const std::string& value, UpdateSource source) override { this->DynamicValue::update (value, source); }
 
@@ -202,6 +215,7 @@ public:
     }
 
 private:
+    std::optional<FolderData> m_folder;
     std::string m_value;
 };
 

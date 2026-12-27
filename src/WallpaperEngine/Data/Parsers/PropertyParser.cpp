@@ -139,12 +139,21 @@ PropertySharedPtr PropertyParser::parseSceneTexture (const JSON& it, const std::
 }
 
 PropertySharedPtr PropertyParser::parseFile (const JSON& it, const std::string& name) {
+    const bool folder = it.optional<std::string> ("type", "") == "directory";
+
     return std::make_shared<PropertyFile> (
 	PropertyData {
 	    .name = name,
 	    .text = it.optional<std::string> ("text", ""),
 	},
-	it.optional<std::string> ("value", "")
+	it.optional<std::string> ("value", ""),
+	folder ? std::optional (
+		     FolderData {
+			 .fileType = it.optional<std::string> ("fileType", "image"),
+			 .fetchAll = it.optional<std::string> ("mode", "") == "fetchall",
+		     }
+		 )
+	       : std::nullopt
     );
 }
 
