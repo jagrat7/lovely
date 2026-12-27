@@ -10,7 +10,7 @@ namespace WallpaperEngine::WebHelper {
 using InstanceId = uint32_t;
 
 /** protocol revision, carried in the spawn config so a stale binary pair fails loudly */
-inline constexpr uint32_t PROTOCOL_VERSION = 1;
+inline constexpr uint32_t PROTOCOL_VERSION = 2;
 
 enum class MessageType : uint16_t {
     Create = 0x0001,
@@ -53,6 +53,10 @@ struct PropertyValue {
 	Number = 1,
 	/** combos, text, and colors ("r g b" space-separated floats, the WE convention) */
 	String = 2,
+	/** a folder: its path in `stringValue`, and what is in it */
+	Folder = 3,
+	/** a file's path, in `stringValue` as the page puts it after `file:///` */
+	File = 4,
     };
 
     std::string key;
@@ -60,6 +64,10 @@ struct PropertyValue {
     bool booleanValue = false;
     double numberValue = 0.0;
     std::string stringValue;
+    /** paths without their first slash, for the page to put after `file:///` */
+    std::vector<std::string> files;
+    /** hands the page every file at once, in place of one when it asks */
+    bool fetchAll = false;
 };
 
 /** fixed 8-byte prefix on every message; `length` counts the payload only */

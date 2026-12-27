@@ -5,6 +5,7 @@
 #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
 #include "WallpaperEngine/Render/Objects/CImage.h"
 #include "WallpaperEngine/Render/Objects/CRenderable.h"
+#include "WallpaperEngine/Render/Objects/CSound.h"
 #include "WallpaperEngine/Scripting/ScriptEngine.h"
 #include "WallpaperEngine/Scripting/ScriptableObject.h"
 
@@ -78,6 +79,34 @@ static JSValue scriptableobject_get_texture_animation (
     return controller;
 }
 
+static JSValue sound_op (
+    JSContext* ctx, JSValueConst this_val, const int argc, JSValueConst* argv, const int magic, JSValue* func_data
+) {
+    JSClassID classId = 0;
+    auto* container = static_cast<OpaqueScriptableObjectAdapter*> (JS_GetAnyOpaque (func_data[0], &classId));
+    auto* sound = container && container->magic == SCRIPTABLE_OPAQUE_MAGIC
+	? dynamic_cast<WallpaperEngine::Render::Objects::CSound*> (&container->object)
+	: nullptr;
+
+    if (sound == nullptr) {
+	return JS_ThrowTypeError (ctx, "invalid sound layer");
+    }
+
+    switch (magic) {
+	case 0:
+	    sound->play ();
+	    return JS_UNDEFINED;
+	case 1:
+	    sound->pause ();
+	    return JS_UNDEFINED;
+	case 2:
+	    sound->stop ();
+	    return JS_UNDEFINED;
+	default:
+	    return JS_NewBool (ctx, sound->isPlaying ());
+    }
+}
+
 JSValue scriptableobject_property_get (JSContext* ctx, JSValueConst obj_val, JSAtom atom, JSValueConst receiver) {
     JSClassID classId = 0;
 
@@ -110,6 +139,17 @@ JSValue scriptableobject_property_get (JSContext* ctx, JSValueConst obj_val, JSA
     if (strcmp (name, "getTextureAnimation") == 0) {
 	JSValue self = obj_val;
 	return JS_NewCFunctionData (ctx, scriptableobject_get_texture_animation, 0, 0, 1, &self);
+    }
+
+    if (dynamic_cast<const WallpaperEngine::Render::Objects::CSound*> (&container->object) != nullptr) {
+	constexpr const char* methods[] = { "play", "pause", "stop", "isPlaying" };
+
+	for (int method = 0; method < 4; method++) {
+	    if (strcmp (name, methods[method]) == 0) {
+		JSValue self = obj_val;
+		return JS_NewCFunctionData (ctx, sound_op, 0, method, 1, &self);
+	    }
+	}
     }
 
     try {

@@ -6,6 +6,8 @@
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <map>
+#include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -181,11 +183,28 @@ private:
     std::string m_value;
 };
 
+/** What a web page gets of the folder a user picked */
+struct FolderData {
+    /** "image" or "video" */
+    std::string fileType;
+    /** Every file at once, in place of one when it asks */
+    bool fetchAll;
+};
+
+/**
+ * A file or folder of the user's own. A page may read what it holds, so an absolute path only ever
+ * comes from the user, and never from the wallpaper or a preset.
+ */
 class PropertyFile final : public Property {
 public:
-    explicit PropertyFile (PropertyData data, const std::string& value) : Property (std::move (data)) {
-	this->PropertyFile::update (value, UpdateSource::Initialization);
+    explicit PropertyFile (
+	PropertyData data, const std::string& value, std::optional<FolderData> folder = std::nullopt
+    ) : Property (std::move (data)), m_folder (std::move (folder)) {
+	this->PropertyFile::update (value.starts_with ('/') ? std::string () : value, UpdateSource::Initialization);
     }
+
+    /** Set when it picks a folder, and not one file */
+    [[nodiscard]] const std::optional<FolderData>& getFolder () const { return this->m_folder; }
 
     void update (const std::string& value, UpdateSource source) override { this->DynamicValue::update (value, source); }
 
@@ -200,7 +219,72 @@ public:
     }
 
 private:
+    std::optional<FolderData> m_folder;
     std::string m_value;
+};
+
+/** What a user's shortcut opens. The app that runs the engine writes it as JSON. */
+struct UserShortcut {
+    /** "file", "directory", "web" or "cmd" */
+    std::string type;
+    /** The path, address or command line */
+    std::string path;
+    /** Of a program in `path`, split on spaces */
+    std::string arguments;
+    /** An image file to show for it */
+    std::string icon;
+
+    /** The file or folder name, the address, or the command without its arguments */
+    [[nodiscard]] std::string label () const {
+	if (type == "web") {
+	    return path;
+	}
+	return type == "cmd" ? path.substr (0, path.find (' ')) : path.substr (path.find_last_of ('/') + 1);
+    }
+};
+
+/**
+ * A shortcut only the user can assign: whatever the wallpaper or a preset says it opens is ignored
+ */
+class PropertyUserShortcut final : public Property {
+public:
+    explicit PropertyUserShortcut (PropertyData data) : Property (std::move (data)) {
+	this->DynamicValue::update (std::string (), UpdateSource::Initialization);
+    }
+
+    void update (const std::string& value, UpdateSource source) override {
+	this->m_shortcut = parse (value);
+	this->DynamicValue::update (this->m_shortcut.has_value () ? value : std::string (), source);
+    }
+
+    [[nodiscard]] const std::optional<UserShortcut>& getShortcut () const { return this->m_shortcut; }
+
+    [[nodiscard]] std::string dump () const override {
+	return this->name + " - user shortcut\n\tText: " + this->text + "\n\tValue: " + this->toString () + "\n";
+    }
+
+private:
+    static std::optional<UserShortcut> parse (const std::string& value) {
+	const auto json = nlohmann::json::parse (value, nullptr, false);
+
+	if (!json.is_object ()) {
+	    return std::nullopt;
+	}
+
+	const auto field = [&json] (const char* key) {
+	    const auto it = json.find (key);
+	    return it != json.end () && it->is_string () ? it->get<std::string> () : std::string ();
+	};
+	UserShortcut shortcut { field ("type"), field ("path"), field ("arguments"), field ("icon") };
+	const auto& [type, path, arguments, icon] = shortcut;
+	const bool opens = type == "cmd" || ((type == "file" || type == "directory") && path.starts_with ('/'))
+	    || (type == "web"
+		&& (path.starts_with ("https://") || path.starts_with ("http://") || path.starts_with ("steam://")));
+
+	return opens && !path.empty () ? std::optional (shortcut) : std::nullopt;
+    }
+
+    std::optional<UserShortcut> m_shortcut;
 };
 
 class PropertyTextInput final : public Property {

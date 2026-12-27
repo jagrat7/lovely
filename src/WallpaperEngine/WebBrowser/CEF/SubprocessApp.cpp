@@ -16,6 +16,27 @@ const char* SubprocessApp::audioListenerShim () {
 	   "if(typeof window.wallpaperRegisterAudioListener==='function')return;"
 	   "if(typeof window.__lweAudioCallback==='undefined')window.__lweAudioCallback=null;"
 	   "window.wallpaperRegisterAudioListener=function(cb){window.__lweAudioCallback=cb;};"
+	   // The files of the folders a user picked, by property. One is handed out at a time in a
+	   // shuffled order, or all of them in batches, as Wallpaper Engine does
+	   "var folders={};"
+	   "window.wallpaperRequestRandomFileForProperty=function(name,cb){setTimeout(function(){"
+	   "var f=folders[name],file='';"
+	   "if(f&&f.files.length){"
+	   "if(!f.left.length){"
+	   "f.left=f.files.slice();"
+	   "for(var i=f.left.length-1;i>0;i--){"
+	   "var j=Math.floor(Math.random()*(i+1)),swap=f.left[i];f.left[i]=f.left[j];f.left[j]=swap;}"
+	   "if(f.left.length>1&&f.left[f.left.length-1]===f.last)f.left.unshift(f.left.pop());}"
+	   "file=f.last=f.left.pop();}"
+	   "cb(name,file);},0);};"
+	   "window.__lweSetFolder=function(name,all,files){"
+	   "var old=folders[name];folders[name]={files:files,left:[],last:''};"
+	   "if(!all)return;"
+	   "setTimeout(function(){"
+	   "var send=function(event,list){var page=window.wallpaperPropertyListener;"
+	   "for(var i=0;page&&page[event]&&i<list.length;i+=200)page[event](name,list.slice(i,i+200));};"
+	   "if(old)send('userDirectoryFilesRemoved',old.files);"
+	   "send('userDirectoryFilesAddedOrChanged',files);},0);};"
 	   "})();";
 }
 

@@ -152,6 +152,12 @@ MipmapSharedPtr TextureParser::parseMipmap (
 	result->height = mipHeight;
 	result->uncompressedSize = file.nextInt ();
 	result->compressedSize = file.nextInt ();
+
+	// a video is its MP4 file as is: the compiler leaves the decompressed size at 0
+	if (header.flags & TextureFlags_Video) {
+	    result->uncompressedSize = result->compressedSize;
+	}
+
 	result->compression = (result->uncompressedSize != result->compressedSize) ? 1 : 0;
 
 	validateMipmapPayloadBounds (*result, file);

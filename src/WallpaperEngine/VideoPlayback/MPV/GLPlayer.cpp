@@ -4,6 +4,7 @@
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <mpv/render_gl.h>
@@ -188,6 +189,15 @@ void GLPlayer::render () const {
 	    continue;
 	}
 
+	if (this->m_aspect.has_value () && width > 0 && height > 0) {
+	    const auto own = static_cast<float> (width) / static_cast<float> (height);
+	    if (own > *this->m_aspect) {
+		width = std::max<int64_t> (1, std::lround (height * *this->m_aspect));
+	    } else {
+		height = std::max<int64_t> (1, std::lround (width / *this->m_aspect));
+	    }
+	}
+
 	this->m_width = width;
 	this->m_height = height;
 	// reconfigure the texture
@@ -262,6 +272,9 @@ void GLPlayer::init () {
     mpv_set_option_string (this->m_handle, "fbo-format", "rgba8");
     mpv_set_option_string (this->m_handle, "vo", "libmpv");
     mpv_set_option_string (this->m_handle, "profile", "fast");
+    if (this->m_aspect.has_value ()) {
+	mpv_set_option_string (this->m_handle, "panscan", "1.0");
+    }
     mpv_set_option_string (this->m_handle, "untimed", this->m_untimed ? "yes" : "no");
     // looping local files need no deep read-ahead; the default ~200MB demuxer cache
     // is pure RAM cost and heap churn here. Override with LWE_MPV_DEMUX_MB.
@@ -318,6 +331,8 @@ void GLPlayer::init () {
     // ensure play/pause status is respected too
     mpv_set_property_string (this->m_handle, "pause", this->m_paused ? "yes" : "no");
 }
+
+void GLPlayer::setAspect (const float aspect) { this->m_aspect = aspect; }
 
 void GLPlayer::setSource (const std::filesystem::path& file) { this->m_file = file; }
 

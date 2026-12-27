@@ -4,6 +4,7 @@
 #include "WallpaperEngine/FileSystem/Container.h"
 
 #include "CTexture.h"
+#include "UserTexture.h"
 #include "WallpaperEngine/Assets/AssetLoadException.h"
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
 #include "WallpaperEngine/Render/MipResidency.h"
@@ -121,6 +122,29 @@ std::string TextureCache::cacheKey (const std::string& filename, const bool texc
 
 void TextureCache::store (const std::string& name, std::shared_ptr<const TextureProvider> texture) {
     this->m_textureCache.insert_or_assign (name, texture);
+}
+
+std::shared_ptr<const TextureProvider>
+TextureCache::resolveUser (const Data::Model::PropertySharedPtr& property, const float aspect) {
+    for (const auto& known : this->m_userTextures) {
+	if (const auto texture = known.lock (); texture != nullptr && texture->shows (property, aspect)) {
+	    return texture;
+	}
+    }
+
+    const auto texture = std::make_shared<UserTexture> (this->getContext (), property, aspect);
+    this->m_userTextures.push_back (texture);
+    return texture;
+}
+
+void TextureCache::updateUserTextures () {
+    std::erase_if (this->m_userTextures, [] (const auto& texture) { return texture.expired (); });
+
+    for (const auto& known : this->m_userTextures) {
+	if (const auto texture = known.lock (); texture != nullptr) {
+	    texture->update ();
+	}
+    }
 }
 
 size_t TextureCache::evictUnused () {

@@ -101,6 +101,9 @@ public:
      */
     void tick ();
 
+    /** Whether a script may open a user's shortcut now: once per click, and only while handling it */
+    bool takeShortcut ();
+
     const JSObjectAdapters& getAdapters () const { return m_adapters; }
     const Render::Wallpapers::CScene& getScene () const { return m_scene; }
     const std::map<std::string, std::unique_ptr<Modules::ScriptModule>>& getModules () const { return m_modules; }
@@ -118,6 +121,10 @@ private:
     buildUserPropertiesObject (const std::map<std::string, Data::Model::PropertySharedPtr>& changed) const;
 
     bool m_cursorLeftDown = false;
+    /** A script is handling a press, a release or a click */
+    bool m_inClick = false;
+    bool m_shortcutOpened = false;
+    bool m_propertiesAnnounced = false;
     std::optional<glm::vec3> m_lastCursorWorldPosition;
 
     JSRuntime* m_runtime = nullptr;

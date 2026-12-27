@@ -467,6 +467,24 @@ void AudioStream::setVolume (const float volume) { this->m_volume = volume; }
 
 float AudioStream::getVolume () const { return this->m_volume; }
 
+void AudioStream::setPaused (const bool paused) { this->m_paused = paused; }
+
+bool AudioStream::isPaused () const { return this->m_paused; }
+
+void AudioStream::setPan (const float pan) { this->m_pan = pan; }
+
+float AudioStream::getPan () const { return this->m_pan; }
+
+bool AudioStream::isMono () const {
+#if FF_API_OLD_CHANNEL_LAYOUT
+    return this->m_context->channels == 1;
+#else
+    return this->m_context->ch_layout.nb_channels == 1;
+#endif
+}
+
+bool AudioStream::isFinished () const { return this->m_readerDone && this->isQueueEmpty (); }
+
 ReadStreamSharedPtr& AudioStream::getBuffer () { return this->m_buffer; }
 
 SDL_cond* AudioStream::getWaitCondition () const { return this->m_queue->wait; }

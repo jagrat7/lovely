@@ -205,7 +205,16 @@ void WallpaperEngine::WebHelper::writeProperty (PayloadWriter& writer, const Pro
 	    writer.f64 (property.numberValue);
 	    break;
 	case PropertyValue::Kind::String:
+	case PropertyValue::Kind::File:
 	    writer.str (property.stringValue);
+	    break;
+	case PropertyValue::Kind::Folder:
+	    writer.str (property.stringValue);
+	    writer.u8 (property.fetchAll ? 1 : 0);
+	    writer.u32 (static_cast<uint32_t> (property.files.size ()));
+	    for (const auto& file : property.files) {
+		writer.str (file);
+	    }
 	    break;
     }
 }
@@ -222,8 +231,19 @@ bool WallpaperEngine::WebHelper::readProperty (PayloadReader& reader, PropertyVa
 	    property.numberValue = reader.f64 ();
 	    return true;
 	case PropertyValue::Kind::String:
+	case PropertyValue::Kind::File:
 	    property.stringValue = reader.str ();
 	    return true;
+	case PropertyValue::Kind::Folder:
+	    {
+		property.stringValue = reader.str ();
+		property.fetchAll = reader.u8 () != 0;
+		const uint32_t count = reader.u32 ();
+		for (uint32_t i = 0; i < count && reader.ok (); i++) {
+		    property.files.push_back (reader.str ());
+		}
+		return true;
+	    }
 	default:
 	    // an unknown kind means the payload can no longer be walked: the value's width is
 	    // decided by the kind byte, so guessing would desynchronise every later field
