@@ -74,7 +74,7 @@ int scriptproperties_property_set (
     return -1;
 }
 
-enum Control { Slider, Checkbox, Text, Combo, Color };
+enum Control { SliderControl, CheckboxControl, TextControl, ComboControl, ColorControl };
 
 JSValue scriptpropertiescreator_add (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int control) {
     JSClassID classId = 0;
@@ -85,44 +85,48 @@ JSValue scriptpropertiescreator_add (JSContext* ctx, JSValueConst this_val, int 
 	const JSAtom atom = JS_ValueToAtom (ctx, name);
 	JS_FreeValue (ctx, name);
 	JSValue fallback = JS_GetPropertyStr (ctx, argv[0], "value");
-        if (control == Combo && JS_IsUndefined (fallback)) {
-            JSValue options = JS_GetPropertyStr (ctx, argv[0], "options");
-            if (JS_IsArray (options)) {
-                JSValue first = JS_GetPropertyUint32 (ctx, options, 0);
-                if (JS_IsObject (first)) fallback = JS_GetPropertyStr (ctx, first, "value");
-                JS_FreeValue (ctx, first);
-            }
-            JS_FreeValue (ctx, options);
-        }
-        JS_SetProperty (ctx, container->defaults, atom, fallback);
-        auto* module = container->object.getEngine ().getRunningModule ();
-        if (module && control == Color) {
-            // Text and dropdown strings may look exactly like vectors. Only a declared colour
-            // converts its stored string to a Vec3.
-            const char* key = JS_AtomToCString (ctx, atom);
-            auto& values = module->value.getProperties ();
-            if (key && values.contains (key)) {
-                auto& value = *values.at (key)->value;
-                glm::vec3 rgb;
-                if (value.getType () == DynamicValue::String &&
-                    (std::istringstream (value.getString ()) >> rgb.x >> rgb.y >> rgb.z)) {
-                    value.update (rgb, DynamicValue::UpdateSource::Initialization);
-                }
-            }
-            JS_FreeCString (ctx, key);
-        }
-        if (module && getenv ("LWE_SCRIPT_CONSOLE")) {
-            static constexpr const char* kinds[] = {"slider", "bool", "text", "combo", "color"};
-            JSValue json = JS_JSONStringify (ctx, argv[0], JS_UNDEFINED, JS_UNDEFINED);
-            if (JS_IsException (json)) {
-                JS_FreeValue (ctx, JS_GetException (ctx));
-            } else if (JS_IsString (json)) {
-                const char* str = JS_ToCString (ctx, json);
-                if (str && strlen (str) < 16384) sLog.error ("ScriptProperty [", module->key, "] ", kinds[control], ": ", str);
-                JS_FreeCString (ctx, str);
-            }
-            JS_FreeValue (ctx, json);
-        }
+	if (control == ComboControl && JS_IsUndefined (fallback)) {
+	    JSValue options = JS_GetPropertyStr (ctx, argv[0], "options");
+	    if (JS_IsArray (options)) {
+		JSValue first = JS_GetPropertyUint32 (ctx, options, 0);
+		if (JS_IsObject (first)) {
+		    fallback = JS_GetPropertyStr (ctx, first, "value");
+		}
+		JS_FreeValue (ctx, first);
+	    }
+	    JS_FreeValue (ctx, options);
+	}
+	JS_SetProperty (ctx, container->defaults, atom, fallback);
+	auto* module = container->object.getEngine ().getRunningModule ();
+	if (module && control == ColorControl) {
+	    // Text and dropdown strings may look exactly like vectors. Only a declared colour
+	    // converts its stored string to a Vec3.
+	    const char* key = JS_AtomToCString (ctx, atom);
+	    auto& values = module->value.getProperties ();
+	    if (key && values.contains (key)) {
+		auto& value = *values.at (key)->value;
+		glm::vec3 rgb;
+		if (value.getType () == DynamicValue::String
+		    && (std::istringstream (value.getString ()) >> rgb.x >> rgb.y >> rgb.z)) {
+		    value.update (rgb, DynamicValue::UpdateSource::Initialization);
+		}
+	    }
+	    JS_FreeCString (ctx, key);
+	}
+	if (module && getenv ("LWE_SCRIPT_CONSOLE")) {
+	    static constexpr const char* kinds[] = { "slider", "bool", "text", "combo", "color" };
+	    JSValue json = JS_JSONStringify (ctx, argv[0], JS_UNDEFINED, JS_UNDEFINED);
+	    if (JS_IsException (json)) {
+		JS_FreeValue (ctx, JS_GetException (ctx));
+	    } else if (JS_IsString (json)) {
+		const char* str = JS_ToCString (ctx, json);
+		if (str && strlen (str) < 16384) {
+		    sLog.error ("ScriptProperty [", module->key, "] ", kinds[control], ": ", str);
+		}
+		JS_FreeCString (ctx, str);
+	    }
+	    JS_FreeValue (ctx, json);
+	}
 	JS_FreeAtom (ctx, atom);
     }
 
@@ -223,24 +227,42 @@ ScriptPropertiesObject::ScriptPropertiesObject (ScriptEngine& engine, Render::Wa
     // set properties
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "addSlider",
-	JS_NewCFunctionMagic (this->m_engine.getContext (), scriptpropertiescreator_add, "addSlider", 0, JS_CFUNC_generic_magic, Slider), JS_PROP_ENUMERABLE
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), scriptpropertiescreator_add, "addSlider", 0, JS_CFUNC_generic_magic,
+	    SliderControl
+	),
+	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "addCheckbox",
-	JS_NewCFunctionMagic (this->m_engine.getContext (), scriptpropertiescreator_add, "addCheckbox", 0, JS_CFUNC_generic_magic, Checkbox),
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), scriptpropertiescreator_add, "addCheckbox", 0, JS_CFUNC_generic_magic,
+	    CheckboxControl
+	),
 	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "addText",
-	JS_NewCFunctionMagic (this->m_engine.getContext (), scriptpropertiescreator_add, "addText", 0, JS_CFUNC_generic_magic, Text), JS_PROP_ENUMERABLE
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), scriptpropertiescreator_add, "addText", 0, JS_CFUNC_generic_magic, TextControl
+	),
+	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "addCombo",
-	JS_NewCFunctionMagic (this->m_engine.getContext (), scriptpropertiescreator_add, "addCombo", 0, JS_CFUNC_generic_magic, Combo), JS_PROP_ENUMERABLE
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), scriptpropertiescreator_add, "addCombo", 0, JS_CFUNC_generic_magic,
+	    ComboControl
+	),
+	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "addColor",
-	JS_NewCFunctionMagic (this->m_engine.getContext (), scriptpropertiescreator_add, "addColor", 0, JS_CFUNC_generic_magic, Color), JS_PROP_ENUMERABLE
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), scriptpropertiescreator_add, "addColor", 0, JS_CFUNC_generic_magic,
+	    ColorControl
+	),
+	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "finish",

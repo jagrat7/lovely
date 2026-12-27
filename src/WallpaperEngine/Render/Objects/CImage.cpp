@@ -159,10 +159,10 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     // Pass overrides own the DynamicValues bound to shader uniforms. Each pass
     // may have its own script even when several passes use the same uniform.
     for (const auto& effect : image.effects) {
-        if (effect->visible->value->getScriptSource ()) {
-            this->registerProperty ("effect_" + std::to_string (effect->id) + "_visible", *effect->visible->value);
-            m_effectVisibility.emplace_back (effect->visible->value.get (), effect->visible->value->getBool ());
-        }
+	if (effect->visible->value->getScriptSource ()) {
+	    this->registerProperty ("effect_" + std::to_string (effect->id) + "_visible", *effect->visible->value);
+	    m_effectVisibility.emplace_back (effect->visible->value.get (), effect->visible->value->getBool ());
+	}
 	for (size_t index = 0; index < effect->passOverrides.size (); ++index) {
 	    const auto& pass = effect->passOverrides[index];
 	    for (const auto& [name, setting] : pass->constants) {
@@ -1117,23 +1117,25 @@ void CImage::render () {
     // Pass inputs, ping-pong targets and the final blend all depend on which effects are visible.
     bool changed = false;
     for (auto& [value, previous] : m_effectVisibility) {
-        if (previous != value->getBool ()) {
-            previous = value->getBool ();
-            changed = true;
-        }
+	if (previous != value->getBool ()) {
+	    previous = value->getBool ();
+	    changed = true;
+	}
     }
     if (changed) {
-        for (auto* pass : m_passes) {
-            delete pass;
-        }
-        m_passes.clear ();
-        m_virtualPassess.clear ();
-        m_swapCommands.clear ();
-        m_conditionalBinds.clear ();
-        m_currentMainFBO = m_mainFBO;
-        m_currentSubFBO = m_subFBO;
-        m_initialized = false;
-        setup ();
+	for (auto* pass : m_passes) {
+	    delete pass;
+	}
+	m_passes.clear ();
+	m_virtualPassess.clear ();
+	m_swapCommands.clear ();
+	m_conditionalBinds.clear ();
+	m_materials.compatibilityMaterials.clear ();
+	m_materials.compatibilityOverrides.clear ();
+	m_currentMainFBO = m_mainFBO;
+	m_currentSubFBO = m_subFBO;
+	m_initialized = false;
+	setup ();
     }
     // do not try to render something that did not initialize successfully
     if (!this->m_initialized) {

@@ -118,12 +118,14 @@ CScene::CScene (
 
     // General settings have no owning layer. Keep their adapter out of the layer list.
     const auto general = [this] (const char* name, const UserSettingUniquePtr& setting) {
-        if (!setting->value->getScriptSource ()) return;
-        if (!m_generalScripts) {
-            m_generalData = std::make_unique<Object> (ObjectData { .id = 0, .name = "Scene" });
-            m_generalScripts = std::make_unique<PropertyOwner> (*this, *m_generalData);
-        }
-        dynamic_cast<PropertyOwner&> (*m_generalScripts).registerProperty (name, *setting->value);
+	if (!setting->value->getScriptSource ()) {
+	    return;
+	}
+	if (!m_generalScripts) {
+	    m_generalData = std::make_unique<Object> (ObjectData { .id = 0, .name = "Scene" });
+	    m_generalScripts = std::make_unique<PropertyOwner> (*this, *m_generalData);
+	}
+	dynamic_cast<PropertyOwner&> (*m_generalScripts).registerProperty (name, *setting->value);
     };
     general ("clearcolor", scene->colors.clear);
     general ("ambientcolor", scene->colors.ambient);
@@ -1105,11 +1107,11 @@ Render::CObject* CScene::dispatchObjectType (const Object& object) {
 	renderObject = new Objects::CParticle (*this, particleData);
     } else {
 	auto group = std::make_unique<PropertyOwner> (*this, object);
-        group->registerProperty ("origin", *object.origin->value);
-        group->registerProperty ("angles", *object.groupAngles->value);
-        group->registerProperty ("scale", *object.groupScale->value);
-        group->registerProperty ("visible", *object.groupVisible->value);
-        renderObject = group.release ();
+	group->registerProperty ("origin", *object.origin->value);
+	group->registerProperty ("angles", *object.groupAngles->value);
+	group->registerProperty ("scale", *object.groupScale->value);
+	group->registerProperty ("visible", *object.groupVisible->value);
+	renderObject = group.release ();
     }
 
     try {
@@ -1263,29 +1265,32 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 
     const auto& camera = getScene ().camera;
     if (!camera.projection.isPerspective && camera.projection.zoom->value->getScriptSource ()) {
-        m_camera->setOrthogonalProjection (m_canvasWidth, m_canvasHeight);
+	m_camera->setOrthogonalProjection (m_canvasWidth, m_canvasHeight);
     }
     if (m_bloomObject && m_generalScripts) {
-        // Bloom uses generated passes with copies of the scene constants.
-        const auto& bloom = camera.bloom;
-        for (const auto& effect : m_bloomObjectData->as<Image> ()->effects) {
-            for (const auto& pass : effect->passOverrides) {
-                for (const auto& [name, setting] : pass->constants) {
-                    auto& value = *setting->value;
-                    if (name == "bloomstrength" && m_hdrBloom) {
-                        const int iterations = std::clamp (bloom.hdrIterations, 1, 12);
-                        value.update (bloom.hdrStrength->value->getFloat () /
-                            (1.0f + std::pow (bloom.hdrScatter, static_cast<float> (iterations - 2))), DynamicValue::UpdateSource::Script);
-                    } else if (name == "bloomstrength") {
-                        value.update (*bloom.strength->value, DynamicValue::UpdateSource::Script);
-                    } else if (name == "bloomthreshold") {
-                        value.update (*bloom.threshold->value, DynamicValue::UpdateSource::Script);
-                    } else if (name == "bloomtint") {
-                        value.update (*bloom.tint->value, DynamicValue::UpdateSource::Script);
-                    }
-                }
-            }
-        }
+	// Bloom uses generated passes with copies of the scene constants.
+	const auto& bloom = camera.bloom;
+	for (const auto& effect : m_bloomObjectData->as<Image> ()->effects) {
+	    for (const auto& pass : effect->passOverrides) {
+		for (const auto& [name, setting] : pass->constants) {
+		    auto& value = *setting->value;
+		    if (name == "bloomstrength" && m_hdrBloom) {
+			const int iterations = std::clamp (bloom.hdrIterations, 1, 12);
+			value.update (
+			    bloom.hdrStrength->value->getFloat ()
+				/ (1.0f + std::pow (bloom.hdrScatter, static_cast<float> (iterations - 2))),
+			    DynamicValue::UpdateSource::Script
+			);
+		    } else if (name == "bloomstrength") {
+			value.update (*bloom.strength->value, DynamicValue::UpdateSource::Script);
+		    } else if (name == "bloomthreshold") {
+			value.update (*bloom.threshold->value, DynamicValue::UpdateSource::Script);
+		    } else if (name == "bloomtint") {
+			value.update (*bloom.tint->value, DynamicValue::UpdateSource::Script);
+		    }
+		}
+	    }
+	}
     }
     this->tickAnimations ();
 
@@ -1485,7 +1490,9 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	= [&] (Objects::CImage* composition) { renderCompositionImpl (composition, renderCompositionImpl); };
 
     for (const auto& cur : this->m_objectsByRenderOrder) {
-	if (cur == m_bloomObject && !camera.bloom.enabled->value->getBool ()) continue;
+	if (cur == m_bloomObject && !camera.bloom.enabled->value->getBool ()) {
+	    continue;
+	}
 	if (compositionSubmitted.contains (cur->getId ())) {
 	    continue;
 	}

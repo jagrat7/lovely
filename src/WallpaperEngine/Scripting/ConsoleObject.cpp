@@ -55,25 +55,36 @@ JSValue console_write (JSContext* ctx, JSValueConst, int argc, JSValueConst* arg
     const auto* engine = static_cast<ScriptEngine*> (JS_GetContextOpaque (ctx));
     const bool testing = getenv ("LWE_SCRIPT_CONSOLE") && engine && engine->getRunningModule ();
     if (testing) {
-        stream << (error ? "ScriptError [" : "ScriptLog [") << engine->getRunningModule ()->key << "]: ";
+	stream << (error ? "ScriptError [" : "ScriptLog [") << engine->getRunningModule ()->key << "]: ";
     }
     for (int i = 0; i < argc; i++) {
-        const char* str = JS_ToCString (ctx, argv[i]);
-        if (!str) return JS_EXCEPTION;
-        ScopeGuard guard ([ctx, str] { JS_FreeCString (ctx, str); });
-        if (i) stream << ' ';
-        stream << str;
+	const char* str = JS_ToCString (ctx, argv[i]);
+	if (!str) {
+	    return JS_EXCEPTION;
+	}
+	ScopeGuard guard ([ctx, str] { JS_FreeCString (ctx, str); });
+	if (i) {
+	    stream << ' ';
+	}
+	stream << str;
     }
     auto message = stream.str ();
     if (testing) {
-        message.resize (std::min<size_t> (message.size (), 3000));
-        std::replace (message.begin (), message.end (), '\n', ' ');
+	message.resize (std::min<size_t> (message.size (), 3000));
+	std::replace (message.begin (), message.end (), '\n', ' ');
     }
     size_t suppressed = 0;
-    if (!consoleShouldLog (message, suppressed)) return JS_UNDEFINED;
-    if (suppressed) message += " [" + std::to_string (suppressed) + " identical suppressed in the last 10s]";
-    if (error || testing) sLog.error (message);
-    else sLog.out (message);
+    if (!consoleShouldLog (message, suppressed)) {
+	return JS_UNDEFINED;
+    }
+    if (suppressed) {
+	message += " [" + std::to_string (suppressed) + " identical suppressed in the last 10s]";
+    }
+    if (error || testing) {
+	sLog.error (message);
+    } else {
+	sLog.out (message);
+    }
     return JS_UNDEFINED;
 }
 
@@ -90,11 +101,13 @@ ConsoleObject::ConsoleObject (ScriptEngine& engine, Render::Wallpapers::CScene& 
     JS_SetOpaque (this->m_instance, this);
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "log",
-	JS_NewCFunctionMagic (this->m_engine.getContext (), console_write, "log", 1, JS_CFUNC_generic_magic, 0), JS_PROP_ENUMERABLE
+	JS_NewCFunctionMagic (this->m_engine.getContext (), console_write, "log", 1, JS_CFUNC_generic_magic, 0),
+	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "error",
-	JS_NewCFunctionMagic (this->m_engine.getContext (), console_write, "error", 1, JS_CFUNC_generic_magic, 1), JS_PROP_ENUMERABLE
+	JS_NewCFunctionMagic (this->m_engine.getContext (), console_write, "error", 1, JS_CFUNC_generic_magic, 1),
+	JS_PROP_ENUMERABLE
     );
 }
 

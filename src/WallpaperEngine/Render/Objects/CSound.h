@@ -24,6 +24,8 @@ protected:
 
 private:
     std::map<int, Audio::AudioStream*> m_audioStreams = {};
+    /** The volume the streams play at */
+    float m_volume = 1.0f;
 
     const Sound& m_sound;
 };
