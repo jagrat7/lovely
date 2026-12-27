@@ -25,6 +25,39 @@ class PuppetModel;
 namespace WallpaperEngine::Data::Model {
 using namespace WallpaperEngine::Data::Utils;
 
+/** Keeps an object on the curve of a path layer (scene.json's pathsource, pathfollow, pathprogress, pathalign) */
+struct PathFollow {
+    /** The path layer's id */
+    int source;
+    UserSettingUniquePtr enabled;
+    UserSettingUniquePtr progress;
+    /** Turns the object to face along the path */
+    UserSettingUniquePtr align;
+};
+
+/** What becomes of a layer that bends along a path, as scene.json numbers it */
+enum class PathDeformMode { FixedLength = 0, Stretch = 1, Reveal = 2, Characters = 3, Words = 4 };
+
+/** Bends a picture or a text along the curve of a path layer (scene.json's pathdeform*) */
+struct PathDeform {
+    int source;
+    UserSettingUniquePtr enabled;
+    UserSettingUniquePtr mode;
+    UserSettingUniquePtr progress;
+    /** On an open path, stays on it from 0% and up to 100% instead of sliding in and out */
+    UserSettingUniquePtr stayAtStart;
+    UserSettingUniquePtr stayAtEnd;
+    /** Across the path and along it, in pixels; 0 = the layer's own height and width */
+    UserSettingUniquePtr width;
+    UserSettingUniquePtr length;
+    /** Softens the end of a layer that is being revealed, in pixels */
+    UserSettingUniquePtr feather;
+    /** Turns characters and words to face along the path */
+    UserSettingUniquePtr align;
+
+    [[nodiscard]] PathDeformMode getMode () const { return static_cast<PathDeformMode> (mode->value->getInt ()); }
+};
+
 struct ObjectData {
     int id;
     std::string name;
@@ -36,8 +69,7 @@ struct ObjectData {
     UserSettingUniquePtr groupScale;
     UserSettingUniquePtr groupAngles;
     UserSettingUniquePtr groupVisible;
-    /** The curve of a path object, which particle systems can use */
-    std::shared_ptr<const PathShape> path = nullptr;
+    std::unique_ptr<PathFollow> pathFollow = nullptr;
 };
 
 /**
@@ -142,6 +174,8 @@ struct ImageData {
     /** The animation layers used in the puppet warp */
     std::vector<ImageAnimationLayerUniquePtr> animationLayers;
     bool perspective;
+    /** Shared with the text whose layer this is, if it is one */
+    std::shared_ptr<PathDeform> pathDeform = nullptr;
 };
 
 class Image : public Object, public ImageData {
@@ -149,6 +183,31 @@ public:
     explicit Image (ObjectData data, ImageData imageData) noexcept :
 	Object (std::move (data)), ImageData (std::move (imageData)) { };
     ~Image () override = default;
+};
+
+/** A curve for other layers to follow, bend along or send particles down. It draws nothing itself. */
+struct PathData {
+    struct Point {
+	/** 0 auto, 1 mirror, 2 independent, 3 corner */
+	int handles;
+	/** Relative to the layer, y up; the handles relative to the position */
+	UserSettingUniquePtr position;
+	UserSettingUniquePtr incoming;
+	UserSettingUniquePtr outgoing;
+	/** Names the point's properties, as in `point3_position` */
+	std::string id;
+    };
+    std::vector<Point> points;
+    bool closed;
+    /** 0 to 2 */
+    UserSettingUniquePtr quality;
+};
+
+class Path : public Object, public PathData {
+public:
+    explicit Path (ObjectData data, PathData pathData) noexcept :
+	Object (std::move (data)), PathData (std::move (pathData)) { };
+    ~Path () override = default;
 };
 
 struct SoundData {

@@ -273,7 +273,7 @@ void CParticle::setup () {
 	    data.worldSpace = (cp.flags & 2) != 0;
 	}
     }
-    m_spawnOrigin = rootSystem ()->m_particle.origin->value->getVec3 ();
+    m_spawnOrigin = rootSystem ()->m_place.origin;
     updateTransformAndControlPoints ();
     for (auto& cp : m_controlPoints) {
 	cp.previous = cp.position;
@@ -464,15 +464,15 @@ void CParticle::updateOrigin () {
     if (isChildSystem ()) {
 	return; // Children inherit the root matrix.
     }
-    const glm::vec3 was = m_transformedOrigin, wasScale = m_placedScale;
-    const glm::mat3 wasTurn = m_placedTurn;
-    const auto origin = m_particle.origin->value->getVec3 ();
+    const auto was = m_place;
+    const glm::vec3 wasOrigin = m_transformedOrigin;
+    m_place = getTransform ();
+    const auto& origin = m_place.origin;
     m_transformedOrigin = { origin.x - getScene ().getWidth () / 2.0f,
 			    getScene ().getHeight () / 2.0f - origin.y, origin.z };
-    m_placedScale = m_particle.scale->value->getVec3 ();
-    m_placedTurn = glm::mat3 (rotation ());
-    if (m_initialized && (was != m_transformedOrigin || wasScale != m_placedScale || wasTurn != m_placedTurn)) {
-	keepInWorld (was, wasTurn, wasScale);
+    if (m_initialized && (was.origin != origin || was.scale != m_place.scale || was.rotation != m_place.rotation)) {
+	const glm::mat4 turn = Effects::EngineUniforms::rotationAbout (glm::vec3 (0.0f), was.rotation);
+	keepInWorld (wasOrigin, glm::mat3 (turn), was.scale);
     }
 }
 
@@ -913,10 +913,7 @@ bool CParticle::rollProbability () {
 }
 
 glm::mat4 CParticle::rotation () const {
-    const glm::vec3 angles = m_particle.angles->value->getVec3 ();
-    return Effects::EngineUniforms::rotationAbout (
-	glm::vec3 (0.0f), Effects::EngineUniforms::layerRotation (angles)
-    );
+    return Effects::EngineUniforms::rotationAbout (glm::vec3 (0.0f), m_place.rotation);
 }
 
 glm::vec3 CParticle::toSystemSpace (const glm::vec3& point) const {
@@ -927,7 +924,7 @@ glm::vec3 CParticle::toSystemSpace (const glm::vec3& point) const {
 glm::vec3 CParticle::toSystemDirection (const glm::vec3& direction) const {
     const CParticle* root = rootSystem ();
     glm::vec3 result = glm::transpose (glm::mat3 (root->rotation ())) * direction;
-    const glm::vec3 scale = root->m_particle.scale->value->getVec3 ();
+    const glm::vec3 scale = root->m_place.scale;
     for (int axis = 0; axis < 3; axis++) {
 	if (std::abs (scale[axis]) > 1e-6f) {
 	    result[axis] /= scale[axis];
@@ -939,7 +936,7 @@ glm::vec3 CParticle::toSystemDirection (const glm::vec3& direction) const {
 glm::vec3 CParticle::systemToCanvas (const glm::vec3& point) const {
     const CParticle* root = rootSystem ();
     return root->m_transformedOrigin
-	+ glm::mat3 (root->rotation ()) * (point * root->m_particle.scale->value->getVec3 ());
+	+ glm::mat3 (root->rotation ()) * (point * root->m_place.scale);
 }
 
 glm::vec3 CParticle::sceneToSystem (const glm::vec3& point) const {
@@ -967,7 +964,7 @@ glm::vec3 CParticle::cameraPosition () const {
 }
 
 float CParticle::worldSizeDivisor () const {
-    const glm::vec3 s = rootSystem ()->m_particle.scale->value->getVec3 ();
+    const glm::vec3 s = rootSystem ()->m_place.scale;
     const float m = std::sqrt (std::abs (s.x) * std::abs (s.y));
     if (isChildSystem () && m > 1e-6f) {
 	return m;
@@ -1401,7 +1398,7 @@ OperatorFunc CParticle::createMovementOperator (const MovementOperator& op) {
 	// Flip gravity Y for centered space
 	gravity.y = -gravity.y;
 
-	const glm::vec3 objScale = rootSystem ()->m_particle.scale->value->getVec3 ();
+	const glm::vec3 objScale = rootSystem ()->m_place.scale;
 	if (objScale.x != 0.0f) {
 	    gravity.x /= objScale.x;
 	}
@@ -2034,7 +2031,7 @@ void CParticle::updateMatrices () {
     // parent particle positions land exactly where the parent draws them
     const CParticle* src = rootSystem ();
 
-    glm::vec3 scale = src->m_particle.scale->value->getVec3 ();
+    glm::vec3 scale = src->m_place.scale;
 
     m_modelMatrix = glm::mat4 (1.0f);
     m_modelMatrix = glm::translate (m_modelMatrix, src->m_transformedOrigin);
@@ -2351,7 +2348,7 @@ void CParticle::renderSprites () {
 		posSum += q.position;
 		velSum += q.velocity;
 	    }
-	    const glm::vec3 scl = rootSystem ()->m_particle.scale->value->getVec3 ();
+	    const glm::vec3 scl = rootSystem ()->m_place.scale;
 	    const float inv = 1.0f / static_cast<float> (aliveCount);
 	    sLog.out (
 		"LWE-SIZEPROBE id=", this->getId (), " alive=", aliveCount, " size=[", szMin, "..", szMax,

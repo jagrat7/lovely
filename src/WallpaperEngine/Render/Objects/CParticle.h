@@ -1,9 +1,9 @@
 #pragma once
 
 #include "CRenderable.h"
+#include "ParticlePath.h"
 #include "WallpaperEngine/Data/Model/Object.h"
 #include "WallpaperEngine/Render/Objects/Effects/CPass.h"
-#include "WallpaperEngine/Render/Utils/PathCurve.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 #include "WallpaperEngine/Scripting/ScriptableObject.h"
 
@@ -14,7 +14,6 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <memory>
-#include <optional>
 #include <random>
 #include <string_view>
 #include <vector>
@@ -254,7 +253,7 @@ protected:
     [[nodiscard]] std::function<float ()> audioResponse (const ParticleFields& fields) const;
     [[nodiscard]] const ControlPointData& controlPoint (int index) const;
     /** The path the layer gives its particles, in this system's space; null without one */
-    [[nodiscard]] const Utils::PathCurve* path ();
+    [[nodiscard]] const ParticlePath* path ();
 
     // Rendering
     void renderSprites ();
@@ -348,8 +347,9 @@ private:
     uint32_t m_parentPeriods { 0 };
     uint32_t m_eventUid { 0 };
     std::vector<ParticleInstance> m_deadParticles;
-    std::optional<Utils::PathCurve> m_path;
-    std::array<glm::vec3, 7> m_pathKey {};
+    ParticlePath m_path;
+    /** When it was last measured; an animated path moves every frame */
+    double m_pathTime { -1.0 };
     std::vector<InitializerFunc> m_initializers;
     std::vector<OperatorFunc> m_operators;
 
@@ -444,8 +444,8 @@ private:
 
     // Transformed origin (screen space to centered space conversion)
     glm::vec3 m_transformedOrigin { 0.0f };
-    glm::vec3 m_placedScale { 1.0f };
-    glm::mat3 m_placedTurn { 1.0f };
+    /** Where the root system is this frame, with its parents or the path it follows */
+    ResolvedTransform m_place {};
     /** Where the layer was when it was made, in scene.json's coordinates */
     glm::vec3 m_spawnOrigin { 0.0f };
 

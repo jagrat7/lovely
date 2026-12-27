@@ -7,23 +7,27 @@
 using namespace WallpaperEngine::Data::Model;
 
 namespace {
-float bezierEase (const float t, const float x1, const float x2) {
-    const auto bx = [x1, x2] (const float s) {
-	const float inv = 1.0f - s;
-	return 3.0f * inv * inv * s * x1 + 3.0f * inv * s * s * x2 + s * s * s;
-    };
-    float s = t;
-    for (int i = 0; i < 6; i++) {
-	const float inv = 1.0f - s;
-	const float dx = 3.0f * inv * inv * x1 + 6.0f * inv * s * (x2 - x1) + 3.0f * s * s * (1.0f - x2);
-	if (std::abs (dx) < 1e-6f) {
+float cubic (const float s, const float a, const float b, const float c, const float d) {
+    const float inv = 1.0f - s;
+    return inv * inv * inv * a + 3.0f * inv * inv * s * b + 3.0f * inv * s * s * c + s * s * s * d;
+}
+
+/** The parameter at which a curve from 0 to 1 over `x1` and `x2` reaches `x` */
+float solve (const float x, const float x1, const float x2) {
+    float low = 0.0f, high = 1.0f, s = x;
+    for (int i = 0; i < 24; i++) {
+	const float error = cubic (s, 0.0f, x1, x2, 1.0f) - x;
+	if (std::abs (error) < 1e-6f) {
 	    break;
 	}
-	s -= (bx (s) - t) / dx;
-	s = std::clamp (s, 0.0f, 1.0f);
+	(error > 0.0f ? high : low) = s;
+	const float inv = 1.0f - s;
+	const float slope = 3.0f * inv * inv * x1 + 6.0f * inv * s * (x2 - x1) + 3.0f * s * s * (1.0f - x2);
+	const float next = s - error / slope;
+	// Newton's method, kept inside what is left of the range where it would leave it
+	s = slope > 1e-6f && next > low && next < high ? next : (low + high) * 0.5f;
     }
-    const float inv = 1.0f - s;
-    return 3.0f * inv * s * s + s * s * s; // bezierY with y1 = 0, y2 = 1
+    return s;
 }
 
 float evaluateChannel (const std::vector<AnimationKeyframe>& keyframes, const float currentFrame) {
@@ -44,12 +48,14 @@ float evaluateChannel (const std::vector<AnimationKeyframe>& keyframes, const fl
 	    continue;
 	}
 	const float span = std::max (k1.frame - k0.frame, 1e-6f);
-	const float t = (currentFrame - k0.frame) / span;
-	const float frontX = k0.front.enabled ? k0.front.x : 1.0f;
-	const float backX = k1.back.enabled ? k1.back.x : -1.0f;
-	const float x1 = std::clamp (frontX * 0.5f, 0.0f, 1.0f);
-	const float x2 = std::clamp (1.0f + backX * 0.5f, 0.0f, 1.0f);
-	return k0.value + (k1.value - k0.value) * bezierEase (t, x1, x2);
+	if (k1.step) {
+	    return currentFrame < k1.frame ? k0.value : k1.value;
+	}
+	// As wallpaper64.exe 2.9.74 does (FUN_14029da10); without handles this is a straight line
+	const float x1 = std::clamp (k0.front.x * 0.5f, 0.0f, 1.0f);
+	const float x2 = std::clamp (1.0f + k1.back.x * 0.5f, 0.0f, 1.0f);
+	const float s = solve ((currentFrame - k0.frame) / span, x1, x2);
+	return cubic (s, k0.value, k0.value + k0.front.y, k1.value + k1.back.y, k1.value);
     }
 
     return keyframes.back ().value;

@@ -87,18 +87,4 @@ private:
     std::map<std::string, std::string, std::less<>> m_values;
 };
 
-/** A point of a path, relative to the path object, with Y up. */
-struct PathPoint {
-    glm::vec3 position;
-    glm::vec3 incoming;
-    glm::vec3 outgoing;
-};
-
-/** A path object's cubic curve. Automatic handles are already worked out. */
-struct PathShape {
-    std::vector<PathPoint> points;
-    bool closed = false;
-    /** 0, 1 or 2: how finely the curve is measured. */
-    int quality = 1;
-};
 } // namespace WallpaperEngine::Data::Model

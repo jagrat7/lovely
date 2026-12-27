@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CRenderable.h"
+#include "PathStrip.h"
 #include "PuppetModel.h"
 #include "WallpaperEngine/Render/CObject.h"
 #include "WallpaperEngine/Render/Objects/Effects/CPass.h"
@@ -80,6 +81,8 @@ private:
     void setupPuppetGeometryCallback (Effects::CPass* pass) const;
     void uploadPuppetPositions (const std::vector<GLfloat>& raw, const glm::vec2& size);
     void updatePuppetAnimation ();
+    /** Draws what the passes made along the path the layer bends along */
+    void drawAlongPath ();
     ResolvedTransform updateGeometryBuffers ();
     void applyShapeGeometry (const ResolvedTransform& transform);
     [[nodiscard]] glm::vec2 resolveGeometrySize (float sceneWidth, float sceneHeight, glm::vec3& origin) const;
@@ -171,6 +174,10 @@ private:
     glm::vec2 m_size = {};
 
     std::vector<std::pair<DynamicValue*, bool>> m_effectVisibility;
+    /** Set while the layer bends along a path: its last pass then stays off screen for drawAlongPath */
+    std::unique_ptr<PathStrip> m_strip;
+    std::shared_ptr<const TextureProvider> m_stripInput = nullptr;
+    BlendingMode m_stripBlending = BlendingMode_Translucent;
     /** Whether the layer was visible when its passes were set up */
     bool m_builtVisible = false;
     bool m_initialized = false;

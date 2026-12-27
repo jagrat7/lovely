@@ -5,6 +5,7 @@
 
 #include "CImage.h"
 #include "CParticle.h"
+#include "CPath.h"
 #include "Effects/EngineUniforms.h"
 
 #include "WallpaperEngine/Audio/AudioContext.h"
@@ -27,7 +28,6 @@ extern float g_Daytime;
 using namespace WallpaperEngine::Render::Objects;
 using namespace WallpaperEngine::Data::Model;
 using WallpaperEngine::Maths::randomFloat;
-using WallpaperEngine::Render::Utils::PathCurve;
 
 namespace {
 glm::vec3 authored (const glm::vec3& value) { return { value.x, -value.y, value.z }; }
@@ -239,32 +239,20 @@ const ControlPointData& CParticle::controlPoint (const int index) const {
     return this->m_controlPoints[static_cast<size_t> (std::clamp (index, 0, 7))];
 }
 
-const PathCurve* CParticle::path () {
-    const CParticle* root = this->rootSystem ();
-    const auto id = root->m_particle.pathId;
-    if (!id.has_value ()) {
-	return nullptr;
+const ParticlePath* CParticle::path () {
+    if (this->m_pathTime != this->m_time) {
+	this->m_pathTime = this->m_time;
+	this->m_path = {};
+	const auto id = this->rootSystem ()->m_particle.pathId;
+	const auto* object = id.has_value () ? this->getScene ().getObject (*id) : nullptr;
+	if (object != nullptr && object->is<CPath> ()) {
+	    const auto place = object->getTransform ();
+	    this->m_path = ParticlePath (object->as<CPath> ()->getCurve (), [this, &place] (const glm::vec3& point) {
+		return this->sceneToSystem (place.origin + place.rotation * (point * place.scale));
+	    });
+	}
     }
-    const CObject* object = this->getScene ().getObject (*id);
-    const auto shape = object == nullptr ? nullptr : object->getObject ().path;
-    if (shape == nullptr) {
-	return nullptr;
-    }
-    const auto place = this->resolveTransform (object->getObject ());
-    const std::array<glm::vec3, 7> key = { root->m_transformedOrigin,
-					   root->m_particle.scale->value->getVec3 (),
-					   root->m_particle.angles->value->getVec3 (),
-					   place.origin,
-					   place.scale,
-					   place.rotation[0],
-					   place.rotation[1] };
-    if (!this->m_path.has_value () || key != this->m_pathKey) {
-	this->m_pathKey = key;
-	this->m_path.emplace (*shape, [this, &place] (const glm::vec3& point) {
-	    return this->sceneToSystem (place.origin + place.rotation * (point * place.scale));
-	});
-    }
-    return this->m_path->empty () ? nullptr : &*this->m_path;
+    return this->m_path.empty () ? nullptr : &this->m_path;
 }
 
 // ========== EMITTERS ==========
@@ -412,7 +400,7 @@ int CParticle::emitterControlPoint (const ParticleFields& emitter) const {
 glm::vec3 CParticle::emitterOrigin (const ParticleFields& emitter) const {
     glm::vec3 origin = authored (emitter.vector ("origin", glm::vec3 (0.0f)));
     if ((this->m_particle.flags & 1) != 0) {
-	const glm::vec3 scale = this->rootSystem ()->m_particle.scale->value->getVec3 ();
+	const glm::vec3 scale = this->rootSystem ()->m_place.scale;
 	for (int axis = 0; axis < 3; axis++) {
 	    if (std::abs (scale[axis]) > 1e-6f) {
 		origin[axis] /= scale[axis];
@@ -497,7 +485,7 @@ PlaceFunc CParticle::createPathPlace (const ParticleFields& emitter) {
 
     return [this, start, end, exponent, sequential, mirror, count, slow, fast, direction, index = 0, step = 1,
 	    period = this->m_periods] (ParticleInstance& p, const glm::vec3& anchor) mutable {
-	const PathCurve* curve = this->path ();
+	const ParticlePath* curve = this->path ();
 	if (curve == nullptr) {
 	    return false;
 	}
@@ -596,7 +584,7 @@ PlaceFunc CParticle::createImagePlace (const ParticleFields& emitter) {
 	}
 	if (layer.time != this->m_time) {
 	    layer.before = layer.now;
-	    layer.now = this->resolveTransform (image->getObject ());
+	    layer.now = image->getTransform ();
 	    if (layer.time < 0.0) {
 		layer.before = layer.now;
 	    }
@@ -922,7 +910,7 @@ std::function<void (ParticleInstance&)> CParticle::createRemap (const ParticleFi
 		value = authored (unit (this->controlPoint (in0).position - p.position));
 		break;
 	    default:
-		value = this->rootSystem ()->m_particle.origin->value->getVec3 ();
+		value = this->rootSystem ()->m_place.origin;
 	}
 
 	if (input >= COLOR) {
@@ -1169,7 +1157,7 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
 		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
 		   float, const float dt
 	       ) {
-	    const PathCurve* curve = this->path ();
+	    const ParticlePath* curve = this->path ();
 	    if (curve == nullptr) {
 		return;
 	    }
@@ -1312,7 +1300,7 @@ OperatorFunc CParticle::createPathMovement (const ParticleFields& fields, const 
 	    std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float,
 	    const float dt
 	) {
-	    const PathCurve* curve = this->path ();
+	    const ParticlePath* curve = this->path ();
 	    if (dt <= 0.0f) {
 		return;
 	    }
@@ -1587,7 +1575,7 @@ OperatorFunc CParticle::createCollision (const ParticleFields& fields) {
 	       ) {
 	    const float width = static_cast<float> (this->getScene ().getWidth ()) * 0.5f;
 	    const float height = static_cast<float> (this->getScene ().getHeight ()) * 0.5f;
-	    const glm::vec3 scale = this->rootSystem ()->m_particle.scale->value->getVec3 ();
+	    const glm::vec3 scale = this->rootSystem ()->m_place.scale;
 	    const float unitSize = std::max (std::sqrt (std::abs (scale.x * scale.y)), 1e-6f);
 	    static constexpr glm::vec3 SIDES[] = { { 1, 0, 0 }, { -1, 0, 0 }, { 0, 1, 0 }, { 0, -1, 0 } };
 	    std::array<glm::vec3, 4> normals;

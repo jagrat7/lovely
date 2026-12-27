@@ -13,7 +13,22 @@ ScriptableObject::~ScriptableObject () {
     this->getScene ().getScriptEngine ().unregisterScriptable (this);
 }
 
-ScriptableObject::ScriptableObject (Wallpapers::CScene& scene, const Object& object) : CObject (scene, object) { }
+ScriptableObject::ScriptableObject (Wallpapers::CScene& scene, const Object& object) : CObject (scene, object) {
+    if (const auto& follow = object.pathFollow) {
+	this->registerProperty ("pathfollow", *follow->enabled->value);
+	this->registerProperty ("pathprogress", *follow->progress->value);
+	this->registerProperty ("pathalign", *follow->align->value);
+    }
+}
+
+void ScriptableObject::registerPathDeform (const PathDeform& bend) {
+    this->registerProperty ("pathdeform", *bend.enabled->value);
+    this->registerProperty ("pathdeformmode", *bend.mode->value);
+    this->registerProperty ("pathdeformprogress", *bend.progress->value);
+    this->registerProperty ("pathdeformwidth", *bend.width->value);
+    this->registerProperty ("pathdeformlength", *bend.length->value);
+    this->registerProperty ("pathdeformfeather", *bend.feather->value);
+}
 
 DynamicValue& ScriptableObject::getProperty (const std::string& name) {
     const auto it = this->m_properties.find (name);
