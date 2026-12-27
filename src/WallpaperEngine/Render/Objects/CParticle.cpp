@@ -464,7 +464,8 @@ void CParticle::updateOrigin () {
     if (isChildSystem ()) {
 	return; // Children inherit the root matrix.
     }
-    const auto origin = m_particle.origin->value->getVec3 ();
+    const auto origin = m_particle.attachment.empty () ? m_particle.origin->value->getVec3 ()
+						       : resolveTransform (m_particle).origin;
     m_transformedOrigin = { origin.x - getScene ().getWidth () / 2.0f,
 			    getScene ().getHeight () / 2.0f - origin.y, origin.z };
 }
@@ -845,6 +846,9 @@ bool CParticle::rollProbability () {
 }
 
 glm::mat4 CParticle::rotation () const {
+    if (!m_particle.attachment.empty ()) {
+	return Effects::EngineUniforms::rotationAbout (glm::vec3 (0.0f), resolveTransform (m_particle).rotation);
+    }
     const glm::vec3 angles = m_particle.angles->value->getVec3 ();
     return Effects::EngineUniforms::rotationAbout (
 	glm::vec3 (0.0f), Effects::EngineUniforms::layerRotation (angles)

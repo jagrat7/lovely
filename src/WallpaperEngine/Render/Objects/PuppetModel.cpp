@@ -425,9 +425,10 @@ bool parseSkeleton (const std::vector<char>& data, const Section& section, Puppe
     return true;
 }
 
-bool readSamples (Cursor& cur, uint32_t frameCount, size_t components, std::vector<float>* out = nullptr) {
+/** `records` samples of a track; one short of the clip's last frame ends on its first again. */
+bool readSamples (Cursor& cur, uint32_t records, size_t components, std::vector<float>* out = nullptr) {
     const auto bytes = cur.read<uint32_t> ();
-    const uint64_t expected = (static_cast<uint64_t> (frameCount) + 1) * components * sizeof (float);
+    const uint64_t expected = static_cast<uint64_t> (records) * components * sizeof (float);
     if (!cur.ok || bytes != expected || !cur.contains (bytes)) {
 	return false;
     }
@@ -463,7 +464,7 @@ bool parseAnimationTail (
     Cursor& cur, unsigned version, uint32_t frames, uint32_t flags, size_t boneCount, uint32_t meshCount,
     const SkeletonCounts& counts, PuppetModel::Clip& clip
 ) {
-    if (version != 6) {
+    if (version < 6) {
 	const size_t bytes = version == 1 ? 4 : version == 3 ? 9 : version == 5 ? 34 : 0;
 	if (bytes == 0 || !cur.contains (bytes)) {
 	    return false;
@@ -528,7 +529,8 @@ bool parseAnimations (
     const std::vector<char>& data, const Section& section, PuppetModel& model, uint32_t meshCount,
     const SkeletonCounts& counts
 ) {
-    if (section.version != 1 && section.version != 3 && section.version != 5 && section.version != 6) {
+    if (section.version != 1 && section.version != 3 && section.version != 5 && section.version != 6
+	&& section.version != 7) {
 	return false;
     }
     Cursor cur { data.data (), section.end, section.begin };
@@ -559,6 +561,9 @@ bool parseAnimations (
 	clip.frameCount = cur.read<uint32_t> ();
 	const auto flags = cur.read<uint32_t> ();
 	const auto channelCount = cur.read<uint32_t> ();
+	// Since version 7, a loop that runs into its start leaves out its last frame, which is its first
+	const bool wraps = section.version >= 7 && (flags & 4) && clip.frameCount > 0;
+	const uint32_t records = clip.frameCount + (wraps ? 0 : 1);
 	if (!cur.ok || !std::isfinite (clip.fps) || clip.fps <= 0 || channelCount != model.bones.size ()) {
 	    return false;
 	}
@@ -567,7 +572,7 @@ bool parseAnimations (
 	for (uint32_t c = 0; c < channelCount; ++c) {
 	    clip.channelFlags.push_back (cur.read<uint32_t> ());
 	    const auto byteSize = cur.read<uint32_t> ();
-	    const uint64_t expected = (static_cast<uint64_t> (clip.frameCount) + 1) * 36;
+	    const uint64_t expected = static_cast<uint64_t> (records) * 36;
 	    if (!cur.ok || byteSize != expected || !cur.contains (byteSize)) {
 		return false;
 	    }
@@ -586,12 +591,15 @@ bool parseAnimations (
 		}
 		channel.push_back (key);
 	    }
+	    if (wraps) {
+		channel.push_back (channel.front ());
+	    }
 	}
-	if (section.version == 6) {
+	if (section.version >= 6) {
 	    for (unsigned i = 0; i < counts.controllers; ++i) {
 		const auto flags = cur.read<uint32_t> ();
 		const auto start = cur.off + 4;
-		if (!readSamples (cur, clip.frameCount, 9)) {
+		if (!readSamples (cur, records, 9)) {
 		    return false;
 		}
 		auto& track = clip.targets.emplace_back ();
@@ -610,13 +618,36 @@ bool parseAnimations (
 	    }
 	}
 	if (!parseAnimationTail (
-		cur, section.version, clip.frameCount, flags, model.bones.size (), meshCount, counts, clip
+		cur, section.version, records, flags, model.bones.size (), meshCount, counts, clip
 	    )) {
+	    return false;
+	}
+	if (wraps) {
+	    const auto close = [] (std::vector<float>& track) {
+		if (!track.empty ()) {
+		    track.push_back (track.front ());
+		}
+	    };
+	    for (auto* tracks : { &clip.rules, &clip.alphas, &clip.priorities }) {
+		std::ranges::for_each (*tracks, close);
+	    }
+	    for (auto& track : clip.morphs) {
+		close (track.weights);
+	    }
+	    for (auto& track : clip.targets) {
+		if (!track.empty ()) {
+		    track.push_back (track.front ());
+		}
+	    }
+	}
+	// A list of things only 3D models have been seen to have
+	if (section.version >= 7 && cur.read<uint32_t> () != 0) {
 	    return false;
 	}
 	clips.push_back (std::move (clip));
     }
-    if (!cur.ok || cur.off != cur.size) {
+    // Version 7 ends with what 3D models blend and switch between
+    if (!cur.ok || (section.version < 7 && cur.off != cur.size)) {
 	return false;
     }
     model.clips = std::move (clips);

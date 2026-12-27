@@ -179,3 +179,105 @@ TEST_CASE ("A model without normals gets ones that point out of its front", "[pu
     REQUIRE (error.empty ());
     REQUIRE (model->meshes[0].vertices[0].normal == glm::vec3 (0, 0, 1));
 }
+
+TEST_CASE ("A rope hangs from its first bone, and comes to rest", "[puppet]") {
+    auto model = arm (4, 100);
+    model.simulated = true;
+    model.chains = { { .joints = { 0, 1, 2, 3 }, .length = 300, .rope = true } };
+    auto& end = model.bones[3].dynamics;
+    end.gravity = end.freeEnd = true;
+    end.mass = 600;
+    std::vector<glm::mat4> skin;
+    PuppetModel::Simulation state;
+    for (int frame = 0; frame < 3000; ++frame) {
+	model.evaluateSkinning ({}, frame / 60.0, skin, &state);
+    }
+    REQUIRE (glm::length (placeOf (model, skin, 0)) < 1e-3f);
+    REQUIRE (glm::distance (placeOf (model, skin, 3), glm::vec2 (0, -300)) < 15);
+    // Its bones keep their distances, and point along it
+    REQUIRE (std::abs (glm::distance (placeOf (model, skin, 1), placeOf (model, skin, 2)) - 100) < 2);
+    REQUIRE (std::abs (angleOf (skin[1]) + 1.5708f) < 0.1f);
+
+    // One whose end is held sags between the two
+    end.freeEnd = false;
+    model.controllers = { { 3, 0, glm::translate (glm::mat4 (1), { 200, 0, 0 }) } };
+    state = {};
+    for (int frame = 0; frame < 3000; ++frame) {
+	model.evaluateSkinning ({}, frame / 60.0, skin, &state);
+    }
+    REQUIRE (glm::distance (placeOf (model, skin, 3), glm::vec2 (200, 0)) < 1);
+    REQUIRE (placeOf (model, skin, 1).y < -50);
+}
+
+TEST_CASE ("A joint of a chain turns no further than its limits", "[puppet]") {
+    auto model = arm (3, 100);
+    model.chains = { { .joints = { 0, 1, 2 }, .length = 200 } };
+    model.controllers = {
+	{ 2, 0, glm::translate (glm::mat4 (1), { 50, 0, 0 }) },
+	{ 2, 1, glm::translate (glm::mat4 (1), { 60, 500, 0 }) },
+    };
+    model.bones[1].dynamics.limitJoint = true;
+    model.bones[1].dynamics.minimumJoint = -0.5f;
+    model.bones[1].dynamics.maximumJoint = 0;
+    std::vector<glm::mat4> skin;
+    model.evaluateSkinning ({}, 0, skin);
+    REQUIRE (angleOf (skin[1]) - angleOf (skin[0]) > -0.51f);
+    REQUIRE (angleOf (skin[1]) - angleOf (skin[0]) < 0.01f);
+}
+
+TEST_CASE ("A blend rule takes a bone to another, by as much as its clip says", "[puppet]") {
+    auto model = arm (3, 100);
+    // The first bone follows the last, which hangs on another
+    model.bones[0].bindTransform.position = { 0, 50, 0 };
+    model.rules = { { 0, 2, false } };
+    model.bones[1].parent = -1;
+    PuppetModel::Clip clip;
+    clip.frameCount = 1;
+    clip.rules = { { 0.5f, 0.5f } };
+    std::vector<glm::mat4> skin;
+    model.order = { 1, 2, 0 };
+    model.evaluateSkinning ({ { .clip = &clip, .additive = false } }, 0, skin);
+    const auto end = placeOf (model, skin, 2);
+    REQUIRE (glm::distance (placeOf (model, skin, 0), end / 2.0f) < 1);
+}
+
+TEST_CASE ("Clips fade, reorder and reshape a puppet", "[puppet]") {
+    auto model = arm (2, 100);
+    model.positions = { { 0, 0, 0 }, { 100, 0, 0 } };
+    model.blendIndices = { { 0, 0, 0, 0 }, { 1, 0, 0, 0 } };
+    model.blendWeights = { { 1, 0, 0, 0 }, { 1, 0, 0, 0 } };
+    model.parts = { { 0, 0, 3 }, { 1, 3, 3 } };
+    model.priorities = { 0, 100 };
+    model.morphSets = { { .rows = { 0, 1 }, .morphs = { { .offsets = { { 0, 10, 0 } }, .alphas = { 0.5f } } } } };
+    PuppetModel::Clip clip;
+    clip.frameCount = 1;
+    clip.alphas = { { 1, 1 }, { 0.5f, 0.5f } };
+    clip.priorities = { { 200, 200 }, { 0, 0 } };
+    clip.morphs = { { 0, 0, { 1, 1 } } };
+    std::vector<glm::mat4> skin;
+    const std::vector<PuppetModel::ActiveLayer> layers { { .clip = &clip, .additive = false } };
+    model.evaluateSkinning (layers, 0, skin);
+    PuppetModel::Surface surface;
+    model.evaluateSurface (layers, 0, surface);
+    REQUIRE (surface.order == std::vector<uint32_t> { 1, 0 });
+    std::vector<glm::vec3> places;
+    std::vector<float> alphas;
+    model.skinPositions (skin, places, &surface, &alphas);
+    REQUIRE (glm::distance (places[1], glm::vec3 (100, 10, 0)) < 1e-3f);
+    REQUIRE (alphas[0] == 1);
+    REQUIRE (std::abs (alphas[1] - 0.25f) < 1e-3f);
+}
+
+TEST_CASE ("A 3D model's bone hangs down whichever way it is turned", "[puppet]") {
+    auto model = arm (1, 0);
+    model.simulated = model.solid = true;
+    auto& bone = model.bones[0].dynamics;
+    bone.rotate = bone.gravity = true;
+    bone.spatialTip = { 0, 0, 1 };
+    std::vector<glm::mat4> skin;
+    PuppetModel::Simulation state;
+    for (int frame = 0; frame < 2400; ++frame) {
+	model.evaluateSkinning ({}, frame / 60.0, skin, &state);
+    }
+    REQUIRE ((skin[0] * glm::vec4 (0, 0, 1, 0)).y < -0.95f);
+}
