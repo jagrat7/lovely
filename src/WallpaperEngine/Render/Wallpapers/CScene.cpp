@@ -557,8 +557,10 @@ Render::CObject* CScene::createObject (const Object& object) {
 	    queueIfAnimated (image->scale);
 	    queueIfAnimated (image->angles);
 	    queueIfAnimated (image->alpha);
+	}
 
-	    // effect properties animate on the same timeline as the layer's own
+	// effect properties animate on the same timeline as the layer's own
+	if (const auto* image = effectImage (object)) {
 	    for (const auto& effect : image->effects) {
 		for (const auto& pass : effect->passOverrides) {
 		    for (const auto& constant : pass->constants | std::views::values) {
@@ -1710,10 +1712,10 @@ void CScene::collectSharedComposites (const Scene& scene) {
     };
 
     for (const auto& obj : scene.objects) {
-	if (!obj->is<Image> ()) {
+	const Image* img = effectImage (*obj);
+	if (img == nullptr) {
 	    continue;
 	}
-	const Image* img = obj->as<Image> ();
 	const int oid = img->id;
 	for (const auto& ie : img->effects) {
 	    if (ie->effect != nullptr) {

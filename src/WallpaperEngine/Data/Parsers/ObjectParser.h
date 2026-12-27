@@ -23,6 +23,7 @@ private:
     static ImageUniquePtr
     parseImage (const JSON& it, const Project& project, ObjectData base, const std::string& image);
     static ParticleUniquePtr parseParticle (const JSON& it, const Project& project, ObjectData base);
+    static std::unique_ptr<Image> parseTextLayer (const JSON& it, const Project& project, const ObjectData& text);
     static TextUniquePtr parseText (const JSON& it, const Project& project, ObjectData base);
     static ModelObjectUniquePtr
     parseModelObject (const JSON& it, const Project& project, ObjectData base, const std::string& modelFile);

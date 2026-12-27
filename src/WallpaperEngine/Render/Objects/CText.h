@@ -25,13 +25,19 @@ namespace WallpaperEngine::Render::Wallpapers {
 class CScene;
 }
 
+namespace WallpaperEngine::Render {
+class CFBO;
+}
+
 namespace WallpaperEngine::Render::Objects {
 using namespace WallpaperEngine::Data::Model;
 
+class CImage;
+
 /**
  * Draws a text object with its own small GLSL shader: its rows rasterized by FreeType into one texture
- * on a quad, or a quad per glyph from distance fields when it has an outline, blur or shadow. It does NOT go through CRenderable / materials / passes, so a text object's
- * effects are not drawn.
+ * on a quad, or a quad per glyph from distance fields when it has an outline, blur or shadow. A text with
+ * effects or a blend mode is drawn into a layer of its own, and an image draws that layer into the scene.
  */
 class CText final : virtual public CObject, public Scripting::ScriptableObject {
 public:
@@ -81,6 +87,10 @@ private:
     void uploadVertices (const std::vector<Vertex>& fields);
     // Draws the background and the glyphs into the bound framebuffer
     void draw (const glm::mat4& mvp) const;
+    // Makes the layer, or a larger one once the text no longer fits
+    void fitLayer ();
+    // Draws the text into its layer, and the layer with its effects where the text would be
+    void drawLayer (const glm::mat4& mvp, const glm::vec3& origin, const glm::vec3& scale);
 
     // setup() helpers (kept small to keep the setup flow linear).
     bool initFreeType ();
@@ -106,12 +116,18 @@ private:
 
     GLint m_uMVP = -1;
     GLint m_uColor = -1;
+    GLint m_uScreenMVP = -1;
     GLint m_uMode = -1;
     GLint m_uEffects = -1;
     GLint m_uSizes = -1;
     GLint m_uOutlineColor = -1;
     GLint m_uShadow = -1;
     GLint m_uShadowOffset = -1;
+
+    // Whether the text has effects to run or a blend mode
+    bool m_usesLayer = false;
+    std::shared_ptr<const CFBO> m_layerFBO;
+    std::unique_ptr<CImage> m_layer;
 
     bool m_usesFields = false;
     std::map<char32_t, GlyphField> m_fields;

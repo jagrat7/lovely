@@ -1,5 +1,6 @@
 #include "CText.h"
 
+#include "CImage.h"
 #include "TextLayout.h"
 
 #include <algorithm>
@@ -48,11 +49,14 @@ layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUV;
 layout(location = 2) in vec4 aCell;
 uniform mat4 uMVP;
+uniform mat4 uScreenMVP;
 out vec2 vUV;
+out vec3 vScreen;
 flat out vec4 vCell;
 void main() {
     vUV = aUV;
     vCell = aCell;
+    vScreen = (uScreenMVP * vec4(aPos, 0.0, 1.0)).xyw;
     gl_Position = uMVP * vec4(aPos, 0.0, 1.0);
 }
 )glsl";
@@ -62,6 +66,7 @@ void main() {
 const char* kFragmentShader = R"glsl(
 #version 330 core
 in vec2 vUV;
+in vec3 vScreen;
 flat in vec4 vCell;
 uniform sampler2D uTexture;
 uniform vec4 uColor;
@@ -118,13 +123,15 @@ void main() {
         FragColor = uColor;
     } else if (uMode == 1) {
         FragColor = vec4(uColor.rgb, uColor.a * texture(uTexture, vUV).r);
-    } else {
+    } else if (uMode == 2) {
         FragColor = fieldColor();
+    } else {
+        FragColor = vec4(texture(uTexture, vScreen.xy / vScreen.z * 0.5 + 0.5).rgb, 0.0);
     }
 }
 )glsl";
 
-enum DrawMode { DrawMode_Background, DrawMode_Coverage, DrawMode_Field };
+enum DrawMode { DrawMode_Background, DrawMode_Coverage, DrawMode_Field, DrawMode_Scene };
 
 // Wallpaper Engine's fields reach 12 of their pixels past a glyph. Ours have twice its resolution, as one
 // channel rounds sharp corners where its three do not
@@ -207,6 +214,13 @@ void CText::setup () {
 	return;
     }
 
+    if (m_text.layer != nullptr) {
+	m_usesLayer = m_text.layer->colorBlendMode->value->getInt () > 0
+	    || std::ranges::any_of (m_text.layer->effects, [] (const auto& effect) {
+		   return effect->visible->value->getBool ();
+	       });
+    }
+
     applyPointSize ();
     m_usesFields = wantsFields ();
 
@@ -220,6 +234,10 @@ void CText::setup () {
     }
 
     m_valid = m_program != 0 && m_vao != 0;
+
+    if (m_valid && m_usesLayer) {
+	fitLayer ();
+    }
 }
 
 bool CText::initFreeType () {
@@ -433,9 +451,9 @@ void CText::rebuildTextureFrom (const std::string& text) {
     }
     const float widest = *std::ranges::max_element (rowWidths);
 
-    // Padding only grows the background, it never moves the text
+    // Padding only grows the background, and the room effects have around the text. It never moves the text
     const glm::ivec2 padding
-	= m_text.opaquebackground ? glm::ivec2 (glm::clamp (m_text.padding, 0.0f, 512.0f)) : glm::ivec2 (0);
+	= m_text.opaquebackground || m_usesLayer ? glm::ivec2 (glm::clamp (m_text.padding, 0.0f, 512.0f)) : glm::ivec2 (0);
     GLint maxTextureSize = 0;
     glGetIntegerv (GL_MAX_TEXTURE_SIZE, &maxTextureSize);
     const glm::ivec2 size = glm::clamp (
@@ -638,6 +656,7 @@ void CText::buildShader () {
 
     m_uMVP = glGetUniformLocation (m_program, "uMVP");
     m_uColor = glGetUniformLocation (m_program, "uColor");
+    m_uScreenMVP = glGetUniformLocation (m_program, "uScreenMVP");
     m_uMode = glGetUniformLocation (m_program, "uMode");
     m_uEffects = glGetUniformLocation (m_program, "uEffects");
     m_uSizes = glGetUniformLocation (m_program, "uSizes");
@@ -739,6 +758,72 @@ void CText::draw (const glm::mat4& mvp) const {
     glBindVertexArray (0);
 }
 
+void CText::fitLayer () {
+    // Rebuilding the effects is slow, so text that keeps changing gets some room to grow into
+    glm::vec2 size = m_quadSize;
+    if (m_layerFBO != nullptr) {
+	const glm::vec2 current (m_layerFBO->getRealWidth (), m_layerFBO->getRealHeight ());
+	if (size.x <= current.x && size.y <= current.y) {
+	    return;
+	}
+	size = glm::max (current, glm::ceil (size * 1.125f));
+    }
+
+    auto& image = *m_text.layer;
+    m_layer.reset ();
+    m_layerFBO = getScene ().create (
+	image.model->material->passes.front ()->textures.at (0),
+	getScene ().isHdrBloom () ? TextureFormat_RGBA16161616f : TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0f,
+	size, size
+    );
+    image.size = size;
+    image.scale->value->update (m_text.scale->value->getVec3 (), DynamicValue::UpdateSource::Animation);
+    m_layer = std::make_unique<CImage> (getScene (), image);
+    m_layer->setup ();
+}
+
+void CText::drawLayer (const glm::mat4& mvp, const glm::vec3& origin, const glm::vec3& scale) {
+    fitLayer ();
+
+    glBindFramebuffer (GL_FRAMEBUFFER, m_layerFBO->getFramebuffer ());
+    glViewport (
+	0, 0, static_cast<GLsizei> (m_layerFBO->getRealWidth ()), static_cast<GLsizei> (m_layerFBO->getRealHeight ())
+    );
+    glColorMask (true, true, true, true);
+
+    const glm::vec2 corner = m_alignOffset - m_quadSize * 0.5f;
+    const glm::mat4 toLayer
+	= glm::ortho (corner.x, corner.x + m_quadSize.x, corner.y, corner.y + m_quadSize.y, -1.0f, 1.0f);
+
+    // Like Wallpaper Engine (FUN_140253d10), start from what is behind the text, see-through: effects that
+    // spread the text's edge mix it with that instead of black
+    glDisable (GL_BLEND);
+    glUseProgram (m_program);
+    glUniformMatrix4fv (m_uMVP, 1, GL_FALSE, glm::value_ptr (toLayer));
+    glUniformMatrix4fv (m_uScreenMVP, 1, GL_FALSE, glm::value_ptr (mvp));
+    glUniform1i (m_uMode, DrawMode_Scene);
+    glActiveTexture (GL_TEXTURE0);
+    glBindTexture (GL_TEXTURE_2D, getScene ().getActiveRenderTarget ()->getTextureID (0));
+    glBindVertexArray (m_vao);
+    glDrawArrays (GL_TRIANGLES, 0, 6);
+
+    glEnable (GL_BLEND);
+    // The same blending again when the image draws the layer (0x140099eb0, 0x140254660), so see-through text
+    // gets fainter with an effect there too
+    glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    draw (toLayer);
+
+    auto& image = *m_text.layer;
+    image.size = m_quadSize;
+    image.scale->value->update (scale, DynamicValue::UpdateSource::Animation);
+    // the image is placed by its center, in canvas pixels with y up
+    image.origin->value->update (
+	origin + glm::vec3 (m_alignOffset.x * scale.x, -m_alignOffset.y * scale.y, 0.0f),
+	DynamicValue::UpdateSource::Animation
+    );
+    m_layer->render ();
+}
+
 void CText::render () {
     if (!m_valid) {
 	return;
@@ -830,6 +915,13 @@ void CText::render () {
 
     glDisable (GL_DEPTH_TEST);
     glDisable (GL_CULL_FACE);
+    if (m_usesLayer) {
+	drawLayer (mvp, origin, scale);
+#if !NDEBUG
+	glPopDebugGroup ();
+#endif /* DEBUG */
+	return;
+    }
     const auto& sceneFBO = *this->getScene ().getFBO ();
     glBindFramebuffer (GL_FRAMEBUFFER, sceneFBO.getFramebuffer ());
     glViewport (

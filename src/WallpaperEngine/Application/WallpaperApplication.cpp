@@ -1797,11 +1797,11 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 
 		nlohmann::json entry = { { "id", object->id }, { "name", object->name } };
 
-		// image objects carry their effect chain; ids here drive show's skip_effects
-		if (object->is<Image> ()) {
+		// image and text objects carry their effect chain; ids here drive show's skip_effects
+		if (const auto* image = effectImage (*object)) {
 		    nlohmann::json effects = nlohmann::json::array ();
 
-		    for (const auto& effect : object->as<Image> ()->effects) {
+		    for (const auto& effect : image->effects) {
 			if (effect != nullptr) {
 			    effects.push_back ({ { "id", effect->id }, { "name", effect->name } });
 			}

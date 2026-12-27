@@ -1,6 +1,10 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "WallpaperEngine/Data/Model/Object.h"
+#include "WallpaperEngine/Data/Model/Project.h"
+#include "WallpaperEngine/Data/Model/Wallpaper.h"
+#include "WallpaperEngine/Data/Parsers/ObjectParser.h"
 #include "WallpaperEngine/Render/Objects/TextLayout.h"
 
 using namespace WallpaperEngine::Render::Objects;
@@ -91,4 +95,20 @@ TEST_CASE ("a screen anchor follows the edge the screen crops", "[text]") {
     const glm::vec4 ends { 0.0f, 50.0f, 0.0f, 50.0f };
     CHECK (screenAnchorOffset ("top", ends) == glm::vec2 (0.0f, -50.0f));
     CHECK (screenAnchorOffset ("bottomleft", ends) == glm::vec2 (0.0f, 50.0f));
+}
+
+TEST_CASE ("only text with effects or a blend mode gets a layer to draw into", "[text]") {
+    using namespace WallpaperEngine::Data;
+    const Model::Project project {};
+    JSON::JSON text = { { "id", 7 }, { "name", "caption" }, { "origin", "0 0 0" }, { "text", "hi" } };
+
+    const auto plain = Parsers::ObjectParser::parse (text, project);
+    CHECK (Model::effectImage (*plain) == nullptr);
+
+    text["colorBlendMode"] = 4;
+    const auto blended = Parsers::ObjectParser::parse (text, project);
+    const auto* layer = Model::effectImage (*blended);
+    REQUIRE (layer != nullptr);
+    CHECK (layer->id == 7);
+    CHECK (layer->colorBlendMode->value->getInt () == 4);
 }

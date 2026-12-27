@@ -666,6 +666,11 @@ struct TextData {
     UserSettingUniquePtr dropShadowColor;
     /** Pixels right and down */
     UserSettingUniquePtr dropShadowOffset;
+    /**
+     * The image the text is drawn into, which holds its effects and blend mode. The text keeps its size and
+     * place up to date. Null when it has neither
+     */
+    std::unique_ptr<Image> layer;
 };
 
 class Text : public Object, public TextData {
@@ -674,6 +679,14 @@ public:
 	Object (std::move (data)), TextData (std::move (textData)) { };
     ~Text () override = default;
 };
+
+/** The image that runs an object's effects: the object itself, or the layer of a text; null for the rest */
+inline const Image* effectImage (const Object& object) {
+    if (const auto* text = dynamic_cast<const Text*> (&object)) {
+	return text->layer.get ();
+    }
+    return dynamic_cast<const Image*> (&object);
+}
 
 struct AnimationKey {
     float frame;

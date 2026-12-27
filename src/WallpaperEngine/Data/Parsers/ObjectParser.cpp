@@ -155,6 +155,58 @@ SoundUniquePtr ObjectParser::parseSound (const JSON& it, const Project& project,
     );
 }
 
+std::unique_ptr<Image> ObjectParser::parseTextLayer (const JSON& it, const Project& project, const ObjectData& text) {
+    using Builders::UserSettingBuilder;
+
+    const auto& effects = it.optional ("effects");
+    auto colorBlendMode = it.user ("colorBlendMode", project.properties, 0);
+    auto parsed = effects.has_value () ? parseEffects (*effects, project) : std::vector<ImageEffectUniquePtr> {};
+
+    if (parsed.empty () && colorBlendMode->value->getInt () == 0) {
+	return nullptr;
+    }
+
+    auto pass = std::make_unique<MaterialPass> (MaterialPass {
+	.blending = BlendingMode_Translucent,
+	.cullmode = CullingMode_Disable,
+	.depthtest = DepthtestMode_Disabled,
+	.depthwrite = DepthwriteMode_Disabled,
+	.shader = "genericimage4",
+	.textures = { { 0, "_rt_textLayer_" + std::to_string (text.id) } },
+    });
+    auto material = std::make_unique<Material> ();
+    material->passes.push_back (std::move (pass));
+
+    return std::make_unique<Image> (
+	ObjectData {
+	    .id = text.id,
+	    .name = text.name,
+	    .origin = UserSettingBuilder::fromValue (glm::vec3 (0.0f)),
+	    .groupScale = UserSettingBuilder::fromValue (glm::vec3 (1.0f)),
+	    .groupAngles = UserSettingBuilder::fromValue (glm::vec3 (0.0f)),
+	    .groupVisible = UserSettingBuilder::fromValue (true),
+	},
+	ImageData {
+	    .scale = UserSettingBuilder::fromValue (glm::vec3 (1.0f)),
+	    .angles = UserSettingBuilder::fromValue (glm::vec3 (0.0f)),
+	    .visible = UserSettingBuilder::fromValue (true),
+	    .alpha = UserSettingBuilder::fromValue (1.0f),
+	    .color = UserSettingBuilder::fromValue (glm::vec3 (1.0f)),
+	    .alignment = "center",
+	    .size = glm::vec2 (1.0f),
+	    // text doesn't move with the camera parallax
+	    .parallaxDepth = UserSettingBuilder::fromValue (glm::vec2 (0.0f)),
+	    .colorBlendMode = std::move (colorBlendMode),
+	    .brightness = UserSettingBuilder::fromValue (1.0f),
+	    .copyBackground = false,
+	    .model = std::make_unique<ModelStruct> (ModelStruct { .material = std::move (material) }),
+	    .effects = std::move (parsed),
+	    .animationLayers = {},
+	    .perspective = false,
+	}
+    );
+}
+
 TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, ObjectData base) {
     auto text = it.user ("text", project.properties);
     // The generic setting parser reads "0 0" as a vector and "007" as a number; here both are words
@@ -162,6 +214,8 @@ TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, O
     if (literal.is_string () && text->property == nullptr) {
 	text->value->update (literal.get<std::string> (), DynamicValue::UpdateSource::Initialization);
     }
+
+    auto layer = parseTextLayer (it, project, base);
 
     return std::make_unique<Text> (
 	std::move (base),
@@ -200,6 +254,7 @@ TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, O
 	    .dropShadowOpacity = it.user ("dropshadowopacity", project.properties, 1.0f),
 	    .dropShadowColor = it.color ("dropshadowcolor", project.properties, Builders::ColorBuilder::Black),
 	    .dropShadowOffset = it.user ("dropshadowoffset", project.properties, glm::vec2 (4.0f)),
+	    .layer = std::move (layer),
 	}
     );
 }
