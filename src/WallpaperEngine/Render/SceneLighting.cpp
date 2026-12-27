@@ -73,7 +73,7 @@ void main () {
 		vec3 toward = other - position;
 		float distance = length (toward);
 		// a slight rise is the surface's own coarse depth
-		float rise = dot (toward, normal) / max (distance, 1e-5) - 0.05;
+		float rise = dot (toward, normal) / max (distance, 1e-5) - 0.1;
 		horizon = max (horizon, rise * clamp (1.0 - distance * distance / (radius * radius), 0.0, 1.0));
 	    }
 	    hidden += horizon;
@@ -128,7 +128,7 @@ float lit (vec3 at, mat4 matrix, vec4 cell, out bool inside) {
     vec3 ndc = clip.xyz / max (clip.w, 1e-6);
     inside = clip.w > 0.0 && all (lessThan (abs (ndc), vec3 (1.0)));
     if (!inside) return 1.0;
-    return texture (atlas, vec3 (cell.xy + (ndc.xy * 0.5 + 0.5) * cell.zw, ndc.z * 0.5 + 0.4985));
+    return texture (atlas, vec3 (cell.xy + (ndc.xy * 0.5 + 0.5) * cell.zw, ndc.z * 0.5 + 0.5));
 }
 float shadowAt (int index, vec3 at) {
     bool inside;

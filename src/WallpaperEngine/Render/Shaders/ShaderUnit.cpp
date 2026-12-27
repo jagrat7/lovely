@@ -654,6 +654,13 @@ float lweShadowDistance(float depth, vec2 range) {
     float z = depth * 2.0 - 1.0;
     return 2.0 * range.x * range.y / (range.y + range.x - z * (range.y - range.x));
 }
+// the depth of something a little nearer to the light than `depth`, so a surface never shades itself. A light with a
+// place sees most of its reach within the last bit of its depth, so there the step is a share of the distance
+float lweShadowBias(float depth, vec2 range, float share) {
+    if (range.y <= 0.0) return depth - 0.1 * share;
+    float away = lweShadowDistance(depth, range) * (1.0 - share);
+    return (range.y * (away - range.x)) / (away * (range.y - range.x));
+}
 // how much light reaches a point of a cell of the atlas: a 3x3 filter, or with soft shadows one as wide as
 // what casts the shadow is far off
 float lweShadowSample(vec4 cell, vec2 at, float depth, vec2 range) {
@@ -662,6 +669,7 @@ float lweShadowSample(vec4 cell, vec2 at, float depth, vec2 range) {
     vec2 high = cell.xy + cell.zw - texel;
     vec2 center = cell.xy + at * cell.zw;
     float wide = 1.0;
+    float ref = lweShadowBias(depth, range, 0.01);
     if (lwe_SoftShadows != 0) {
         float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
         float nearer = 0.0;
@@ -670,7 +678,7 @@ float lweShadowSample(vec4 cell, vec2 at, float depth, vec2 range) {
             float reach = sqrt((float(tap) + 0.5) / 12.0) * 12.0;
             float angle = float(tap) * 2.3999632 + turn;
             float other = texture(lwe_ShadowDepth, clamp(center + vec2(cos(angle), sin(angle)) * reach * texel, low, high)).r;
-            if (other < depth - 0.0008) { nearer += other; found += 1.0; }
+            if (other < ref) { nearer += other; found += 1.0; }
         }
         if (found < 0.5) return 1.0;
         float mine = lweShadowDistance(depth, range);
@@ -683,7 +691,7 @@ float lweShadowSample(vec4 cell, vec2 at, float depth, vec2 range) {
                 float reach = sqrt((float(tap) + 0.5) / 16.0) * wide;
                 float angle = float(tap) * 2.3999632 + turn;
                 vec2 uv = clamp(center + vec2(cos(angle), sin(angle)) * reach * texel, low, high);
-                sum += texture(lwe_ShadowAtlas, vec3(uv, depth - 0.0003 * reach));
+                sum += texture(lwe_ShadowAtlas, vec3(uv, lweShadowBias(depth, range, 0.01 + 0.002 * reach)));
             }
             return sum / 16.0;
         }
@@ -691,7 +699,7 @@ float lweShadowSample(vec4 cell, vec2 at, float depth, vec2 range) {
     float sum = 0.0;
     for (int y = -1; y <= 1; y++)
         for (int x = -1; x <= 1; x++)
-            sum += texture(lwe_ShadowAtlas, vec3(clamp(center + vec2(float(x), float(y)) * texel, low, high), depth));
+            sum += texture(lwe_ShadowAtlas, vec3(clamp(center + vec2(float(x), float(y)) * texel, low, high), ref));
     return sum / 9.0;
 }
 // the shadow in one view, or -1 outside of it
@@ -700,7 +708,7 @@ float lweShadowIn(vec3 worldPos, int feature) {
     vec4 clip = lwe_ShadowMatrix[feature] * vec4(worldPos, 1.0);
     vec3 ndc = clip.xyz / max(clip.w, 1e-6);
     if (clip.w <= 0.0 || any(greaterThan(abs(ndc), vec3(0.99)))) return -1.0;
-    return lweShadowSample(lwe_ShadowTransform[feature], ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5 - 0.0015, lwe_ShadowRange[feature].xy);
+    return lweShadowSample(lwe_ShadowTransform[feature], ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5, lwe_ShadowRange[feature].xy);
 }
 float lweShadowFeatureFactor(vec3 worldPos, int feature) {
     float shadow = lweShadowIn(worldPos, feature);
@@ -717,7 +725,7 @@ float lwePointShadowFactor(vec3 worldPos, int light) {
         vec3 ndc = clip.xyz / clip.w;
         if (any(greaterThan(abs(ndc), vec3(1.0)))) continue;
         vec4 cell = vec4(block.xy + vec2(float(face % 2), float(face / 2)) * cellSize, cellSize);
-        return lweShadowSample(cell, ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5 - 0.0015, lwe_PointShadowRange[slot].xy);
+        return lweShadowSample(cell, ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5, lwe_PointShadowRange[slot].xy);
     }
     return 1.0;
 }
