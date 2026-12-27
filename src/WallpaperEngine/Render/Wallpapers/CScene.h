@@ -184,10 +184,12 @@ public:
     /** The picture a spot light throws, and the way from the world to it. */
     struct Cookie {
 	int lightId = -1;
+	std::string name;
 	std::shared_ptr<const TextureProvider> texture;
 	glm::mat4 matrix {};
     };
     [[nodiscard]] const Cookie& getCookie () const { return m_cookie; }
+    [[nodiscard]] bool groupAncestorsVisible (const Object& object) const;
     /** Null in a 2D scene */
     [[nodiscard]] SceneLighting* getLighting () const { return m_lighting.get (); }
 
@@ -215,6 +217,8 @@ private:
     Render::CObject* createObject (const Object& object);
     Render::CObject* dispatchObjectType (const Object& object);
     /** Recomputes m_lightState from the scene's light objects (colors/intensity can be dynamic) */
+    /** Whether the picture a light projects is there */
+    bool loadCookie (const std::string& name);
     void updateLights ();
     /** Plays the camera layers' paths, and picks the one the scene is seen through */
     void updateCameras ();
@@ -283,7 +287,6 @@ private:
     static glm::vec4 calculateFogParams (float start, float end, float startDensity, float endDensity);
     void stageShadowMatrices ();
     void renderShadowAtlas ();
-    [[nodiscard]] bool groupAncestorsVisible (const Object& object) const;
     bool m_shadowStageBuilt = false;
     ShadowStage m_shadowStage {};
     SceneFog m_fog {};

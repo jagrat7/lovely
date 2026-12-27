@@ -60,6 +60,8 @@ public:
 
     /** Has the models' depth drawn from now on, for what fades near them */
     void needDepth () { m_needsDepth = true; }
+    /** Has corners shaded from now on, for the materials that read it */
+    void needAmbient () { m_needsAmbient = true; }
     [[nodiscard]] GLuint getDepthTexture () const { return m_depth.texture; }
     [[nodiscard]] GLuint getDepthFramebuffer () const { return m_depth.framebuffer; }
     [[nodiscard]] glm::ivec2 getDepthSize () const { return m_depth.size; }
@@ -94,6 +96,7 @@ private:
     glm::vec4 m_ambientTexel {};
     glm::vec4 m_depthParams {};
     bool m_needsDepth = false;
+    bool m_needsAmbient = false;
     GLuint m_vao = GL_NONE;
     GLuint m_ambientProgram = GL_NONE;
     GLuint m_blurProgram = GL_NONE;

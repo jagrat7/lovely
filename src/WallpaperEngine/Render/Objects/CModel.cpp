@@ -313,7 +313,7 @@ std::optional<size_t> CModel::findAnimationLayer (const std::string& name) const
     return std::nullopt;
 }
 
-void CModel::moveRoot (const PuppetModel::Clip& clip, const float from, const float to, const float weight) {
+void CModel::moveRoot (const PuppetModel::Clip& clip, const float from, const float to, const float weight, const Wrap wrap) {
     const auto& root = *m_model.motion->root;
     const auto step = [&] (const float start, const float end) {
 	const auto a = PuppetModel::boneAt (clip, root.bone, start);
@@ -334,12 +334,16 @@ void CModel::moveRoot (const PuppetModel::Clip& clip, const float from, const fl
 	    );
 	}
     };
-    if (to >= from) {
-	step (from, to);
-    } else {
+    const auto end = static_cast<float> (clip.frameCount);
+    if (wrap == Wrap::AtEnd && to < from) {
 	// it started over in between
-	step (from, static_cast<float> (clip.frameCount));
+	step (from, end);
 	step (0.0f, to);
+    } else if (wrap == Wrap::AtStart && to > from) {
+	step (from, 0.0f);
+	step (end, to);
+    } else {
+	step (from, to);
     }
 }
 
@@ -375,7 +379,11 @@ std::vector<PuppetModel::ActiveLayer> CModel::playLayers (const float seconds) {
 		   layer->blendTime, layer->frame->value->getFloat () });
 	    if (rooted && seconds > 0.0f) {
 		this->moveRoot (
-		    *clip, layers.back ().sampleFrame (g_Time - seconds), layers.back ().sampleFrame (g_Time), strength
+		    *clip, layers.back ().sampleFrame (g_Time - seconds), layers.back ().sampleFrame (g_Time), strength,
+		    // one that plays there and back, or once, only ever goes on
+		    clip->mode != PuppetModel::PlaybackMode::Loop ? Wrap::Never
+			: layer->rate->value->getFloat () < 0.0f ? Wrap::AtStart
+								 : Wrap::AtEnd
 		);
 	    }
 	    continue;
@@ -425,7 +433,7 @@ std::vector<PuppetModel::ActiveLayer> CModel::playLayers (const float seconds) {
 		   .additive = layer->additive,
 		   .frame = part.time * clip->fps });
 	    if (rooted) {
-		this->moveRoot (*clip, part.previous * clip->fps, part.time * clip->fps, share);
+		this->moveRoot (*clip, part.previous * clip->fps, part.time * clip->fps, share, Wrap::AtEnd);
 	    }
 	}
     }

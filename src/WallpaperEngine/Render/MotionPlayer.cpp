@@ -329,6 +329,11 @@ void MotionPlayer::enter (
 	this->m_tracks.clear ();
     }
     this->m_tracks.push_back (next);
+    // a script can ask again every frame, long before a fade is done
+    constexpr size_t MOST = 8;
+    if (this->m_tracks.size () > MOST) {
+	this->m_tracks.erase (this->m_tracks.begin ());
+    }
 
     if (this->m_pending && this->m_target != nullptr
 	&& (state.id == this->m_target->entry || (by != nullptr && by->consume && by->target == this->m_target->id))) {

@@ -1013,6 +1013,19 @@ void CScene::updateFogState () {
     );
 }
 
+bool CScene::loadCookie (const std::string& name) {
+    if (m_cookie.name != name) {
+	m_cookie.name = name;
+	m_cookie.texture = nullptr;
+	try {
+	    m_cookie.texture = this->getContext ().resolveTexture (name);
+	} catch (const std::exception& e) {
+	    sLog.error ("Cannot load the picture a light projects, ", name, ": ", e.what ());
+	}
+    }
+    return m_cookie.texture != nullptr;
+}
+
 void CScene::updateLights () {
     if (!this->m_shadowStageBuilt) {
 	this->setupShadowStage ();
@@ -1084,10 +1097,8 @@ void CScene::updateLights () {
 	    m_lightState.push_back (sl);
 	}
 
-	if (light->lightType == "lspot" && !light->cookie.empty () && m_cookie.lightId < 0) {
-	    if (m_cookie.texture == nullptr) {
-		m_cookie.texture = this->getContext ().resolveTexture (light->cookie);
-	    }
+	if (light->lightType == "lspot" && !light->cookie.empty () && m_cookie.lightId < 0
+	    && this->loadCookie (light->cookie)) {
 	    m_cookie.lightId = light->id;
 	    m_cookie.matrix
 		= Objects::CLight::calculateSpotShadowViewProjection (position, travel, sl.outerConeDeg, sl.radius);

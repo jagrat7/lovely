@@ -110,7 +110,7 @@ CPass::CPass (
     Helpers::ContextAware (renderable), m_renderable (renderable), m_fboProvider (std::move (fboProvider)),
     m_pass (pass), m_binds (binds.has_value () ? binds.value ().get () : DEFAULT_BINDS),
     m_override (override.has_value () ? override.value ().get () : DEFAULT_OVERRIDE), m_target (target),
-    m_effectPass (effectPass), m_blendingmode (pass.blending), m_vao (GL_NONE) {
+    m_effectPass (effectPass), m_blendingmode (pass.blending), m_depthTest (pass.depthtest), m_vao (GL_NONE) {
     this->setupShaders ();
     glGenVertexArrays (1, &m_vao);
 }
@@ -206,7 +206,7 @@ void CPass::setupRenderFramebuffer () const {
 	    break;
     }
 
-    switch (this->m_pass.depthtest) {
+    switch (this->m_depthTest) {
 	case DepthtestMode_Enabled:
 	    glEnable (GL_DEPTH_TEST);
 	    glDepthFunc (GL_LEQUAL);
@@ -1069,12 +1069,19 @@ void CPass::setupShaders () {
 	}
     }
 
-    if (const auto* lighting = this->m_renderable.getScene ().getLighting ();
+    const auto lit = this->m_combos.find ("LIGHTING");
+    if (auto* lighting = this->m_renderable.getScene ().getLighting ();
 	lighting != nullptr && lighting->getQuality ().ambientSlices > 0
+	&& (lit == this->m_combos.end () || lit->second != 0)
 	&& dynamic_cast<const CModel*> (&this->m_renderable) != nullptr) {
 	this->m_combos.insert_or_assign ("SCENESSAO", 1);
+	lighting->needAmbient ();
     }
 
+    // a 2D scene has no depth to fade by
+    if (this->m_renderable.getScene ().getLighting () == nullptr && this->m_combos.contains ("SOFTBLENDING")) {
+	this->m_combos.insert_or_assign ("SOFTBLENDING", 0);
+    }
     const auto soft = this->m_combos.find ("SOFTBLENDING");
     this->m_blendsSoftly = soft != this->m_combos.end () && soft->second != 0;
     if (auto* lighting = this->m_renderable.getScene ().getLighting (); lighting != nullptr && this->m_blendsSoftly) {

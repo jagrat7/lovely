@@ -25,6 +25,10 @@ void CCamera::advance (const double seconds, const bool active) {
 	return;
     }
 
+    // it switched itself off after its last path, so something showed it again
+    if (this->m_sequence.finished () && this->m_camera.disableAfterCompletion) {
+	this->m_sequence.restart ();
+    }
     this->m_sequence.advance (seconds);
     if (this->m_sequence.finished () && this->m_camera.disableAfterCompletion) {
 	this->m_camera.groupVisible->value->update (false, DynamicValue::UpdateSource::Script);

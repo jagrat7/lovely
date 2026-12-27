@@ -58,6 +58,8 @@ public:
     void setClassicLocalFrame (bool localFrame) { this->m_classicLocalFrame = localFrame; }
     void setBlendingMode (BlendingMode blendingmode);
     [[nodiscard]] BlendingMode getBlendingMode () const;
+    void setDepthTest (const DepthtestMode mode) { m_depthTest = mode; }
+    [[nodiscard]] DepthtestMode getDepthTest () const { return m_depthTest; }
     [[nodiscard]] std::shared_ptr<const CFBO> resolveFBO (const std::string& name) const;
 
     [[nodiscard]] std::shared_ptr<const FBOProvider> getFBOProvider () const;
@@ -262,6 +264,7 @@ private:
     std::map<std::string, std::unique_ptr<UniformEntry>> m_uniforms = {};
     std::map<std::string, std::unique_ptr<ReferenceUniformEntry>> m_referenceUniforms = {};
     BlendingMode m_blendingmode = BlendingMode_Normal;
+    DepthtestMode m_depthTest = DepthtestMode_Disabled;
     const glm::mat4* m_modelViewProjectionMatrix;
     const glm::mat4* m_modelViewProjectionMatrixInverse;
     const glm::mat4* m_modelMatrix;

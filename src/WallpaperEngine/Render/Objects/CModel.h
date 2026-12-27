@@ -64,7 +64,9 @@ private:
     void updatePose ();
     /** The clips that show now, with the root bone's way taken out of them */
     std::vector<PuppetModel::ActiveLayer> playLayers (float seconds);
-    void moveRoot (const PuppetModel::Clip& clip, float from, float to, float weight);
+    /** Where a clip jumps back to its beginning, when what played last is further on than what plays now */
+    enum class Wrap { Never, AtEnd, AtStart };
+    void moveRoot (const PuppetModel::Clip& clip, float from, float to, float weight, Wrap wrap);
     std::optional<float> m_poseTime;
     /** One per animation layer; null where it plays a clip */
     std::vector<std::unique_ptr<MotionPlayer>> m_players;
