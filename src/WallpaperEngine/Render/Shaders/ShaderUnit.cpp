@@ -710,7 +710,8 @@ float lweShadowIn(vec3 worldPos, int feature) {
     if (feature < 0 || lwe_ShadowEnabled[feature] < 0.5) return -1.0;
     vec4 clip = lwe_ShadowMatrix[feature] * vec4(worldPos, 1.0);
     vec3 ndc = clip.xyz / max(clip.w, 1e-6);
-    if (clip.w <= 0.0 || any(greaterThan(abs(ndc), vec3(0.99)))) return -1.0;
+    // the margin is for the filter at the sides; a spot light has nearly all of its depth past 0.99
+    if (clip.w <= 0.0 || any(greaterThan(abs(ndc), vec3(0.99, 0.99, 1.0)))) return -1.0;
     return lweShadowSample(lwe_ShadowTransform[feature], ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5, lwe_ShadowRange[feature].xy);
 }
 float lweShadowFeatureFactor(vec3 worldPos, int feature) {
