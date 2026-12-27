@@ -87,7 +87,12 @@ public:
     void queueScript (
 	const std::string& key, const std::string& property, DynamicValue& currentValue, const ScriptableObject& object
     );
+    /** Ends the scripts on an object that goes away */
     void unregisterScriptable (const ScriptableObject* object);
+    /** Forgets the object scripts have for a layer that is gone */
+    void forgetLayer (int id);
+    /** Ends every script, while all layers are still there */
+    void finish ();
 
     /** Runs the module and init() of every script that hasn't started, then tells it the wallpaper's settings. */
     void start ();
@@ -100,8 +105,8 @@ public:
     /** Calls cameraEvent(event) in every script on a camera layer. */
     void notifyCameraEvent (const Render::CObject& camera, const char* type);
 
-    /** Runs the callbacks of a puppet's animation layer that reached its end. */
-    void notifyEnded (int layer, int clip);
+    /** Runs the callbacks of a puppet's animation layer that reached its end, before the next frame. */
+    void notifyEnded (int layer, int clip) { this->m_ended.emplace_back (layer, clip); }
 
     /** Runs a frame: due timers, engine.animate, cursor events, then every update(). */
     void tick ();
@@ -118,6 +123,8 @@ private:
     void addScript (std::unique_ptr<LoadedModule> script);
     void load (LoadedModule& script);
     void unload (const LoadedModule& script);
+    /** Calls a script's destroy() and lets go of it */
+    void end (size_t index);
     void activate (LoadedModule& script);
     LoadedModule* find (const std::string& key) const;
 
@@ -166,6 +173,9 @@ private:
 
     std::vector<std::unique_ptr<LoadedModule>> m_scripts = {};
     LoadedModule* m_runningModule = nullptr;
+    /** Animation layers that ended while the frame was drawn, when scripts can't change layers */
+    std::vector<std::pair<int, int>> m_ended = {};
+    bool m_finished = false;
 
     Media::MediaSource& m_mediaSource;
     std::optional<Media::MediaSource::MediaInfo> m_media;

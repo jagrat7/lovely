@@ -155,12 +155,14 @@ public:
 
     void resetPopulation ();
 
+    /** Makes particles again, from the start when it had run out of them */
     void play ();
-    /** Holds every particle where it is */
-    void pause () { m_playing = false; }
+    /** Makes no more particles, and leaves the ones there are to go on */
+    void pause ();
     /** Takes all particles away, and makes no more until played */
     void stop ();
-    [[nodiscard]] bool isPlaying () const { return m_playing && m_emitting; }
+    /** Whether it makes particles or has any */
+    [[nodiscard]] bool isPlaying () const;
 
     [[nodiscard]] const Particle& getParticle () const;
 
@@ -276,7 +278,6 @@ private:
     uint32_t m_maxParticles { DEFAULT_MAX_PARTICLES };
 
     std::vector<EmitterFunc> m_emitters;
-    bool m_playing = true;
     bool m_emitting = true;
     std::vector<InitializerFunc> m_initializers;
     std::vector<OperatorFunc> m_operators;

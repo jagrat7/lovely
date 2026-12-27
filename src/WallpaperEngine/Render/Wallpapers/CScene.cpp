@@ -411,6 +411,8 @@ void CScene::buildBloom (const bool hdr, const int iterations) {
 }
 
 CScene::~CScene () {
+    // destroy() may look at any layer, so all of them run before the first one goes
+    this->m_scriptEngine->finish ();
     // bloom object is in the objects list, so no need to explicitly delete it
     this->m_bloomObject = nullptr;
 
@@ -604,6 +606,8 @@ void CScene::removeDestroyed () {
 	    std::erase_if (this->m_lights, [id] (const auto* light) { return light->id == id; });
 	    this->m_objects.erase (found);
 	    delete object;
+	    this->m_scriptEngine->forgetLayer (id);
+	    std::erase_if (this->m_createdObjects, [id] (const auto& data) { return data->id == id; });
 	}
 	this->m_destroyed.erase (id);
     }
@@ -2009,6 +2013,21 @@ CScene::leaseCompositePair (int id, glm::vec2 size, uint32_t flags, TextureForma
     this->m_compositePool.emplace (key.str (), pair);
     this->m_poolLeaseCount[key.str ()]++;
     return pair;
+}
+
+void CScene::releaseComposites (const std::shared_ptr<const CFBO>& first, const std::shared_ptr<const CFBO>& second) {
+    const auto pair = std::ranges::find_if (this->m_compositePool, [&first] (const auto& entry) {
+	return entry.second.first == first;
+    });
+    if (pair != this->m_compositePool.end ()) {
+	if (--this->m_poolLeaseCount[pair->first] > 0) {
+	    return;
+	}
+	this->m_poolLeaseCount.erase (pair->first);
+	this->m_compositePool.erase (pair);
+    }
+    this->remove (first);
+    this->remove (second);
 }
 
 void CScene::reportPoolHighWater () const {

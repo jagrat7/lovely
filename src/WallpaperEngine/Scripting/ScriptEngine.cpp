@@ -19,6 +19,7 @@
 #include <iterator>
 #include <ranges>
 #include <string_view>
+#include <utility>
 
 using namespace WallpaperEngine::Scripting;
 using namespace WallpaperEngine::Data::Model;
@@ -408,7 +409,7 @@ void ScriptEngine::eachScript (const std::function<void (LoadedModule&)>& run) {
 void ScriptEngine::queueScript (
     const std::string& key, const std::string& property, DynamicValue& currentValue, const ScriptableObject& object
 ) {
-    if (!currentValue.getScriptSource ().has_value () || this->find (key) != nullptr) {
+    if (this->m_finished || !currentValue.getScriptSource ().has_value () || this->find (key) != nullptr) {
 	return;
     }
     this->m_scripts.push_back (
@@ -543,24 +544,33 @@ void ScriptEngine::notifySettings (LoadedModule& script) {
     }
 }
 
+void ScriptEngine::end (const size_t index) {
+    auto& script = *this->m_scripts[index];
+    JS_FreeValue (this->m_context, this->call (script, "destroy", {}));
+    this->m_engineObject->forgetTimers (script.key);
+    if (this->m_runningModule == &script) {
+	this->m_runningModule = nullptr;
+    }
+    this->unload (script);
+    this->m_scripts.erase (this->m_scripts.begin () + static_cast<std::ptrdiff_t> (index));
+}
+
 void ScriptEngine::unregisterScriptable (const ScriptableObject* object) {
     for (size_t i = 0; i < this->m_scripts.size ();) {
-	auto& script = *this->m_scripts[i];
-	if (&script.object != object) {
+	if (&this->m_scripts[i]->object == object) {
+	    this->end (i);
+	} else {
 	    i++;
-	    continue;
 	}
-
-	JS_FreeValue (this->m_context, this->call (script, "destroy", {}));
-	this->m_engineObject->forgetTimers (script.key);
-	if (this->m_runningModule == &script) {
-	    this->m_runningModule = nullptr;
-	}
-	this->unload (script);
-	this->m_scripts.erase (this->m_scripts.begin () + static_cast<std::ptrdiff_t> (i));
     }
-    if (object != nullptr) {
-	this->callApi ("layerRemoved", { JS_NewInt32 (this->m_context, object->getId ()) });
+}
+
+void ScriptEngine::forgetLayer (const int id) { this->callApi ("layerRemoved", { JS_NewInt32 (this->m_context, id) }); }
+
+void ScriptEngine::finish () {
+    this->m_finished = true;
+    while (!this->m_scripts.empty ()) {
+	this->end (this->m_scripts.size () - 1);
     }
 }
 
@@ -576,6 +586,9 @@ void ScriptEngine::tick () {
 	}
     }
 
+    for (const auto& [layer, clip] : std::exchange (this->m_ended, {})) {
+	this->callApi ("clipEnded", { JS_NewInt32 (this->m_context, layer), JS_NewInt32 (this->m_context, clip) });
+    }
     this->m_engineObject->tick ();
     this->callApi ("tick", { JS_NewFloat64 (this->m_context, this->m_scene.getDeltaTime ()) });
     this->dispatchCursorEvents ();
@@ -607,10 +620,6 @@ void ScriptEngine::notifyCameraEvent (const Render::CObject& camera, const char*
 	    this->notify (script, "cameraEvent", event);
 	}
     });
-}
-
-void ScriptEngine::notifyEnded (const int layer, const int clip) {
-    this->callApi ("clipEnded", { JS_NewInt32 (this->m_context, layer), JS_NewInt32 (this->m_context, clip) });
 }
 
 void ScriptEngine::notifyMediaUpdate (const Media::MediaSource::MediaInfo& media) {

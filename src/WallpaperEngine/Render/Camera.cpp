@@ -47,15 +47,37 @@ Camera::Camera (Wallpapers::CScene& scene, const SceneData::Camera& camera) :
 Camera::~Camera () = default;
 
 const glm::vec3& Camera::getCenter () const {
+    if (this->m_layerView) {
+	return this->m_layerAxes[1];
+    }
     return this->m_hasScriptedView ? this->m_scriptedCenter : this->m_camera.configuration.center;
 }
 
 const glm::vec3& Camera::getEye () const {
+    if (this->m_layerView) {
+	return this->m_layerAxes[0];
+    }
     return this->m_hasScriptedView ? this->m_scriptedEye : this->m_camera.configuration.eye;
 }
 
 const glm::vec3& Camera::getUp () const {
+    if (this->m_layerView) {
+	return this->m_layerAxes[2];
+    }
     return this->m_hasScriptedView ? this->m_scriptedUp : this->m_camera.configuration.up;
+}
+
+void Camera::setLayerView (const std::optional<CameraView>& view) {
+    this->m_layerView = view;
+    if (view) {
+	this->m_layerAxes = { view->eye, view->eye - view->rotation[2], view->rotation[1] };
+    }
+}
+
+std::array<glm::vec3, 3> Camera::getSceneView () const {
+    const auto& own = this->m_camera.configuration;
+    return this->m_hasScriptedView ? std::array { this->m_scriptedEye, this->m_scriptedCenter, this->m_scriptedUp }
+				   : std::array { own.eye, own.center, own.up };
 }
 
 const glm::vec3& Camera::getShakeOffset () const { return this->m_shakeOffset; }
@@ -181,12 +203,6 @@ void Camera::updateView () {
 	// pan's y is flipped too
 	const glm::vec3 offset = this->getPan ();
 	this->m_lookat = glm::translate (glm::mat4 (1.0f), glm::vec3 (-offset.x, offset.y, -offset.z));
-	return;
-    }
-
-    if (const auto& view = this->m_layerView) {
-	const glm::vec3 eye = view->eye + this->m_shakeOffset;
-	this->m_lookat = glm::lookAt (eye, eye - view->rotation[2], view->rotation[1]);
 	return;
     }
 

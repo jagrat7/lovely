@@ -365,12 +365,16 @@ bool CText::loadSystemFont () {
 }
 
 bool CText::reloadFont () {
-    m_kerning.reset ();
-    FT_Done_Face (std::exchange (m_ftFace, nullptr));
+    auto* const face = std::exchange (m_ftFace, nullptr);
+    const auto data = m_fontData;
     if (!loadEmbeddedFont () && !loadSystemFont ()) {
-	m_valid = false;
+	// Better the font it had than none
+	m_ftFace = face;
+	m_fontData = data;
 	return false;
     }
+    m_kerning.reset ();
+    FT_Done_Face (face);
     m_pointSize = 0.0f;
     // The distance fields are the old font's
     m_fields.clear ();

@@ -134,6 +134,8 @@ public:
 
     [[nodiscard]] std::pair<std::shared_ptr<CFBO>, std::shared_ptr<CFBO>>
     leaseCompositePair (int id, glm::vec2 size, uint32_t flags, TextureFormat format);
+    /** Gives back the framebuffers of a layer that goes away, leased or its own */
+    void releaseComposites (const std::shared_ptr<const CFBO>& first, const std::shared_ptr<const CFBO>& second);
     /** true when this scene runs the HDR bloom ladder (bloom && hdr): layer
      *  composites must be FLOAT so pre-clamp >1 brightness reaches the prefilter */
     [[nodiscard]] bool isHdrBloom () const { return m_hdrBloom; }

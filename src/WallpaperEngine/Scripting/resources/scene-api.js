@@ -151,6 +151,14 @@
     return found ? animationObject(found.handle) : null;
   }
 
+  /** The same for what only a part of a layer has, whose properties start with a prefix. */
+  function findPart(layer, prefix, name) {
+    const entries = native.animations(layer)
+      .filter((entry) => entry.property.startsWith(prefix))
+      .map((entry) => ({ ...entry, property: entry.property.slice(prefix.length) }));
+    return findAnimation(entries, name ?? native.property()?.replace(prefix, ''));
+  }
+
   class AnimationLayer extends Playback {
     #layer;
     #handle;
@@ -199,13 +207,7 @@
    */
   function material(layer, effect, index) {
     const methods = {
-      getAnimation(name) {
-        const prefix = `effect:${effect}:${index}:`;
-        const entries = native.animations(layer)
-          .filter((entry) => entry.property.startsWith(prefix))
-          .map((entry) => ({ ...entry, property: entry.property.slice(prefix.length) }));
-        return findAnimation(entries, name ?? native.property());
-      },
+      getAnimation(name) { return findPart(layer, `effect:${effect}:${index}:`, name); },
     };
     return new Proxy(methods, {
       get: (target, key) => (key in target || typeof key === 'symbol' ? target[key] : native.getMaterial(layer, effect, index, key)),
@@ -423,7 +425,7 @@
   }
   class ParticleInstance {
     constructor(id) { ids.set(this, id); }
-    getAnimation(name) { return findAnimation(native.animations(idOf(this)), name ?? native.property()); }
+    getAnimation(name) { return findPart(idOf(this), 'instance:', name); }
   }
   class ParticleSystem extends Layer {
     #instance;
@@ -502,9 +504,16 @@
       return place === undefined ? null : layerOf(native.create(configString(config), place));
     }
     duplicateLayer(which) {
+      const copy = (id, parent) => {
+        const config = native.config(id, true);
+        if (config === undefined) return undefined;
+        const children = native.children(id);
+        const made = native.create(JSON.stringify({ ...JSON.parse(config), parent }), native.layers().indexOf(id) + 1);
+        if (made !== undefined) for (const child of children) copy(child, made);
+        return made;
+      };
       const id = resolve(which);
-      const config = id === undefined ? undefined : native.config(id);
-      return config === undefined ? null : layerOf(native.create(config, native.layers().indexOf(id) + 1));
+      return id === undefined ? null : layerOf(copy(id, native.parent(id)));
     }
     getInitialLayerConfig(which) {
       const id = resolve(which);

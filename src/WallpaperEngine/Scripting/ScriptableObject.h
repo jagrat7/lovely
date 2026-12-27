@@ -1,4 +1,5 @@
 #pragma once
+#include "WallpaperEngine/Data/JSON.h"
 #include "WallpaperEngine/Data/Model/Types.h"
 #include "WallpaperEngine/Render/CObject.h"
 
@@ -41,6 +42,9 @@ public:
     /** Whether the cursor meets the layer, and whether it goes no further down */
     [[nodiscard]] bool takesCursor () const { return m_solid == nullptr || m_solid->getBool (); }
     [[nodiscard]] bool stopsCursor () const { return m_stops != nullptr && m_stops->getBool (); }
+
+    /** An entry of scene.json with the values this layer has now */
+    [[nodiscard]] Data::JSON::JSON describe (Data::JSON::JSON entry) const;
 
     /** Gives a pass of an effect a value the scene has none for. False when there is no such pass */
     bool addEffectValue (size_t effect, size_t pass, const std::string& name);

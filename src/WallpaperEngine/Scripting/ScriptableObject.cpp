@@ -66,6 +66,80 @@ void ScriptableObject::registerEffects (const Image& image) {
     }
 }
 
+namespace {
+/** Numbers as scene.json has them, with decimals, as whole ones would make a colour count to 255 */
+std::string written (const glm::vec4& value, const int components) {
+    std::string text;
+    for (int i = 0; i < components; i++) {
+	text += (i == 0 ? "" : " ") + std::to_string (value[i]);
+    }
+    return text;
+}
+
+WallpaperEngine::Data::JSON::JSON written (const DynamicValue& value) {
+    switch (value.getType ()) {
+	case DynamicValue::Boolean:
+	    return value.getBool ();
+	case DynamicValue::Int:
+	    return value.getInt ();
+	case DynamicValue::Float:
+	    return value.getFloat ();
+	case DynamicValue::String:
+	    return value.getString ();
+	case DynamicValue::Vec2:
+	    return written (glm::vec4 (value.getVec2 (), 0.0f, 0.0f), 2);
+	case DynamicValue::Vec3:
+	    return written (glm::vec4 (value.getVec3 (), 0.0f), 3);
+	case DynamicValue::Vec4:
+	    return written (value.getVec4 (), 4);
+	default:
+	    return nullptr;
+    }
+}
+} // namespace
+
+WallpaperEngine::Data::JSON::JSON ScriptableObject::describe (Data::JSON::JSON entry) const {
+    using Json = Data::JSON::JSON;
+    // A field keeps its script, timeline and user property
+    const auto put = [] (Json& owner, const std::string& key, const Json& value) {
+	auto& field = owner[key];
+	(field.is_object () ? field["value"] : field) = value;
+    };
+    const auto* image = effectImage (this->getObject ());
+    for (const auto& [name, value] : m_properties) {
+	const auto now = written (*value);
+	if (now.is_null ()) {
+	    continue;
+	}
+	if (name.starts_with ("instance:")) {
+	    put (entry["instanceoverride"], name.substr (name.find (':') + 1), now);
+	} else if (name.starts_with ("effect:")) {
+	    const size_t second = name.find (':', 7);
+	    const std::string key = name.substr (name.find (':', second + 1) + 1);
+	    const int id = image->effects[std::stoul (name.substr (7))]->id;
+	    // By id, as effects that couldn't be loaded are missing here
+	    for (auto& effect : entry["effects"]) {
+		if (effect.value ("id", -1) != id) {
+		    continue;
+		}
+		const int pass = std::stoi (name.substr (second + 1));
+		if (pass < 0) {
+		    put (effect, key, now);
+		    continue;
+		}
+		auto& passes = effect["passes"];
+		while (passes.size () <= static_cast<size_t> (pass)) {
+		    passes.push_back (Json::object ());
+		}
+		put (passes[pass]["constantshadervalues"], key, now);
+	    }
+	} else {
+	    put (entry, name, now);
+	}
+    }
+    return entry;
+}
+
 bool ScriptableObject::addEffectValue (const size_t effect, const size_t pass, const std::string& name) {
     const auto* image = effectImage (this->getObject ());
     if (image == nullptr || effect >= image->effects.size () || pass >= image->effects[effect]->passOverrides.size ()) {

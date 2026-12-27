@@ -493,10 +493,14 @@ JSValue create (const Call& call) {
     return id.has_value () ? JS_NewInt32 (call.ctx, *id) : JS_UNDEFINED;
 }
 
+/** The layer's entry in scene.json as it was, or with `true` with the values it has now */
 JSValue config (const Call& call) {
     const auto* layer = call.layer ();
-    return layer == nullptr || layer->getObject ().config.empty () ? JS_UNDEFINED
-								   : text (call, layer->getObject ().config);
+    if (layer == nullptr || layer->getObject ().config.empty ()) {
+	return JS_UNDEFINED;
+    }
+    const auto& config = layer->getObject ().config;
+    return text (call, call.truth (1) ? layer->describe (Data::JSON::JSON::parse (config)).dump () : config);
 }
 
 // ---- The scene and engine ---------------------------------------------------------------------------------
@@ -504,6 +508,7 @@ JSValue config (const Call& call) {
 /** Eye, center, up and zoom. Given them, sets them */
 JSValue camera (const Call& call) {
     auto& camera = call.scene.getCamera ();
+    const auto [eye, center, up] = camera.getSceneView ();
     auto* zoom = call.scene.getLayer (0)->findProperty ("zoom");
     if (call.has (0)) {
 	const auto vector = [&] (const int index, glm::vec3 fallback) {
@@ -511,15 +516,13 @@ JSValue camera (const Call& call) {
 	    ScriptEngine::jsToDynamic (call.ctx, call.value (index), value);
 	    return value.getVec3 ();
 	};
-	camera.setScriptedView (
-	    vector (0, camera.getEye ()), vector (1, camera.getCenter ()), vector (2, camera.getUp ())
-	);
+	camera.setScriptedView (vector (0, eye), vector (1, center), vector (2, up));
 	zoom->update (static_cast<float> (call.number (3)), DynamicValue::UpdateSource::Script);
 	return JS_UNDEFINED;
     }
     JSValue result = JS_NewArray (call.ctx);
     uint32_t index = 0;
-    for (const auto& part : { camera.getEye (), camera.getCenter (), camera.getUp () }) {
+    for (const auto& part : { eye, center, up }) {
 	JS_SetPropertyUint32 (call.ctx, result, index++, call.engine.makeVector (glm::vec4 (part, 0.0f), 3));
     }
     JS_SetPropertyUint32 (call.ctx, result, index, JS_NewFloat64 (call.ctx, zoom->getFloat ()));

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <optional>
 
 #include "CameraView.h"
@@ -42,7 +43,9 @@ public:
     void setPerspectiveProjection (const float width, const float height);
     void setScriptedView (const glm::vec3& eye, const glm::vec3& center, const glm::vec3& up);
     /** Shows the scene from a camera layer, or as the scene itself says. The projection has to be set after */
-    void setLayerView (const std::optional<CameraView>& view) { m_layerView = view; }
+    void setLayerView (const std::optional<CameraView>& view);
+    /** The eye, center and up of the scene's own camera, whichever one shows it */
+    [[nodiscard]] std::array<glm::vec3, 3> getSceneView () const;
 
     /** Per frame: applies general.camerashake at the scene time (zero offset while it's off). */
     void update (float time);
@@ -73,6 +76,8 @@ private:
     [[nodiscard]] float getZoom () const;
 
     std::optional<CameraView> m_layerView;
+    /** Eye, center and up of the layer's view */
+    std::array<glm::vec3, 3> m_layerAxes = {};
 
     float m_width;
     float m_height;

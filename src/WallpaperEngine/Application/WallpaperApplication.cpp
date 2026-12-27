@@ -518,7 +518,8 @@ void WallpaperApplication::advancePlaylist (
 	this->ensureBrowserForProject (*project);
 	this->ensureAudioForProject (*project);
 
-	this->m_backgrounds[screen] = std::move (project);
+	// The scene that plays now still reads its project while it closes
+	const auto previous = std::exchange (this->m_backgrounds[screen], std::move (project));
 
 	const auto scalingIt = this->m_context.settings.general.screenScalings.find (screen);
 	const auto clampIt = this->m_context.settings.general.screenClamps.find (screen);

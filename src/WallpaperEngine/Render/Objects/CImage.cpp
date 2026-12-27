@@ -387,6 +387,7 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
 
 CImage::~CImage () {
     this->m_texture->decrementUsageCount ();
+    this->getScene ().releaseComposites (this->m_mainFBO, this->m_subFBO);
 
     // delete passes first as they depend on the image's data
     for (auto* pass : this->m_passes) {

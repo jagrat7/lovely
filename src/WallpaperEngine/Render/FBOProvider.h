@@ -19,6 +19,8 @@ public:
     );
     std::shared_ptr<CFBO> alias (const std::string& newName, const std::string& original);
     std::shared_ptr<CFBO> alias (const std::string& newName, const std::shared_ptr<CFBO>& original);
+    /** Lets go of a framebuffer, unless its name has gone to another one since */
+    void remove (const std::shared_ptr<const CFBO>& fbo);
     [[nodiscard]] std::shared_ptr<CFBO> find (const std::string& name) const;
 
     /**

@@ -327,7 +327,7 @@ bool CParticle::simulate () {
 
     const bool started = (g_Time - m_startWall) >= static_cast<float> (m_particle.startTime);
 
-    if (m_playing && dt > 0.0f && playbackRate > 0.0f) {
+    if (dt > 0.0f && playbackRate > 0.0f) {
 	m_dtReal = std::min (dt, 0.1f);
 	dt = m_dtReal * std::min (playbackRate, 1.0f);
 
@@ -439,7 +439,9 @@ void CParticle::update (float dt) {
 
     // Emit particles
     if (isChildSystem ()) {
-	emitAsChild (dt);
+	if (m_emitting) {
+	    emitAsChild (dt);
+	}
     } else {
 	const uint32_t emitStart = m_particleCount;
 	static const EmitContext rootCtx {};
@@ -865,13 +867,33 @@ float CParticle::worldSizeDivisor () const {
 }
 
 void CParticle::play () {
-    m_playing = true;
+    if (m_particleCount == 0 && !isChildSystem ()) {
+	// Emitters count how much they have made, so new ones start over
+	m_emitters.clear ();
+	setupEmitters ();
+    }
     m_emitting = true;
+    for (const auto& child : m_children) {
+	child->play ();
+    }
+}
+
+void CParticle::pause () {
+    m_emitting = false;
+    for (const auto& child : m_children) {
+	child->pause ();
+    }
 }
 
 void CParticle::stop () {
-    m_emitting = false;
+    pause ();
     resetPopulation ();
+}
+
+bool CParticle::isPlaying () const {
+    const auto lasts = [] (const ParticleEmitter& emitter) { return emitter.rate > 0.0f && emitter.duration <= 0.0f; };
+    return m_particleCount > 0 || (m_emitting && std::ranges::any_of (m_particle.emitters, lasts))
+	|| std::ranges::any_of (m_children, [] (const auto& child) { return child->m_particleCount > 0; });
 }
 
 void CParticle::resetPopulation () {
