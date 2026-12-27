@@ -350,6 +350,7 @@ void WallpaperApplication::ensureBrowserForProject (const Project& project) {
 	return;
     }
 
+    this->registerLaunchedWeb (project);
     this->ensureWebHelperClient ();
 }
 
@@ -777,6 +778,10 @@ WallpaperEngine::WebHelper::SpawnConfig WallpaperApplication::buildWebHelperSpaw
 void WallpaperApplication::setupBrowser () {
     this->m_webLibrary = this->enumerateWebBackgrounds ();
 
+    for (const auto& [_, project] : this->m_backgrounds) {
+	this->registerLaunchedWeb (*project);
+    }
+
     if (this->m_webLibrary.empty ()) {
 	return;
     }
@@ -794,6 +799,24 @@ void WallpaperApplication::setupBrowser () {
 
     if (anyWebProject) {
 	this->ensureWebHelperClient ();
+    }
+}
+
+void WallpaperApplication::registerLaunchedWeb (const Project& project) {
+    if (!project.wallpaper->is<Web> ()) {
+	return;
+    }
+
+    // a page made on this machine has no workshop id, and can be outside the library
+    const bool known = std::ranges::any_of (this->m_webLibrary, [&project] (const WebLibraryEntry& entry) -> bool {
+	return entry.workshopId == project.workshopId;
+    });
+
+    if (!known) {
+	this->m_webLibrary.push_back (
+	    { .workshopId = project.workshopId,
+	      .path = project.assetLocator->physicalPath ("project.json").parent_path () }
+	);
     }
 }
 

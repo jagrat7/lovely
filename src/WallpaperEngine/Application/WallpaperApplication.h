@@ -166,6 +166,11 @@ private:
      * create() and exits when the last one is destroyed.
      */
     void ensureWebHelperClient ();
+    /**
+     * Adds a web wallpaper being shown to the schemes the helper starts with, when it is not in the
+     * library: one made on this machine has no workshop id.
+     */
+    void registerLaunchedWeb (const Project& project);
     [[nodiscard]] WallpaperEngine::WebHelper::SpawnConfig buildWebHelperSpawnConfig () const;
     /**
      * Prepares desktop environment-related things (like render, window, fullscreen detector, etc)
