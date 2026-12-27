@@ -1,4 +1,5 @@
 #include "CModel.h"
+#include "PuppetModel.h"
 
 #include "WallpaperEngine/Data/Builders/UserSettingBuilder.h"
 #include "WallpaperEngine/Data/Model/DynamicValue.h"
@@ -73,127 +74,16 @@ void CModel::setup () {
 
 bool CModel::loadMesh () {
 
-    const auto stream = this->getScene ().getScene ().project.assetLocator->read (m_model.modelFile);
-    const std::vector<char> data { std::istreambuf_iterator<char> (*stream), std::istreambuf_iterator<char> () };
-
-    if (data.size () < 32 || std::memcmp (data.data (), "MDLV", 4) != 0) {
-	sLog.error ("Not an MDLV model: ", m_model.modelFile);
-	return false;
-    }
-
-    const size_t magicEnd = std::string_view (data.data (), data.size ()).find ('\0');
-    if (magicEnd == std::string_view::npos) {
-	sLog.error ("Unterminated MDLV magic in ", m_model.modelFile);
-	return false;
-    }
-
-    uint32_t mdlvVersion = 0;
-    if (magicEnd >= 8) {
-	for (size_t digit = 4; digit < 8; digit++) {
-	    const char c = data[digit];
-	    if (c < '0' || c > '9') {
-		mdlvVersion = 0;
-		break;
-	    }
-	    mdlvVersion = mdlvVersion * 10 + static_cast<uint32_t> (c - '0');
-	}
-    }
-
-    size_t offset = magicEnd + 1 + 2 * sizeof (uint32_t);
-    // a magic string ending near EOF puts this read past the buffer; the minimum-size
-    // check above bounds data.size(), not magicEnd
-    if (offset + sizeof (uint32_t) > data.size ()) {
-	sLog.error ("Truncated MDLV header in ", m_model.modelFile);
-	return false;
-    }
-    uint32_t submeshCount = 0;
-    std::memcpy (&submeshCount, data.data () + offset, sizeof (submeshCount));
-    offset += sizeof (uint32_t);
-
-    if (submeshCount == 0 || submeshCount > 16) {
-	sLog.error ("Unexpected submesh count ", submeshCount, " in ", m_model.modelFile);
-	return false;
-    }
-
-    const auto readU32 = [&data, &offset] (uint32_t& out) -> bool {
-	if (offset + sizeof (uint32_t) > data.size ()) {
-	    return false;
-	}
-	std::memcpy (&out, data.data () + offset, sizeof (out));
-	offset += sizeof (uint32_t);
-	return true;
-    };
-
     GLint prevVAO = 0;
     glGetIntegerv (GL_VERTEX_ARRAY_BINDING, &prevVAO);
-
-    for (uint32_t index = 0; index < submeshCount; index++) {
-	// the previous record's fixed-size skip is unchecked, so offset can sit past EOF
-	// here; data.size() - offset would then underflow to a huge scan length
-	if (offset >= data.size ()) {
-	    sLog.error ("Truncated submesh record ", index, " in ", m_model.modelFile);
-	    return false;
-	}
-	const auto* nameEnd = static_cast<const char*> (std::memchr (data.data () + offset, 0, data.size () - offset));
-	if (nameEnd == nullptr) {
-	    sLog.error ("Unterminated submesh material name in ", m_model.modelFile);
-	    return false;
-	}
-	offset = (nameEnd - data.data ()) + 1;
-	offset += sizeof (uint32_t) + 6 * sizeof (float); // [u32 0][bounds]
-
-	uint32_t vertexTag = 0;
-	size_t vertexStride = 48;
-	GLuint uvOffset = 40;
-	if (!readU32 (vertexTag)) {
-	    sLog.error ("Bad vertex tag in submesh ", index, " of ", m_model.modelFile);
-	    return false;
-	}
-	if (vertexTag == 0x0180000fu) {
-	    vertexStride = 80;
-	    uvOffset = 72;
-	} else if (vertexTag == 0u && mdlvVersion != 0 && mdlvVersion < 16) {
-	    vertexStride = 52;
-	    uvOffset = 44;
-	} else if (vertexTag != 15u) {
-	    sLog.error ("Unsupported MDLV vertex layout tag ", vertexTag, " in ", m_model.modelFile);
-	    return false;
-	}
-
-	uint32_t vertexBytes = 0;
-	if (!readU32 (vertexBytes) || vertexBytes == 0 || vertexBytes % vertexStride != 0
-	    || offset + vertexBytes > data.size ()) {
-	    sLog.error ("Bad vertex block in submesh ", index, " of ", m_model.modelFile);
-	    return false;
-	}
-	const size_t verticesOffset = offset;
-	offset += vertexBytes;
-
-	uint32_t indexBytes = 0;
-	if (!readU32 (indexBytes) || indexBytes == 0 || indexBytes % (sizeof (uint16_t) * 3) != 0
-	    || offset + indexBytes > data.size ()) {
-	    sLog.error ("Bad index block in submesh ", index, " of ", m_model.modelFile);
-	    return false;
-	}
-	const size_t indicesOffset = offset;
-	offset += indexBytes;
-
-	const size_t vertexCount = vertexBytes / vertexStride;
-	const auto indexCount = static_cast<GLsizei> (indexBytes / sizeof (uint16_t));
-
-	const auto* indices = reinterpret_cast<const uint16_t*> (data.data () + indicesOffset);
-	for (GLsizei i = 0; i < indexCount; i++) {
-	    if (indices[i] >= vertexCount) {
-		sLog.error ("Invalid mesh index ", indices[i], " in submesh ", index, " of ", m_model.modelFile);
-		return false;
-	    }
-	}
-
+    const auto& meshes = m_model.geometry->meshes;
+    for (size_t index = 0; index < meshes.size (); ++index) {
+	const auto& mesh = meshes[index];
 	Submesh submesh {};
-	submesh.indexCount = indexCount;
-	submesh.stride = static_cast<GLsizei> (vertexStride);
-	submesh.uvOffset = uvOffset;
-	// submesh 0 uses the object's material (also the renderable's); the rest carry their own
+	submesh.meshIndex = index;
+	submesh.indexCount = static_cast<GLsizei> (mesh.indices.size ());
+	submesh.stride = sizeof (PuppetModel::Vertex);
+	submesh.uvOffset = offsetof (PuppetModel::Vertex, uv);
 	submesh.material = nullptr;
 	if (index == 0) {
 	    submesh.material = m_model.material.get ();
@@ -212,13 +102,18 @@ bool CModel::loadMesh () {
 
 	glBindVertexArray (submesh.vao);
 	glBindBuffer (GL_ARRAY_BUFFER, submesh.vbo);
-	glBufferData (GL_ARRAY_BUFFER, vertexBytes, data.data () + verticesOffset, GL_STATIC_DRAW);
+	glBufferData (
+	    GL_ARRAY_BUFFER, mesh.vertices.size () * submesh.stride, mesh.vertices.data (),
+	    mesh.weights.empty () ? GL_STATIC_DRAW : GL_DYNAMIC_DRAW
+	);
 	glBindBuffer (GL_ELEMENT_ARRAY_BUFFER, submesh.ebo);
-	glBufferData (GL_ELEMENT_ARRAY_BUFFER, indexBytes, data.data () + indicesOffset, GL_STATIC_DRAW);
+	glBufferData (
+	    GL_ELEMENT_ARRAY_BUFFER, mesh.indices.size () * sizeof (uint16_t), mesh.indices.data (), GL_STATIC_DRAW
+	);
 
 	sLog.debug (
-	    "Model ", m_model.modelFile, " submesh ", index, ": ", vertexCount, " vertices, ", indexCount / 3,
-	    " triangles"
+	    "Model ", m_model.modelFile, " submesh ", index, ": ", mesh.vertices.size (), " vertices, ",
+	    submesh.indexCount / 3, " triangles"
 	);
 
 	m_submeshes.push_back (std::move (submesh));
@@ -423,7 +318,64 @@ glm::vec3 CModel::effectiveAngles () const {
     };
 }
 
+// Shadows and color share the same deformed vertex buffer, even with several cascades.
+void CModel::updatePose () {
+    const auto& model = *m_model.geometry;
+    if (!model.hasAnimation () || m_model.animationLayers.empty () || m_poseTime == g_Time) {
+	return;
+    }
+    m_poseTime = g_Time;
+    std::vector<PuppetModel::ActiveLayer> layers;
+    for (const auto& layer : m_model.animationLayers) {
+	if (!layer->visible->value->getBool ()) {
+	    continue;
+	}
+	const auto* clip = model.findClip (static_cast<uint32_t> (layer->animation->value->getInt ()));
+	if (clip) {
+	    layers.push_back (
+		{ clip, layer->rate->value->getFloat (), layer->blend->value->getFloat (), layer->additive,
+		  layer->blendIn, layer->blendOut, layer->blendTime, layer->frame->value->getFloat () }
+	    );
+	}
+    }
+    std::vector<glm::mat4> skin;
+    model.evaluateSkinning (layers, g_Time, skin);
+    for (const auto& part : m_submeshes) {
+	const auto& mesh = model.meshes[part.meshIndex];
+	if (mesh.weights.empty ()) {
+	    continue;
+	}
+	auto vertices = mesh.vertices;
+	for (size_t i = 0; i < vertices.size (); ++i) {
+	    glm::mat4 transform (0);
+	    float total = 0;
+	    for (int j = 0; j < 4; ++j) {
+		const auto joint = mesh.joints[i][j];
+		const float weight = mesh.weights[i][j];
+		if (weight > 0 && joint < skin.size ()) {
+		    transform += weight * skin[joint];
+		    total += weight;
+		}
+	    }
+	    if (total == 0) {
+		continue;
+	    }
+	    transform /= total;
+	    auto& v = vertices[i];
+	    v.position = transform * glm::vec4 (v.position, 1);
+	    const glm::mat3 linear (transform);
+	    if (std::abs (glm::determinant (linear)) > 1e-8f) {
+		v.normal = glm::normalize (glm::inverseTranspose (linear) * v.normal);
+		v.tangent = glm::vec4 (glm::normalize (linear * glm::vec3 (v.tangent)), v.tangent.w);
+	    }
+	}
+	glBindBuffer (GL_ARRAY_BUFFER, part.vbo);
+	glBufferSubData (GL_ARRAY_BUFFER, 0, vertices.size () * sizeof (PuppetModel::Vertex), vertices.data ());
+    }
+}
+
 void CModel::updateMatrices () {
+    updatePose ();
     const auto& cam = this->getScene ().getCamera ();
     const float sceneW = cam.getWidth ();
     const float sceneH = cam.getHeight ();

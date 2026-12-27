@@ -17,6 +17,9 @@
 #include "WallpaperEngine/Data/Utils/TypeCaster.h"
 #include <memory>
 
+namespace WallpaperEngine::Render::Objects {
+class PuppetModel;
+}
 namespace WallpaperEngine::Data::Model {
 using namespace WallpaperEngine::Data::Utils;
 
@@ -98,6 +101,11 @@ struct ImageAnimationLayer {
     UserSettingUniquePtr animation;
     /** Add frame-relative motion to the shared layer pose instead of overriding it */
     bool additive;
+    /** Fade in when it starts and out at its ends, over `blendTime` seconds */
+    bool blendIn, blendOut;
+    float blendTime;
+    /** Holds a frame, from 0 up; an editor's preview sets it, scenes have no such field */
+    UserSettingUniquePtr frame;
 };
 
 struct ImageData {
@@ -680,6 +688,8 @@ struct ModelObjectData {
     UserSettingUniquePtr alpha;
     UserSettingUniquePtr color;
     std::string modelFile;
+    std::shared_ptr<Render::Objects::PuppetModel> geometry;
+    std::vector<ImageAnimationLayerUniquePtr> animationLayers;
     /** Material of the FIRST submesh (also the renderable's material) */
     MaterialUniquePtr material;
     /** Materials of submeshes 1..N-1 (multi-submesh .mdl; empty for single-mesh models) */
