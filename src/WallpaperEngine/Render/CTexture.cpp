@@ -735,8 +735,12 @@ void CTexture::setupOpenGLParameters (const uint32_t textureID) const {
 	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     } else {
-	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+	const auto wrap = [this] (const uint32_t clamp, const uint32_t mirror) {
+	    const bool mirrored = (this->m_header->flags & mirror) != 0;
+	    return (this->m_header->flags & clamp) != 0 ? GL_CLAMP_TO_EDGE : mirrored ? GL_MIRRORED_REPEAT : GL_REPEAT;
+	};
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap (TextureFlags_ClampU, TextureFlags_MirrorU));
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap (TextureFlags_ClampV, TextureFlags_MirrorV));
     }
 
     if (this->m_header->flags & TextureFlags_NoInterpolation) {

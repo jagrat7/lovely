@@ -648,6 +648,7 @@ std::string ShaderUnit::generateLightingV1 () const {
 	   << "uniform vec4 lwe_LitTubeEndExpB[" << slots << "];\n"
 	   << "uniform vec4 lwe_LitTubeColor[" << slots << "];\n"
 	   << "\n"
+	   << "#define LWE_PROBE " << (getenv ("LWE_SHADOWPROBE") != nullptr ? getenv ("LWE_SHADOWPROBE") : "0") << "\n"
 	   << R"(// distance from the light a depth in its view stands for
 float lweShadowDistance(float depth, vec2 range) {
     if (range.y <= 0.0) return depth;
@@ -664,6 +665,9 @@ float lweShadowBias(float depth, vec2 range, float share) {
 // how much light reaches a point of a cell of the atlas: a 3x3 filter, or with soft shadows one as wide as
 // what casts the shadow is far off
 float lweShadowSample(vec4 cell, vec2 at, float depth, vec2 range) {
+#if defined(RECEIVESHADOWS) && !RECEIVESHADOWS
+    return 1.0;
+#endif
     vec2 texel = 1.0 / vec2(textureSize(lwe_ShadowDepth, 0));
     vec2 low = cell.xy + texel;
     vec2 high = cell.xy + cell.zw - texel;
@@ -711,6 +715,23 @@ float lweShadowIn(vec3 worldPos, int feature) {
     return lweShadowSample(lwe_ShadowTransform[feature], ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5, lwe_ShadowRange[feature].xy);
 }
 float lweShadowFeatureFactor(vec3 worldPos, int feature) {
+#if LWE_PROBE
+    vec4 pclip = lwe_ShadowMatrix[max(feature, 0)] * vec4(worldPos, 1.0);
+    vec3 pndc = pclip.xyz / max(pclip.w, 1e-6);
+    vec4 pcell = lwe_ShadowTransform[max(feature, 0)];
+    float praw = texture(lwe_ShadowDepth, pcell.xy + (pndc.xy * 0.5 + 0.5) * pcell.zw).r;
+#if LWE_PROBE == 1
+    return feature < 0 ? 1.0 : 0.0;
+#elif LWE_PROBE == 2
+    return lwe_ShadowRange[max(feature, 0)].y > 0.0 ? 0.0 : 1.0;
+#elif LWE_PROBE == 3
+    return any(greaterThan(abs(pndc), vec3(0.99))) ? 1.0 : 0.0;
+#elif LWE_PROBE == 4
+    return praw < pndc.z * 0.5 + 0.4999 ? 0.0 : 1.0;
+#else
+    return praw >= 1.0 ? 0.0 : 1.0;
+#endif
+#endif
     float shadow = lweShadowIn(worldPos, feature);
     return shadow < 0.0 ? 1.0 : shadow;
 }

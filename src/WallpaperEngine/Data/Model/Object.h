@@ -707,6 +707,39 @@ inline const Image* effectImage (const Object& object) {
     return dynamic_cast<const Image*> (&object);
 }
 
+/** A flat picture in a 3D scene that turns towards the viewer. */
+struct SpriteData {
+    MaterialUniquePtr material;
+    /** Its width before the layer's scale; its height follows its picture */
+    UserSettingUniquePtr size;
+    UserSettingUniquePtr color;
+    UserSettingUniquePtr alpha;
+    UserSettingUniquePtr brightness;
+    /** 0 faces the screen, 1 turns about `axis` only, 2 faces along it */
+    UserSettingUniquePtr orientation;
+    UserSettingUniquePtr axis;
+    /** The point of the picture that is where the layer is */
+    UserSettingUniquePtr pivot;
+    /** Degrees, about where it faces */
+    UserSettingUniquePtr rotation;
+    /** `axis` stays put when the layer turns */
+    bool worldSpace = true;
+    /** Goes where the camera goes, as if infinitely far */
+    bool cameraRelative = false;
+    /** Its top points to the middle of the screen */
+    bool towardsCenter = false;
+    /** Shrinks and fades as models cover it */
+    bool occlusion = true;
+    UserSettingUniquePtr occlusionScale;
+};
+
+class SpriteObject : public Object, public SpriteData {
+public:
+    explicit SpriteObject (ObjectData data, SpriteData spriteData) noexcept :
+	Object (std::move (data)), SpriteData (std::move (spriteData)) { };
+    ~SpriteObject () override = default;
+};
+
 /** One shot of a camera. A channel without keys keeps the camera's own value. */
 struct CameraPath {
     std::string id;

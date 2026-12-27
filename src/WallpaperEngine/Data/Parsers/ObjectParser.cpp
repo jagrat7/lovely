@@ -97,6 +97,27 @@ ObjectUniquePtr ObjectParser::parse (const JSON& it, const Project& project) {
 	}
     } else if (lightIt != it.end () && lightIt->is_string ()) {
 	return parseLight (it, project, std::move (basedata));
+    } else if (const auto sprite = it.optional ("sprite"); sprite.has_value () && sprite->is_string ()) {
+	const auto& properties = project.properties;
+	return std::make_unique<SpriteObject> (
+	    std::move (basedata),
+	    SpriteData {
+		.material = MaterialParser::load (project, *sprite),
+		.size = it.user ("size", properties, 1.0f),
+		.color = it.color ("color", properties, Builders::ColorBuilder::White),
+		.alpha = it.user ("alpha", properties, 1.0f),
+		.brightness = it.user ("brightness", properties, 1.0f),
+		.orientation = it.user ("orientation", properties, 0),
+		.axis = it.user ("axis", properties, glm::vec3 (0.0f, 1.0f, 0.0f)),
+		.pivot = it.user ("pivot", properties, glm::vec2 (0.5f)),
+		.rotation = it.user ("rotation", properties, 0.0f),
+		.worldSpace = it.optional ("worldspace", true),
+		.cameraRelative = it.optional ("camerarelative", false),
+		.towardsCenter = it.optional ("orienttowardsscreencenter", false),
+		.occlusion = it.optional ("occlusion", true),
+		.occlusionScale = it.user ("occlusiontestscale", properties, 1.0f),
+	    }
+	);
     } else if (const auto camera = it.optional ("camera"); camera.has_value () && camera->is_string ()) {
 	return CameraParser::parse (it, project, std::move (basedata));
     } else if (shapeIt != it.end ()) {

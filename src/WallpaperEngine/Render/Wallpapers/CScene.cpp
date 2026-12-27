@@ -5,6 +5,7 @@
 #include "WallpaperEngine/Render/Objects/CModel.h"
 #include "WallpaperEngine/Render/Objects/CParticle.h"
 #include "WallpaperEngine/Render/Objects/CSound.h"
+#include "WallpaperEngine/Render/Objects/CSprite.h"
 #include "WallpaperEngine/Render/Objects/CText.h"
 #include "WallpaperEngine/Render/Objects/Effects/EngineUniforms.h"
 
@@ -160,11 +161,9 @@ CScene::CScene (
 
     if (scene->camera.projection.isPerspective) {
 	this->m_camera->setPerspectiveProjection (width, height);
-	if (std::ranges::any_of (scene->objects, [] (const auto& object) { return object->template is<Light> (); })) {
-	    this->m_lighting = std::make_unique<SceneLighting> (
+	this->m_lighting = std::make_unique<SceneLighting> (
 		*this, LightingQuality::named (context.getApp ().getContext ().settings.render.quality.lighting)
-	    );
-	}
+	);
     } else {
 	this->m_camera->setOrthogonalProjection (width, height);
     }
@@ -193,6 +192,8 @@ CScene::CScene (
     this->_rt_shadowAtlas
 	= this->create ("_rt_shadowAtlas", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { 1, 1 }, { 1, 1 });
     this->alias ("_alias_lightCookie", "_rt_shadowAtlas");
+    // stands in by name: a pass that fades near what is behind it reads the lighting's own depth
+    this->create ("_rt_FullDepthBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { 1, 1 }, { 1, 1 });
 
     // set clear color
     const glm::vec3 clearColor = scene->colors.clear->value->getVec3 ();
@@ -1180,6 +1181,8 @@ Render::CObject* CScene::dispatchObjectType (const Object& object) {
 	// properties (color/intensity/transforms) tick
 	this->m_lights.push_back (object.as<Light> ());
 	renderObject = new Objects::CLight (*this, *object.as<Light> ());
+    } else if (object.is<SpriteObject> ()) {
+	renderObject = new Objects::CSprite (*this, *object.as<SpriteObject> ());
     } else if (object.is<CameraObject> ()) {
 	auto* camera = new Objects::CCamera (*this, *object.as<CameraObject> ());
 	this->m_cameras.push_back (camera);

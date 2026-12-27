@@ -150,6 +150,8 @@ private:
 	glm::vec4 rotation = { 0.0f, 0.0f, 0.0f, 0.0f };
     };
 
+    /** Fades where it comes near the models behind it */
+    bool m_blendsSoftly = false;
     static constexpr int LIGHT_SLOTS = 32;
     static constexpr int POINT_SHADOWS = 4;
     /** What the shaders from before LightingV1 take */

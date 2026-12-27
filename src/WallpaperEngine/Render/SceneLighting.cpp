@@ -354,7 +354,10 @@ void SceneLighting::drawFullscreen () const {
 }
 
 void SceneLighting::prepare (const std::vector<Beam>& beams) {
-    if (this->m_quality.ambientSlices <= 0 && (beams.empty () || this->m_quality.volumetricSteps <= 0)) {
+    const float near = std::max (this->m_scene.getCamera ().getNearZ (), 0.01f);
+    const float far = std::max (this->m_scene.getCamera ().getFarZ (), near + 1.0f);
+    this->m_depthParams = { near - far, far, 0.0f, near * far };
+    if (!this->m_needsDepth && this->m_quality.ambientSlices <= 0 && (beams.empty () || this->m_quality.volumetricSteps <= 0)) {
 	return;
     }
 

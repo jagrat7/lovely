@@ -254,6 +254,14 @@ void CModel::setupPass (Submesh& submesh) {
 	);
     }
 
+    if (const GLint color = glGetAttribLocation (program, "a_Color4u"); color >= 0) {
+	glEnableVertexAttribArray (color);
+	glVertexAttribPointer (
+	    color, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+	    reinterpret_cast<void*> (static_cast<uintptr_t> (offsetof (PuppetModel::Vertex, color)))
+	);
+    }
+
     glBindVertexArray (prevVAO);
 
     Submesh* self = &submesh;

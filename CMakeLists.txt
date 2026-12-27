@@ -507,6 +507,7 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Objects/PuppetModel.cpp
     src/WallpaperEngine/Render/Objects/CModel.h
     src/WallpaperEngine/Render/Objects/CCamera.cpp
+    src/WallpaperEngine/Render/Objects/CSprite.cpp
     src/WallpaperEngine/Render/Objects/CLight.cpp
     src/WallpaperEngine/Render/CameraSequence.cpp
     src/WallpaperEngine/Render/MotionPlayer.cpp
