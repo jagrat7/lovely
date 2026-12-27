@@ -175,6 +175,7 @@ TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, O
 	    .limitrows = it.optional ("limitrows", false),
 	    .maxrows = it.optional ("maxrows", 1),
 	    .limituseellipsis = it.optional ("limituseellipsis", false),
+	    .perspective = it.optional ("perspective", false),
 	}
     );
 }

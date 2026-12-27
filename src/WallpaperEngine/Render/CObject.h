@@ -1,5 +1,6 @@
 #pragma once
 
+#include <glm/mat3x3.hpp>
 #include <string>
 
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
@@ -24,7 +25,25 @@ public:
     [[nodiscard]] int getId () const;
     [[nodiscard]] const Object& getObject () const;
 
+protected:
+    struct ResolvedTransform {
+	glm::vec3 origin;
+	glm::vec3 scale;
+	/** In scene.json's y-up space */
+	glm::mat3 rotation;
+    };
+
+    [[nodiscard]] ResolvedTransform resolveTransform (const WallpaperEngine::Data::Model::Object& object) const;
+
+    [[nodiscard]] glm::mat4 layerProjection (bool perspective) const;
+
 private:
+    /**
+     * Computes the object's own transform (origin/scale/rotation) without walking the
+     * parent chain. Used as the per-node step of resolveTransform.
+     */
+    [[nodiscard]] static ResolvedTransform localTransform (const WallpaperEngine::Data::Model::Object& object);
+
     Wallpapers::CScene& m_scene;
     const Object& m_object;
 };

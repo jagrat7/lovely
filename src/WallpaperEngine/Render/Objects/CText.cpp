@@ -1,4 +1,5 @@
 #include "CText.h"
+#include "Effects/EngineUniforms.h"
 
 #include <algorithm>
 #include <cmath>
@@ -83,6 +84,7 @@ CText::CText (Wallpapers::CScene& scene, const Text& text) :
     this->registerProperty ("color", *text.color->value);
     this->registerProperty ("alpha", *text.alpha->value);
     this->registerProperty ("origin", *text.origin->value);
+    this->registerProperty ("angles", *text.groupAngles->value);
     this->registerProperty ("scale", *text.scale->value);
     this->registerProperty ("visible", *text.visible->value);
     this->registerProperty ("pointSize", *text.pointSize->value);
@@ -544,28 +546,8 @@ void CText::render () {
 
     const glm::vec4 color = m_text.color->value->getVec4 ();
     const float alpha = m_text.alpha->value->getFloat ();
-    const glm::vec3 scale = m_text.scale->value->getVec3 ();
-
-    glm::vec3 origin = m_text.origin->value->getVec3 ();
-    {
-	std::optional<int> parentId = m_text.parent;
-	for (int depth = 0; parentId.has_value () && depth < 8; depth++) {
-	    const auto parent = std::ranges::find_if (this->getScene ().getScene ().objects, [&] (const auto& o) {
-		return o->id == *parentId;
-	    });
-	    if (parent == this->getScene ().getScene ().objects.end ()) {
-		break;
-	    }
-	    const glm::vec3 pOrigin = (*parent)->origin->value->getVec3 ();
-	    const glm::vec3 pScale = (*parent)->groupScale->value->getVec3 ();
-	    const float pAngle = (*parent)->groupAngles->value->getVec3 ().z;
-	    const float c = std::cos (pAngle), sn = std::sin (pAngle);
-	    const glm::vec2 scaled = { origin.x * pScale.x, origin.y * pScale.y };
-	    origin = { pOrigin.x + scaled.x * c - scaled.y * sn, pOrigin.y + scaled.x * sn + scaled.y * c,
-		       pOrigin.z + origin.z };
-	    parentId = (*parent)->parent;
-	}
-    }
+    const auto transform = resolveTransform (m_text);
+    const auto& origin = transform.origin;
 
     static const bool s_textDump = getenv ("LWE_LIGHTDUMP") != nullptr;
     static int s_textDumpCount = 0;
@@ -588,11 +570,9 @@ void CText::render () {
     };
 
     glm::mat4 model = glm::translate (glm::mat4 (1.0f), gl_origin);
-    model = glm::scale (model, scale);
-
-    const auto& cam = getScene ().getCamera ();
-    const glm::mat4 view = cam.isOrthogonal () ? cam.getLookAt () : glm::mat4 (1.0f);
-    const glm::mat4 mvp = cam.getScreenProjection () * view * model;
+    model *= Effects::EngineUniforms::rotationAbout (glm::vec3 (0.0f), transform.rotation);
+    model = glm::scale (model, transform.scale);
+    const glm::mat4 mvp = layerProjection (m_text.perspective) * model;
 
     glDisable (GL_DEPTH_TEST);
     glDisable (GL_CULL_FACE);

@@ -645,6 +645,7 @@ struct TextData {
     bool limitrows;
     int maxrows;
     bool limituseellipsis;
+    bool perspective = false;
 };
 
 class Text : public Object, public TextData {

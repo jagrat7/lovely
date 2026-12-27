@@ -70,24 +70,9 @@ protected:
     void updateScreenSpacePosition ();
     [[nodiscard]] glm::mat4 buildScreenViewProjection () const;
 
-    struct ResolvedTransform {
-	glm::vec3 origin;
-	glm::vec3 scale;
-	/** In scene.json's y-up space */
-	glm::mat3 rotation;
-    };
-
-    [[nodiscard]] ResolvedTransform resolveTransform (const WallpaperEngine::Data::Model::Object& object) const;
-
     [[nodiscard]] glm::vec3 toClassicLightSpace (const glm::vec3& litSpacePos) const override;
     [[nodiscard]] glm::vec3 toClassicLightSpaceLocal (const glm::vec3& litSpacePos) const override;
     [[nodiscard]] float classicLocalRadianceScale () const override;
-
-    /**
-     * Computes the object's own transform (origin/scale/rotation) without walking the
-     * parent chain. Used as the per-node step of resolveTransform.
-     */
-    [[nodiscard]] static ResolvedTransform localTransform (const WallpaperEngine::Data::Model::Object& object);
 
 private:
     bool loadPuppetMesh (const glm::vec2& size);
