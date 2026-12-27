@@ -112,6 +112,7 @@ private:
     bool m_isShape = false;
     std::vector<GLfloat> m_puppetRawPositions = {};
 
+    PuppetModel::Simulation m_simulation;
     std::optional<PuppetModel> m_puppetModel = std::nullopt;
     struct PuppetLayerBinding {
 	const PuppetModel::Clip* clip;

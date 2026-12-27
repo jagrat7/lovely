@@ -2,6 +2,7 @@
 #include "EffectParser.h"
 #include "MaterialParser.h"
 #include "ModelParser.h"
+#include "WallpaperEngine/Render/Objects/PuppetModel.h"
 
 #include "ShaderConstantParser.h"
 #include "TextureParser.h"
@@ -262,49 +263,19 @@ TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, O
 
 ModelObjectUniquePtr
 ObjectParser::parseModelObject (const JSON& it, const Project& project, ObjectData base, const std::string& modelFile) {
-    // The binary .mdl names its own material: MDLV00xx magic (9 bytes), two u32s,
-    // a u32 material count, then null-terminated material paths (Earth.mdl: 1 entry).
-    const auto data = project.assetLocator->readString (modelFile);
-
-    if (data.size () < 32 || data.compare (0, 4, "MDLV") != 0) {
-	sLog.exception ("Not an MDLV model file: ", modelFile);
+    using WallpaperEngine::Render::Objects::PuppetModel;
+    const auto stream = project.assetLocator->read (modelFile);
+    const std::vector<char> data { std::istreambuf_iterator<char> (*stream), std::istreambuf_iterator<char> () };
+    std::string error;
+    auto parsed = PuppetModel::parse (data, error, true);
+    if (!parsed) {
+	sLog.exception ("Invalid model ", modelFile, ": ", error);
     }
-
-    uint32_t submeshCount = 0;
-    std::memcpy (&submeshCount, data.data () + 17, sizeof (submeshCount));
-
-    if (submeshCount == 0 || submeshCount > 16) {
-	sLog.exception ("Unexpected submesh count ", submeshCount, " in model ", modelFile);
-    }
-
     std::vector<std::string> materialPaths;
-    size_t offset = 21;
-    for (uint32_t i = 0; i < submeshCount; i++) {
-	const size_t nameEnd = data.find ('\0', offset);
-	if (nameEnd == std::string::npos) {
-	    sLog.exception ("Unterminated material name in model ", modelFile);
-	}
-	materialPaths.push_back (data.substr (offset, nameEnd - offset));
-	offset = nameEnd + 1;
-
-	// skip [u32 0][bounds 6f][u32 15] then both data blocks to reach the next record
-	offset += sizeof (uint32_t) + 6 * sizeof (float) + sizeof (uint32_t);
-	if (offset + sizeof (uint32_t) > data.size ()) {
-	    sLog.exception ("Truncated submesh record in model ", modelFile);
-	}
-	uint32_t blockBytes = 0;
-	std::memcpy (&blockBytes, data.data () + offset, sizeof (blockBytes));
-	offset += sizeof (uint32_t) + blockBytes;
-	if (offset + sizeof (uint32_t) > data.size ()) {
-	    sLog.exception ("Truncated submesh vertices in model ", modelFile);
-	}
-	std::memcpy (&blockBytes, data.data () + offset, sizeof (blockBytes));
-	offset += sizeof (uint32_t) + blockBytes;
-	if (offset > data.size ()) {
-	    sLog.exception ("Truncated submesh indices in model ", modelFile);
-	}
+    for (const auto& mesh : parsed->meshes) {
+	materialPaths.push_back (mesh.material);
     }
-
+    const auto layers = it.optional ("animationlayers");
     const auto& properties = project.properties;
 
     std::unique_ptr<PropertyAnimation> anglesAnimation;
@@ -346,6 +317,9 @@ ObjectParser::parseModelObject (const JSON& it, const Project& project, ObjectDa
 	    .alpha = it.user ("alpha", properties, 1.0f),
 	    .color = it.color ("color", properties, Builders::ColorBuilder::White),
 	    .modelFile = modelFile,
+	    .geometry = std::make_shared<PuppetModel> (std::move (*parsed)),
+	    .animationLayers
+	    = layers ? parseAnimationLayers (*layers, project) : std::vector<ImageAnimationLayerUniquePtr> {},
 	    .material = MaterialParser::load (project, materialPaths.front ()),
 	    .extraMaterials = std::move (extraMaterials),
 	    .perspective = it.optional ("perspective", false),
@@ -545,6 +519,10 @@ ImageAnimationLayerUniquePtr ObjectParser::parseAnimationLayer (const JSON& it, 
 	.blend = it.user ("blend", properties, 1.0f),
 	.animation = it.user ("animation", properties, 0),
 	.additive = it.optional ("additive", true),
+	.blendIn = it.optional ("blendin", false),
+	.blendOut = it.optional ("blendout", false),
+	.blendTime = it.optional ("blendtime", 0.5f),
+	.frame = it.user ("lweframe", properties, -1.0f),
     });
 }
 

@@ -493,8 +493,8 @@ void CImage::uploadPuppetPositions (const std::vector<GLfloat>& raw, const glm::
 }
 
 void CImage::updatePuppetAnimation () {
-    if (!this->m_hasPuppetMesh || !this->m_puppetModel.has_value () || this->m_puppetLayers.empty ()
-	|| !this->m_puppetModel->hasAnimation ()) {
+    if (!this->m_hasPuppetMesh || !this->m_puppetModel.has_value ()
+	|| (!m_puppetModel->simulated && (m_puppetLayers.empty () || !m_puppetModel->hasAnimation ()))) {
 	return;
     }
 
@@ -509,12 +509,21 @@ void CImage::updatePuppetAnimation () {
 		.rate = binding.layer->rate->value->getFloat (),
 		.blend = binding.layer->blend->value->getFloat (),
 		.additive = binding.layer->additive,
+		.blendIn = binding.layer->blendIn,
+		.blendOut = binding.layer->blendOut,
+		.blendTime = binding.layer->blendTime,
+		.frame = binding.layer->frame->value->getFloat (),
 	    }
 	);
     }
 
+    const auto place = this->resolveTransform (this->getImage ());
+    auto object = glm::translate (glm::mat4 (1.0f), glm::vec3 (glm::vec2 (place.origin), 0.0f));
+    object = glm::rotate (object, place.angle, glm::vec3 (0, 0, 1));
+    object = glm::scale (object, glm::vec3 (glm::vec2 (place.scale), 1.0f));
     this->m_puppetModel->evaluateSkinning (
-	this->m_puppetActiveScratch, static_cast<double> (g_Time), this->m_puppetSkinMatrices
+	this->m_puppetActiveScratch, static_cast<double> (g_Time), this->m_puppetSkinMatrices,
+	m_puppetModel->simulated ? &m_simulation : nullptr, object
     );
     this->m_puppetModel->skinPositions (this->m_puppetSkinMatrices, this->m_puppetSkinnedPositions);
 
