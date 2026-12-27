@@ -98,12 +98,10 @@ private:
     bool loadSystemFont ();
     // Sets the font to the layer's point size; true when that changed it
     bool applyPointSize ();
-    void initScriptLayer ();
 
     const Text& m_text;
     std::string m_lastRenderedText;
     float m_pointSize = 0.0f;
-    Scripting::ScriptLayerHandle m_layerHandle = Scripting::kInvalidLayerHandle;
 
     FT_Library m_ftLibrary = nullptr;
     FT_Face m_ftFace = nullptr;

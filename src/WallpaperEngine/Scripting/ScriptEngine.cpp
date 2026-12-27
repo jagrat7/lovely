@@ -110,7 +110,7 @@ JSValue ScriptEngine::dynamicToJs (DynamicValue& value) const {
     }
 }
 
-static void jsToDynamicValue (JSContext* ctx, JSValue val, DynamicValue& source) {
+static void jsToDynamicValue (JSContext* ctx, JSValue val, DynamicValue& source, ScriptEngine::LoadedModule& module) {
     if (JS_IsException (val)) {
 	return;
     }
@@ -120,6 +120,20 @@ static void jsToDynamicValue (JSContext* ctx, JSValue val, DynamicValue& source)
 
     if (tag == JS_TAG_UNDEFINED || tag == JS_TAG_UNINITIALIZED || tag == JS_TAG_NULL) {
 	return;
+    }
+
+    const auto type = source.getType ();
+    const auto mismatch = [&] () {
+	if (!module.reportedTypeError) {
+	    module.reportedTypeError = true;
+	    sLog.error (
+		"ScriptEngine [", module.key, "]: Returned the wrong type for this property. Value left unchanged."
+	    );
+	}
+    };
+
+    if (type != DynamicValue::Null && JS_IsString (val) != (type == DynamicValue::String)) {
+	return mismatch ();
     }
 
     if (tag == JS_TAG_INT) {
@@ -139,7 +153,7 @@ static void jsToDynamicValue (JSContext* ctx, JSValue val, DynamicValue& source)
 
     if (tag == JS_TAG_STRING) {
 	const char* str = JS_ToCString (ctx, val);
-	source.update (str == nullptr ? "" : str, DynamicValue::UpdateSource::Script);
+	source.update (std::string (str == nullptr ? "" : str), DynamicValue::UpdateSource::Script);
 	JS_FreeCString (ctx, str);
 	return;
     }
@@ -158,25 +172,31 @@ static void jsToDynamicValue (JSContext* ctx, JSValue val, DynamicValue& source)
 	});
 
 	if (!JS_IsNumber (x) || !JS_IsNumber (y)) {
-	    // keep the previous value: a C++ exception here would unwind through the interpreter
-	    sLog.error ("Script returned an object without numeric x and y components; value left unchanged");
-	    return;
+	    return mismatch ();
 	}
 
-	double xVal = 0.0f, yVal = 0.0f, zVal = 0.0f, wVal = 0.0f;
+	double xVal = 0.0f, yVal = 0.0f, zVal = source.getVec4 ().z, wVal = source.getVec4 ().w;
 
 	JS_ToFloat64 (ctx, &xVal, x);
 	JS_ToFloat64 (ctx, &yVal, y);
 
-	if (!JS_IsNumber (z)) {
+	// A shorter vector keeps the components it leaves out, such as a caption colour's alpha
+	const bool keepsZ = type == DynamicValue::Vec3 || type == DynamicValue::Vec4;
+	if (!JS_IsNumber (z) && !keepsZ) {
 	    source.update (glm::vec2 (xVal, yVal), DynamicValue::UpdateSource::Script);
 	    return;
 	}
 
-	JS_ToFloat64 (ctx, &zVal, z);
+	if (JS_IsNumber (z)) {
+	    JS_ToFloat64 (ctx, &zVal, z);
+	}
 
 	if (!JS_IsNumber (w)) {
-	    source.update (glm::vec3 (xVal, yVal, zVal), DynamicValue::UpdateSource::Script);
+	    if (type == DynamicValue::Vec4) {
+		source.update (glm::vec4 (xVal, yVal, zVal, wVal), DynamicValue::UpdateSource::Script);
+	    } else {
+		source.update (glm::vec3 (xVal, yVal, zVal), DynamicValue::UpdateSource::Script);
+	    }
 	    return;
 	}
 
@@ -215,6 +235,7 @@ ScriptEngine::ScriptEngine (Wallpapers::CScene& scene, Media::MediaSource& media
 	sLog.exception ("ScriptEngine: Failed to create JS context");
     }
 
+    JS_SetContextOpaque (this->m_context, this);
     this->m_globalThis = JS_GetGlobalObject (this->m_context);
 
     this->m_adapters = {
@@ -276,6 +297,7 @@ ScriptEngine::~ScriptEngine () {
 
     for (const auto& module : this->m_scriptModules | std::views::values) {
 	JS_FreeValue (this->m_context, module.module);
+	JS_FreeValue (this->m_context, module.layer);
     }
 
     JS_FreeValue (this->m_context, this->m_globalThis);
@@ -358,251 +380,6 @@ void ScriptEngine::installBuiltins () {
     this->m_builtinsInstalled = true;
 }
 
-// ---------------------------------------------------------------------------
-// Layer-script API (Phase 2)
-// ---------------------------------------------------------------------------
-
-void ScriptEngine::ensureLayerRegistry () {
-    if (this->m_layerRegistryReady || !this->m_context) {
-	return;
-    }
-    JSContext* ctx = this->m_context;
-    JSValue globalObj = JS_GetGlobalObject (ctx);
-    JS_SetPropertyStr (ctx, globalObj, "__textLayers", JS_NewObject (ctx));
-    JS_FreeValue (ctx, globalObj);
-    this->m_layerRegistryReady = true;
-}
-
-ScriptLayerHandle ScriptEngine::createLayerScript (
-    const std::string& scriptSource, std::map<std::string, UserSettingUniquePtr>& initialScriptProps,
-    const std::string& initialText
-) {
-    if (!this->m_context) {
-	sLog.error ("ScriptEngine: No JS context available");
-	return kInvalidLayerHandle;
-    }
-
-    this->ensureLayerRegistry ();
-
-    JSContext* ctx = this->m_context;
-    JSValue globalObj = JS_GetGlobalObject (ctx);
-
-    // Seed initial scriptProperties and text as temporary globals the IIFE reads.
-    JSValue seedProps = JS_NewObject (ctx);
-
-    for (auto& [name, dynVal] : initialScriptProps) {
-	JS_SetPropertyStr (ctx, seedProps, name.c_str (), this->dynamicToJs (*dynVal->value));
-    }
-
-    JS_SetPropertyStr (ctx, globalObj, "__layerSeedProps", seedProps);
-    JS_SetPropertyStr (ctx, globalObj, "__layerSeedText", JS_NewString (ctx, initialText.c_str ()));
-
-    const ScriptLayerHandle id = this->m_nextLayerId++;
-
-    // Same stripping logic as evaluate(): WE scripts come as ES6 modules but
-    // QuickJS is easier to drive as plain script evaluation.
-    std::string body = scriptSource;
-    size_t pos;
-    while ((pos = body.find ("'use strict';")) != std::string::npos) {
-	body.erase (pos, 13);
-    }
-    while ((pos = body.find ("\"use strict\";")) != std::string::npos) {
-	body.erase (pos, 13);
-    }
-    while ((pos = body.find ("export ")) != std::string::npos) {
-	body.erase (pos, 7);
-    }
-
-    // The IIFE gives every layer its own closure for top-level vars and
-    // functions, so two layers that both define `function update()` or a
-    // top-level `var scriptProperties` don't clobber each other. Lifecycle
-    // hooks are captured into globalThis.__textLayers[id] so tick/destroy can
-    // reach them later. `typeof init === 'function'` is safe even when
-    // `init` was never declared - bare-identifier `typeof` never throws.
-    std::ostringstream wrapper;
-    wrapper
-	<< "(function() {\n"
-	<< "  var __id = " << id << ";\n"
-	<< "  var __props = Object.assign({}, globalThis.__layerSeedProps || {});\n"
-	<< "  var thisLayer = { text: String(globalThis.__layerSeedText || '') };\n"
-	<< "  var thisScene = {\n"
-	<< "    get time()        { var c = globalThis.__sceneCtx; return c ? c.time : 0; },\n"
-	<< "    get currentTime() { var c = globalThis.__sceneCtx; return c ? c.time : 0; },\n"
-	<< "    get dt()          { var c = globalThis.__sceneCtx; return c ? c.dt   : 0; },\n"
-	<< "    get fps()         { var c = globalThis.__sceneCtx; return c ? c.fps  : 60; },\n"
-	<< "  };\n"
-	// Minimal WE `engine` shim. Real Wallpaper Engine exposes a broad API
-	// (media events, audio buffer, user input); we provide just enough for
-	// the common built-in text scripts to run without ReferenceError.
-	// `frametime` is the per-frame delta in seconds (what InsertFPS reads).
-	<< "  var engine = {\n"
-	<< "    get frametime() { var c = globalThis.__sceneCtx; return c ? c.dt : 0; },\n"
-	<< "    get time()      { var c = globalThis.__sceneCtx; return c ? c.time : 0; },\n"
-	<< "  };\n"
-	<< "  function createScriptProperties() {\n"
-	<< "    var builder = {\n"
-	<< "      addSlider:   function(o){ if (!(o.name in __props)) __props[o.name] = o.value; return builder; },\n"
-	<< "      addCheckbox: function(o){ if (!(o.name in __props)) __props[o.name] = o.value; return builder; },\n"
-	<< "      addCombo:    function(o){ if (!(o.name in __props)) __props[o.name] = o.value; return builder; },\n"
-	<< "      addColor:    function(o){ if (!(o.name in __props)) __props[o.name] = o.value; return builder; },\n"
-	<< "      addText:     function(o){ if (!(o.name in __props)) __props[o.name] = o.value; return builder; },\n"
-	<< "      finish:      function(){ return __props; }\n"
-	<< "    };\n"
-	<< "    return builder;\n"
-	<< "  }\n"
-	<< body
-	<< "\n"
-	// `_tick` wraps the user's `update()` so both WE text conventions work:
-	//   A) `export function update() { thisLayer.text = ...; }` (mutates in place)
-	//   B) `export function update(value) { ...; return value; }` (returns new text)
-	// We pass the current text in, and if the return value is a string we
-	// adopt it as the new `thisLayer.text`. Non-string / undefined return
-	// leaves `thisLayer.text` as whatever the function assigned itself.
-	<< "  globalThis.__textLayers[__id] = {\n"
-	<< "    thisLayer: thisLayer,\n"
-	<< "    thisScene: thisScene,\n"
-	<< "    _init:    (typeof init    === 'function') ? init    : null,\n"
-	<< "    _destroy: (typeof destroy === 'function') ? destroy : null,\n"
-	<< "    _tick:    (typeof update  === 'function')\n"
-	<< "              ? function() {\n"
-	<< "                  var r = update(thisLayer.text);\n"
-	<< "                  if (typeof r === 'string') thisLayer.text = r;\n"
-	<< "                }\n"
-	<< "              : null,\n"
-	<< "    _scriptProperties: (typeof scriptProperties !== 'undefined') ? scriptProperties : __props\n"
-	<< "  };\n"
-	<< "})();\n";
-
-    const std::string evalScript = wrapper.str ();
-    JSValue result = JS_Eval (ctx, evalScript.c_str (), evalScript.size (), "<layer-script>", JS_EVAL_TYPE_GLOBAL);
-
-    // Unset seeds so they don't leak into the next createLayerScript call.
-    JS_SetPropertyStr (ctx, globalObj, "__layerSeedProps", JS_UNDEFINED);
-    JS_SetPropertyStr (ctx, globalObj, "__layerSeedText", JS_UNDEFINED);
-    JS_FreeValue (ctx, globalObj);
-
-    if (JS_IsException (result)) {
-	logJSException (ctx, "createLayerScript");
-	JS_FreeValue (ctx, result);
-	return kInvalidLayerHandle;
-    }
-    JS_FreeValue (ctx, result);
-
-    this->m_layerInitialized[id] = false;
-    return id;
-}
-
-void ScriptEngine::tickLayer (ScriptLayerHandle handle, double time, double deltaTime, double fps) {
-    if (!this->m_context || handle == kInvalidLayerHandle) {
-	return;
-    }
-    JSContext* ctx = this->m_context;
-    JSValue globalObj = JS_GetGlobalObject (ctx);
-
-    JSValue sceneCtx = JS_NewObject (ctx);
-    JS_SetPropertyStr (ctx, sceneCtx, "time", JS_NewFloat64 (ctx, time));
-    JS_SetPropertyStr (ctx, sceneCtx, "dt", JS_NewFloat64 (ctx, deltaTime));
-    JS_SetPropertyStr (ctx, sceneCtx, "fps", JS_NewFloat64 (ctx, fps));
-    JS_SetPropertyStr (ctx, globalObj, "__sceneCtx", sceneCtx);
-
-    JSValue layers = JS_GetPropertyStr (ctx, globalObj, "__textLayers");
-    JSValue layerObj = JS_GetPropertyUint32 (ctx, layers, static_cast<uint32_t> (handle));
-    JS_FreeValue (ctx, layers);
-
-    if (JS_IsUndefined (layerObj) || JS_IsNull (layerObj)) {
-	JS_FreeValue (ctx, layerObj);
-	JS_FreeValue (ctx, globalObj);
-	return;
-    }
-
-    auto callHook = [&] (const char* prop, const char* tag) {
-	JSValue fn = JS_GetPropertyStr (ctx, layerObj, prop);
-	if (JS_IsFunction (ctx, fn)) {
-	    JSValue ret = JS_Call (ctx, fn, layerObj, 0, nullptr);
-	    if (JS_IsException (ret)) {
-		logJSException (ctx, tag);
-	    }
-	    JS_FreeValue (ctx, ret);
-	}
-	JS_FreeValue (ctx, fn);
-    };
-
-    auto it = this->m_layerInitialized.find (handle);
-    if (it != this->m_layerInitialized.end () && !it->second) {
-	callHook ("_init", "layer.init");
-	it->second = true;
-    }
-    callHook ("_tick", "layer.update");
-
-    JS_FreeValue (ctx, layerObj);
-    JS_FreeValue (ctx, globalObj);
-}
-
-std::string ScriptEngine::layerText (ScriptLayerHandle handle) {
-    if (!this->m_context || handle == kInvalidLayerHandle) {
-	return {};
-    }
-    JSContext* ctx = this->m_context;
-    JSValue globalObj = JS_GetGlobalObject (ctx);
-    JSValue layers = JS_GetPropertyStr (ctx, globalObj, "__textLayers");
-    JSValue layerObj = JS_GetPropertyUint32 (ctx, layers, static_cast<uint32_t> (handle));
-
-    std::string result;
-    if (!JS_IsUndefined (layerObj) && !JS_IsNull (layerObj)) {
-	JSValue thisLayer = JS_GetPropertyStr (ctx, layerObj, "thisLayer");
-	JSValue textVal = JS_GetPropertyStr (ctx, thisLayer, "text");
-	if (!JS_IsUndefined (textVal) && !JS_IsNull (textVal)) {
-	    const char* cstr = JS_ToCString (ctx, textVal);
-	    if (cstr) {
-		result.assign (cstr);
-		JS_FreeCString (ctx, cstr);
-	    }
-	}
-	JS_FreeValue (ctx, textVal);
-	JS_FreeValue (ctx, thisLayer);
-    }
-
-    JS_FreeValue (ctx, layerObj);
-    JS_FreeValue (ctx, layers);
-    JS_FreeValue (ctx, globalObj);
-    return result;
-}
-
-void ScriptEngine::destroyLayer (ScriptLayerHandle handle) {
-    if (!this->m_context || handle == kInvalidLayerHandle) {
-	return;
-    }
-    JSContext* ctx = this->m_context;
-    JSValue globalObj = JS_GetGlobalObject (ctx);
-    JSValue layers = JS_GetPropertyStr (ctx, globalObj, "__textLayers");
-    JSValue layerObj = JS_GetPropertyUint32 (ctx, layers, static_cast<uint32_t> (handle));
-
-    if (!JS_IsUndefined (layerObj) && !JS_IsNull (layerObj)) {
-	JSValue fn = JS_GetPropertyStr (ctx, layerObj, "_destroy");
-	if (JS_IsFunction (ctx, fn)) {
-	    JSValue ret = JS_Call (ctx, fn, layerObj, 0, nullptr);
-	    if (JS_IsException (ret)) {
-		logJSException (ctx, "layer.destroy");
-	    }
-	    JS_FreeValue (ctx, ret);
-	}
-	JS_FreeValue (ctx, fn);
-    }
-    JS_FreeValue (ctx, layerObj);
-    JS_FreeValue (ctx, layers);
-    JS_FreeValue (ctx, globalObj);
-
-    // Remove the entry from globalThis.__textLayers so GC can reclaim its closures.
-    const std::string delScript = "delete globalThis.__textLayers[" + std::to_string (handle) + "];";
-    JSValue delResult = JS_Eval (ctx, delScript.c_str (), delScript.size (), "<layer-destroy>", JS_EVAL_TYPE_GLOBAL);
-    if (JS_IsException (delResult)) {
-	logJSException (ctx, "layer.destroy.delete");
-    }
-    JS_FreeValue (ctx, delResult);
-
-    this->m_layerInitialized.erase (handle);
-}
-
 JSValue ScriptEngine::call (JSValue module, int argc, JSValue argv[], const char* name) {
     // check if there's an update method and run it
     JSValue function = JS_GetPropertyStr (this->m_context, module, name);
@@ -613,6 +390,13 @@ JSValue ScriptEngine::call (JSValue module, int argc, JSValue argv[], const char
     }
 
     return JS_Call (this->m_context, function, module, argc, argv);
+}
+
+// All modules share the global object. Restore the owning layer before each
+// callback, without allocating a new adapter on every frame.
+void ScriptEngine::activateModule (LoadedModule& module) {
+    this->m_runningModule = &module;
+    JS_SetPropertyStr (this->m_context, this->m_globalThis, "thisLayer", JS_DupValue (this->m_context, module.layer));
 }
 
 void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentValue, ScriptableObject& object) {
@@ -652,6 +436,7 @@ void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentVal
     auto inserted = this->m_scriptModules.emplace (
 	key,
 	LoadedModule {
+	    .key = key,
 	    .value = currentValue,
 	    .module = JS_UNDEFINED,
 	    // degrees<->radians bridge for object angle scripts (see LoadedModule)
@@ -667,10 +452,8 @@ void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentVal
 	return;
     }
 
-    JS_SetPropertyStr (this->m_context, this->m_globalThis, "thisLayer", this->m_adapters.object->instantiate (object));
-
-    // must point at this module BEFORE the body runs: scriptProperties binds through it
-    this->m_runningModule = &inserted.first->second;
+    inserted.first->second.layer = this->m_adapters.object->instantiate (object);
+    this->activateModule (inserted.first->second);
 
     JSValue evalResult = JS_EvalFunction (this->m_context, compiled); // consumes `compiled`
 
@@ -746,7 +529,7 @@ void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentVal
 	sLog.error ("Script module '", key, "' init() threw:");
 	logJSException (this->m_context, key.c_str ());
     } else {
-	jsToDynamicValue (this->m_context, initResult, scriptSpace);
+	jsToDynamicValue (this->m_context, initResult, scriptSpace, mod);
 	storeBack ();
     }
 
@@ -763,10 +546,11 @@ void ScriptEngine::queueScript (const std::string& key, DynamicValue& currentVal
     });
 
     if (JS_IsException (result)) {
+	logJSException (this->m_context, key.c_str ());
 	return;
     }
 
-    jsToDynamicValue (this->m_context, result, scriptSpace);
+    jsToDynamicValue (this->m_context, result, scriptSpace, mod);
     storeBack ();
 }
 
@@ -781,6 +565,16 @@ void ScriptEngine::unregisterScriptable (const ScriptableObject* object) {
 	    continue;
 	}
 
+	if (it->first.starts_with ("text_") && !JS_IsUndefined (it->second.module)) {
+	    this->activateModule (it->second);
+	    JSValue result = this->call (it->second.module, 0, nullptr, "destroy");
+	    if (JS_IsException (result)) {
+		logJSException (this->m_context, it->first.c_str ());
+	    }
+	    JS_FreeValue (this->m_context, result);
+	}
+	this->m_engineObject->forgetTimers (it->first);
+
 	// clear the pointer so a later getRunningModule() cannot hand out the entry
 	// that is about to be erased
 	if (this->m_runningModule == &it->second) {
@@ -788,6 +582,7 @@ void ScriptEngine::unregisterScriptable (const ScriptableObject* object) {
 	}
 
 	JS_FreeValue (this->m_context, it->second.module);
+	JS_FreeValue (this->m_context, it->second.layer);
 	it = this->m_scriptModules.erase (it);
     }
 }
@@ -808,7 +603,7 @@ void ScriptEngine::tick () {
 	    const auto v = module.value.getVec3 ();
 	    sLog.out ("LWE-SCRIPTTRACE ", modKey, " angles=(", v.x, ",", v.y, ",", v.z, ")");
 	}
-	this->m_runningModule = &module;
+	this->activateModule (module);
 
 	// Object angle scripts speak DEGREES (WE convention: 0..360 wraps); the engine
 	// stores RADIANS (authored 1.5708 = pi/2). Refresh the degrees mirror, hand THAT
@@ -831,14 +626,14 @@ void ScriptEngine::tick () {
 	    if (s_scriptDumpCounts[modKey] < 3) {
 		s_scriptDumpCounts[modKey]++;
 		sLog.error ("Script update() threw (module '", modKey, "' suppressed):");
-		logJSException (this->m_context, "module.update");
+		logJSException (this->m_context, modKey.c_str ());
 	    }
 	    continue;
 	}
 
 	try {
 	    if (bridgeAngles) {
-		jsToDynamicValue (this->m_context, result, *module.degreesMirror);
+		jsToDynamicValue (this->m_context, result, *module.degreesMirror, module);
 		if (module.degreesMirror->getType () == DynamicValue::Vec3) {
 		    module.value.update (
 			glm::radians (module.degreesMirror->getVec3 ()), DynamicValue::UpdateSource::Script
@@ -847,7 +642,7 @@ void ScriptEngine::tick () {
 		    module.value.update (*module.degreesMirror, DynamicValue::UpdateSource::Script);
 		}
 	    } else {
-		jsToDynamicValue (this->m_context, result, module.value);
+		jsToDynamicValue (this->m_context, result, module.value, module);
 	    }
 	} catch (const std::exception&) { }
     }
@@ -896,17 +691,19 @@ void ScriptEngine::notifyMediaUpdate (const Media::MediaSource::MediaInfo& media
     JSValue mediaTimelineArgs[] = { mediaTimelineEvent };
     JSValue mediaThumbnailArgs[] = { mediaThumbnailEvent };
 
-    for (auto& module : this->m_scriptModules | std::views::values) {
-	// call all methods
-	JSValue result1 = this->call (module.module, 1, propertiesArgs, "mediaPropertiesChanged");
-	JSValue result2 = this->call (module.module, 1, playbackArgs, "mediaPlaybackChanged");
-	JSValue result3 = this->call (module.module, 1, mediaTimelineArgs, "mediaTimelineChanged");
-	JSValue result4 = this->call (module.module, 1, mediaThumbnailArgs, "mediaThumbnailChanged");
-
-	JS_FreeValue (ctx, result1);
-	JS_FreeValue (ctx, result2);
-	JS_FreeValue (ctx, result3);
-	JS_FreeValue (ctx, result4);
+    for (auto& [key, module] : this->m_scriptModules) {
+	this->activateModule (module);
+	const auto notify = [&] (JSValue* args, const char* hook) {
+	    JSValue result = this->call (module.module, 1, args, hook);
+	    if (JS_IsException (result)) {
+		logJSException (ctx, key.c_str ());
+	    }
+	    JS_FreeValue (ctx, result);
+	};
+	notify (propertiesArgs, "mediaPropertiesChanged");
+	notify (playbackArgs, "mediaPlaybackChanged");
+	notify (mediaTimelineArgs, "mediaTimelineChanged");
+	notify (mediaThumbnailArgs, "mediaThumbnailChanged");
     }
 
     // free all created objects as we don't keep a ref to them anymore
@@ -985,19 +782,12 @@ void ScriptEngine::dispatchCursorEvents () {
 	    if (s_cursorDbg) {
 		sLog.out ("LWE-CURSORDBG FIRE ", hook, " on ", key);
 	    }
-	    this->m_runningModule = &module;
+	    this->activateModule (module);
 	    JSValue event = this->makeCursorEvent (worldPosition, localPosition.value_or (glm::vec3 (0.0f)));
 	    JSValue args[] = { event };
 	    JSValue result = JS_Call (this->m_context, fn, JS_UNDEFINED, 1, args);
 	    if (JS_IsException (result)) {
-		sLog.error ("ScriptEngine [", key, "] ", hook, ": exception");
-		JSValue exception = JS_GetException (this->m_context);
-		const char* text = JS_ToCString (this->m_context, exception);
-		if (text != nullptr) {
-		    sLog.error ("  ", text);
-		    JS_FreeCString (this->m_context, text);
-		}
-		JS_FreeValue (this->m_context, exception);
+		logJSException (this->m_context, key.c_str ());
 	    }
 	    JS_FreeValue (this->m_context, result);
 	    JS_FreeValue (this->m_context, event);
@@ -1058,11 +848,7 @@ void ScriptEngine::notifyUserPropertiesChanged (const std::map<std::string, Prop
 	    continue;
 	}
 
-	this->m_runningModule = &loaded;
-	JS_SetPropertyStr (
-	    this->m_context, this->m_globalThis, "thisLayer",
-	    this->m_adapters.object->instantiate (*const_cast<ScriptableObject*> (loaded.object))
-	);
+	this->activateModule (loaded);
 
 	JSValue propsArgs[] = { this->buildUserPropertiesObject (changed) };
 	JSValue propsResult = this->call (loaded.module, 1, propsArgs, "applyUserProperties");

@@ -87,8 +87,29 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     this->registerProperty ("angles", *image.angles->value);
     this->registerProperty ("visible", *image.visible->value);
     this->registerProperty ("alpha", *image.alpha->value);
+    this->registerProperty ("brightness", *image.brightness->value);
     this->registerProperty ("color", *image.color->value);
     this->registerProperty ("parallaxDepth", *image.parallaxDepth->value);
+
+    // Pass overrides own the DynamicValues bound to shader uniforms. Each pass
+    // may have its own script even when several passes use the same uniform.
+    for (const auto& effect : image.effects) {
+	if (effect->visible->value->getScriptSource ()) {
+	    this->registerProperty ("effect_" + std::to_string (effect->id) + "_visible", *effect->visible->value);
+	    m_effectVisibility.emplace_back (effect->visible->value.get (), effect->visible->value->getBool ());
+	}
+	for (size_t index = 0; index < effect->passOverrides.size (); ++index) {
+	    const auto& pass = effect->passOverrides[index];
+	    for (const auto& [name, setting] : pass->constants) {
+		if (setting->value->getScriptSource ().has_value ()) {
+		    this->registerProperty (
+			"effect_" + std::to_string (effect->id) + "_" + std::to_string (index) + "_" + name,
+			*setting->value
+		    );
+		}
+	    }
+	}
+    }
 
     this->m_isShape
 	= image.model->material != nullptr && image.model->material->filename == "materials/wpenginelinux_shape.json";
@@ -590,6 +611,7 @@ void CImage::setup () {
     if (this->m_initialized) {
 	return;
     }
+    m_builtVisible = m_image.visible->value->getBool ();
 
     // TODO: CHECK ORDER OF THINGS, 2419444134'S ID 27 DEPENDS ON 104'S COMPOSITE_A WHEN OUR LAST RENDER IS ON
     // COMPOSITE_B
@@ -1037,6 +1059,34 @@ void CImage::pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::share
 }
 
 void CImage::render () {
+    // Pass inputs, ping-pong targets and the final blend all depend on which effects are visible.
+    // Passes set up while the layer was hidden never reach the scene, so showing it rebuilds them.
+    bool changed = !m_builtVisible && m_image.visible->value->getBool ();
+    for (auto& [value, previous] : m_effectVisibility) {
+	if (previous != value->getBool ()) {
+	    previous = value->getBool ();
+	    changed = true;
+	}
+    }
+    if (changed) {
+	for (auto* pass : m_passes) {
+	    delete pass;
+	}
+	m_passes.clear ();
+	m_virtualPassess.clear ();
+	m_swapCommands.clear ();
+	m_conditionalBinds.clear ();
+	m_materials.compatibilityMaterials.clear ();
+	m_materials.compatibilityOverrides.clear ();
+	m_currentMainFBO = m_mainFBO;
+	m_currentSubFBO = m_subFBO;
+	m_initialized = false;
+	try {
+	    setup ();
+	} catch (const std::exception& e) {
+	    sLog.error ("Layer ", this->getId (), " failed to rebuild its effects: ", e.what ());
+	}
+    }
     // do not try to render something that did not initialize successfully
     if (!this->m_initialized) {
 	return;

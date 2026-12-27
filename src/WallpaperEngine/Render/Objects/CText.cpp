@@ -171,14 +171,9 @@ CText::CText (Wallpapers::CScene& scene, const Text& text) :
     this->registerProperty ("visible", *text.visible->value);
     this->registerProperty ("pointSize", *text.pointSize->value);
     this->registerProperty ("text", *text.text->value);
-    this->registerProperty ("pointSize", *text.pointSize->value);
 }
 
 CText::~CText () {
-    if (m_layerHandle != Scripting::kInvalidLayerHandle) {
-	this->getScene ().getScriptEngine ().destroyLayer (m_layerHandle);
-	m_layerHandle = Scripting::kInvalidLayerHandle;
-    }
     if (m_vbo != 0) {
 	glDeleteBuffers (1, &m_vbo);
     }
@@ -233,10 +228,6 @@ void CText::setup () {
     // Scripted text may have an empty placeholder; use a single space so the
     // glyph texture has non-zero dimensions until the script produces a value.
     rebuildTextureFrom (text.empty () ? std::string (" ") : text);
-
-    if (scripted) {
-	initScriptLayer ();
-    }
 
     m_valid = m_program != 0 && m_vao != 0;
 
@@ -337,22 +328,6 @@ bool CText::applyPointSize () {
     m_pointSize = pointSize;
     FT_Set_Char_Size (m_ftFace, 0, static_cast<FT_F26Dot6> (pointSize * 64.0f), kDpi, kDpi);
     return true;
-}
-
-void CText::initScriptLayer () {
-    const auto& script = m_text.text->value->getScriptSource ();
-
-    if (!script.has_value ()) {
-	return;
-    }
-
-    m_layerHandle = this->getScene ().getScriptEngine ().createLayerScript (
-	*script, m_text.text->value->getProperties (), m_text.text->value->getString ()
-    );
-
-    if (m_layerHandle == Scripting::kInvalidLayerHandle) {
-	sLog.error ("CText: createLayerScript failed for '", m_text.name, "'");
-    }
 }
 
 namespace {
@@ -859,16 +834,9 @@ void CText::render () {
     std::string str = "Text " + this->getObject ().name + " (" + std::to_string (this->getObject ().id) + ")";
     glPushDebugGroup (GL_DEBUG_SOURCE_APPLICATION, 0, -1, str.c_str ());
 #endif /* DEBUG */
-    std::string renderedText = m_lastRenderedText;
-    if (m_layerHandle != Scripting::kInvalidLayerHandle) {
-	auto& se = this->getScene ().getScriptEngine ();
-	se.tickLayer (
-	    m_layerHandle, static_cast<double> (getScene ().getTime ()),
-	    static_cast<double> (getScene ().getDeltaTime ()), static_cast<double> (getScene ().getFps ())
-	);
-	const std::string current = se.layerText (m_layerHandle);
-	renderedText = current.empty () ? std::string (" ") : current;
-    }
+    // The property module has already run this frame, just like color and alpha.
+    const auto& current = m_text.text->value->getString ();
+    const std::string renderedText = current.empty () ? " " : current;
 
     const bool resized = applyPointSize ();
     const bool usedFields = std::exchange (m_usesFields, wantsFields ());

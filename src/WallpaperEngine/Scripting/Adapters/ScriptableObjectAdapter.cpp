@@ -173,6 +173,39 @@ JSValue ScriptableObjectAdapter::instantiate (ScriptableObject& object) {
 	new OpaqueScriptableObjectAdapter { .magic = SCRIPTABLE_OPAQUE_MAGIC, .adapter = *this, .object = object }
     );
 
+    if (object.getProperties ().contains ("text")) {
+	// Text scripts may assign thisLayer.text instead of returning a string.
+	const auto get = [] (JSContext* ctx, JSValueConst self, int, JSValueConst*, int id) {
+	    auto* owner = static_cast<OpaqueScriptableObjectAdapter*> (JS_GetOpaque (self, id));
+	    if (!owner || !owner->object.getProperties ().contains ("text")) {
+		return JS_ThrowTypeError (ctx, "invalid layer");
+	    }
+	    return JS_NewString (ctx, owner->object.getProperty ("text").getString ().c_str ());
+	};
+	const auto set = [] (JSContext* ctx, JSValueConst self, int argc, JSValueConst* args, int id) {
+	    auto* owner = static_cast<OpaqueScriptableObjectAdapter*> (JS_GetOpaque (self, id));
+	    if (!owner || !owner->object.getProperties ().contains ("text")) {
+		return JS_ThrowTypeError (ctx, "invalid layer");
+	    }
+	    if (!argc || !JS_IsString (args[0])) {
+		return JS_ThrowTypeError (ctx, "Expected text");
+	    }
+	    const char* text = JS_ToCString (ctx, args[0]);
+	    if (!text) {
+		return JS_EXCEPTION;
+	    }
+	    owner->object.getProperty ("text").update (std::string (text), DynamicValue::UpdateSource::Script);
+	    JS_FreeCString (ctx, text);
+	    return JS_UNDEFINED;
+	};
+	auto* ctx = this->getEngine ().getContext ();
+	const auto atom = JS_NewAtom (ctx, "text");
+	JS_DefinePropertyGetSet (
+	    ctx, result, atom, JS_NewCFunctionMagic (ctx, get, "get", 0, JS_CFUNC_generic_magic, m_classId),
+	    JS_NewCFunctionMagic (ctx, set, "set", 1, JS_CFUNC_generic_magic, m_classId), JS_PROP_ENUMERABLE
+	);
+	JS_FreeAtom (ctx, atom);
+    }
     return result;
 }
 

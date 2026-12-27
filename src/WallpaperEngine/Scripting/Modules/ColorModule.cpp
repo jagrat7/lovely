@@ -1,4 +1,5 @@
 #include "ColorModule.h"
+#include <cmath>
 
 #include "WallpaperEngine/Scripting/ScriptEngine.h"
 
@@ -102,7 +103,8 @@ JSValue wecolor_rgb2hsv (JSContext* ctx, JSValueConst this_val, int argc, JSValu
 
     JSValue value = it->second.getEngine ().getAdapters ().vec3->instantiate ();
 
-    JS_SetPropertyStr (ctx, value, "x", JS_NewFloat64 (ctx, h));
+    // Wallpaper Engine's hue runs from 0 to 1
+    JS_SetPropertyStr (ctx, value, "x", JS_NewFloat64 (ctx, h / 360.0f));
     JS_SetPropertyStr (ctx, value, "y", JS_NewFloat64 (ctx, s));
     JS_SetPropertyStr (ctx, value, "z", JS_NewFloat64 (ctx, v));
 
@@ -131,8 +133,10 @@ JSValue wecolor_hsv2rgb (JSContext* ctx, JSValueConst this_val, int argc, JSValu
     // conversion code from https://gist.github.com/yoggy/8999625
     float r, g, b; // 0.0-1.0
 
-    int hi = (int)(xVal / 60.0f) % 6;
-    float f = (xVal / 60.0f) - hi;
+    // Wallpaper Engine's hue runs from 0 to 1 and wraps, so scripts pass a growing time
+    const double sector = (xVal - std::floor (xVal)) * 6.0;
+    const int hi = static_cast<int> (sector) % 6;
+    const float f = static_cast<float> (sector - std::floor (sector));
     float p = zVal * (1.0f - yVal);
     float q = zVal * (1.0f - yVal * f);
     float t = zVal * (1.0f - yVal * (1.0f - f));

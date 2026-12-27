@@ -4,11 +4,14 @@
 #include <chrono>
 #include <cstdint>
 #include <map>
+#include <string>
 
 namespace WallpaperEngine::Scripting {
+class ScriptEngine;
 class ScriptTimers {
 public:
-    explicit ScriptTimers (JSContext* context);
+    explicit ScriptTimers (JSContext* context, ScriptEngine* engine = nullptr);
+    void forget (const std::string& key);
     ~ScriptTimers ();
     ScriptTimers (const ScriptTimers&) = delete;
     ScriptTimers& operator= (const ScriptTimers&) = delete;
@@ -24,14 +27,16 @@ public:
 private:
     struct Timeout {
 	JSValue callback;
+	std::string owner;
 	std::chrono::milliseconds duration;
 	std::chrono::steady_clock::time_point next;
 	int errorsLogged = 0;
     };
 
-    bool runTimerCallback (JSValueConst callback, bool report, const char* context);
+    bool runTimerCallback (JSValueConst callback, bool report, const char* context, std::string owner);
 
     JSContext* m_context;
+    ScriptEngine* m_engine;
     uint32_t m_nextTimeoutId = 0;
     uint32_t m_nextIntervalId = 0;
     std::map<uint32_t, Timeout> m_intervals;

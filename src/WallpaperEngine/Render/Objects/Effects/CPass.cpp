@@ -1447,7 +1447,7 @@ void CPass::setupUniforms () {
     }
 
     // lighting variables
-    this->addUniform ("g_LightAmbientColor", sceneData.colors.ambient->value->getVec3 ());
+    this->addUniform ("g_LightAmbientColor", &sceneData.colors.ambient->value->getVec3 ());
     this->addUniform ("g_LightSkylightColor", sceneData.colors.skylight->value->getVec3 ());
     const auto& fog = scene.getFog ();
     this->addUniform ("g_FogDistanceColor", &sceneData.fog.distance.color->value->getVec3 ());
