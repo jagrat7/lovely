@@ -440,6 +440,7 @@ void MotionPlayer::advance (const float seconds) {
     }
 
     float left = seconds;
+    bool entered = false;
     // several short states can pass in one slow frame, but never without end
     for (int steps = 0; steps < 16 && left >= 0.0f; steps++) {
 	this->considerRequest ();
@@ -458,6 +459,7 @@ void MotionPlayer::advance (const float seconds) {
 	    left -= toExit;
 	    if (const auto* next = this->findState (way->to); next != nullptr) {
 		this->enter (*next, way, this->m_requestBlend, 0.0f);
+		entered = true;
 		continue;
 	    }
 	    this->m_chosen = nullptr;
@@ -467,11 +469,16 @@ void MotionPlayer::advance (const float seconds) {
 	    if (!current.ended) {
 		current.time += left * rate;
 	    }
+	    // what is left of the frame fades it in too
+	    if (entered && current.fadeSeconds > 0.0f) {
+		current.fade = std::min (1.0f, current.fade + left / current.fadeSeconds);
+	    }
 	    return;
 	}
 	current.time += toEnd * rate;
 	left -= toEnd;
 	this->leaveCompleted (0.0f);
+	entered = true;
     }
 }
 
