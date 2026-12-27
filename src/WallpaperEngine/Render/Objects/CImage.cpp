@@ -667,6 +667,7 @@ void CImage::setup () {
     if (this->m_initialized) {
 	return;
     }
+    m_builtVisible = m_image.visible->value->getBool ();
 
     // TODO: CHECK ORDER OF THINGS, 2419444134'S ID 27 DEPENDS ON 104'S COMPOSITE_A WHEN OUR LAST RENDER IS ON
     // COMPOSITE_B
@@ -1115,7 +1116,8 @@ void CImage::pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::share
 
 void CImage::render () {
     // Pass inputs, ping-pong targets and the final blend all depend on which effects are visible.
-    bool changed = false;
+    // Passes set up while the layer was hidden never reach the scene, so showing it rebuilds them.
+    bool changed = !m_builtVisible && m_image.visible->value->getBool ();
     for (auto& [value, previous] : m_effectVisibility) {
 	if (previous != value->getBool ()) {
 	    previous = value->getBool ();
@@ -1135,7 +1137,11 @@ void CImage::render () {
 	m_currentMainFBO = m_mainFBO;
 	m_currentSubFBO = m_subFBO;
 	m_initialized = false;
-	setup ();
+	try {
+	    setup ();
+	} catch (const std::exception& e) {
+	    sLog.error ("Layer ", this->getId (), " failed to rebuild its effects: ", e.what ());
+	}
     }
     // do not try to render something that did not initialize successfully
     if (!this->m_initialized) {

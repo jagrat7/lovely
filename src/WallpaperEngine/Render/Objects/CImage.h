@@ -184,6 +184,8 @@ private:
     glm::vec2 m_size = {};
 
     std::vector<std::pair<DynamicValue*, bool>> m_effectVisibility;
+    /** Whether the layer was visible when its passes were set up */
+    bool m_builtVisible = false;
     bool m_initialized = false;
 
     struct {

@@ -1496,6 +1496,11 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	if (compositionSubmitted.contains (cur->getId ())) {
 	    continue;
 	}
+	// A sound draws nothing; this applies its volume, which a hidden group does not change
+	if (dynamic_cast<Objects::CSound*> (cur) != nullptr) {
+	    cur->render ();
+	    continue;
+	}
 	if (!this->groupAncestorsVisible (cur->getObject ())) {
 	    continue;
 	}
