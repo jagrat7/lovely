@@ -108,16 +108,6 @@ CParticle::CParticle (
 ) :
     CObject (scene, particle), CRenderable (scene, particle, *particle.material->material),
     ScriptableObject (scene, particle), m_particle (particle), m_parentSystem (parentSystem), m_link (link) {
-    if (m_parentSystem != nullptr) {
-	const auto& po = m_parentSystem->m_particle.instanceOverride;
-	m_inhSize = m_parentSystem->m_inhSize * po.size->value->getFloat ();
-	m_inhAlpha = m_parentSystem->m_inhAlpha * po.alpha->value->getFloat ();
-	m_inhLifetime = m_parentSystem->m_inhLifetime * po.lifetime->value->getFloat ();
-	m_inhSpeed = m_parentSystem->m_inhSpeed * po.speed->value->getFloat ();
-	m_inhColorN = m_parentSystem->m_inhColorN * po.colorn->value->getVec3 ();
-	m_inhColorNAuthored = m_parentSystem->m_inhColorNAuthored || po.colornAuthored;
-    }
-
     this->registerProperty ("origin", *particle.origin->value);
     this->registerProperty ("scale", *particle.scale->value);
     this->registerProperty ("angles", *particle.angles->value);
@@ -416,6 +406,17 @@ void CParticle::renderAsChild () {
 void CParticle::update (float dt) {
     m_time = g_Time;
 
+    // Inherit the current multipliers before emitting, including animated overrides.
+    if (m_parentSystem != nullptr) {
+	const auto& po = m_parentSystem->m_particle.instanceOverride;
+	m_inhSize = m_parentSystem->m_inhSize * po.size->value->getFloat ();
+	m_inhAlpha = m_parentSystem->m_inhAlpha * po.alpha->value->getFloat ();
+	m_inhLifetime = m_parentSystem->m_inhLifetime * po.lifetime->value->getFloat ();
+	m_inhSpeed = m_parentSystem->m_inhSpeed * po.speed->value->getFloat ();
+	m_inhColorN = m_parentSystem->m_inhColorN * po.colorn->value->getVec3 ();
+	m_inhColorNAuthored = m_parentSystem->m_inhColorNAuthored || po.colornAuthored;
+    }
+
     updateTransformAndControlPoints ();
 
     // Lifecycle events are per-frame: children consume them right after this update
@@ -481,6 +482,8 @@ void CParticle::updateTransformAndControlPoints () {
 	// Child particles live in the ROOT system's local space (the copied transform),
 	// so mouse coordinates convert through the root origin
 	const glm::vec3& mouseOrigin = rootSystem ()->m_transformedOrigin;
+	const float screenWidth = static_cast<float> (getScene ().getWidth ());
+	const float screenHeight = static_cast<float> (getScene ().getHeight ());
 
 	for (auto& cp : m_controlPoints) {
 	    if (cp.linkMouse) {
