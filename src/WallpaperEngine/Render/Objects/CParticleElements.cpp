@@ -585,7 +585,7 @@ PlaceFunc CParticle::createImagePlace (const ParticleFields& emitter) {
     }
 
     // copying the picture's colour is on unless the file says otherwise
-    const bool colored = !emitter.has ("flags") || emitter.flag (0x10000);
+    const bool colored = emitter.flag (0x10000, 0x10000);
     const bool carried = emitter.flag (0x40000), scattered = emitter.flag (0x80000);
     const float slow = emitter.number ("speedmin", 0.1f), fast = emitter.number ("speedmax", 0.2f);
     const glm::vec3 low = authored (emitter.vector ("offsetmin", glm::vec3 (-5.0f, -5.0f, 0.0f)));
@@ -673,7 +673,7 @@ InitializerFunc CParticle::createFieldsInitializer (const ParticleFields& fields
 	const glm::vec3 sign = fields.vector ("sign", glm::vec3 (0.0f));
 	const float distance = fields.number ("distance", 100.0f), scale = fields.number ("scale", 0.001f);
 	const float speed = fields.number ("timescale", 1.0f);
-	const int octaves = fields.integer ("octaves", 3);
+	const int octaves = fields.integer ("octaves", 6);
 	return [this, directions, sign, distance, scale, speed, octaves] (ParticleInstance& p) {
 	    const float time = static_cast<float> (this->m_sysTime) * speed;
 	    glm::vec3 offset = directions
@@ -1184,7 +1184,7 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
 	const float lift = fields.number ("lift", 0.0f), falling = fields.number ("maxdownwardspeed", 0.0f);
 	const bool ray = fields.flag (4);
 	return [this, point, origin, scale, reach, center, lift, falling, ray, deletes = fields.flag (1),
-		settles = fields.flag (2), disabled] (
+		settles = fields.flag (2, 2), disabled] (
 		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, const float dt
 	       ) {
 	    const glm::vec3 target = (ray ? this->pointerPosition () : this->controlPoint (point).position) + origin;
@@ -1423,7 +1423,7 @@ OperatorFunc CParticle::createBoids (const ParticleFields& fields) {
     const float separation = fields.number ("separationfactor", 0.0f), alignment = fields.number ("alignmentfactor", 1.0f);
     const float cohesion = fields.number ("cohesionfactor", 2.0f), most = fields.number ("maxspeed", 500.0f);
 
-    return [apart, near, separation, alignment, cohesion, most, clamps = fields.flag (1), turn = 0u] (
+    return [apart, near, separation, alignment, cohesion, most, clamps = fields.flag (1, 1), turn = 0u] (
 	       std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, const float dt
 	   ) mutable {
 	// a large flock takes turns, and each turn counts for the frames skipped

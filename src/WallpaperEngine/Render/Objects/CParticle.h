@@ -179,8 +179,6 @@ public:
 
     [[nodiscard]] bool isChildSystem () const { return m_parentSystem != nullptr; }
 
-    void resetPopulation ();
-
     [[nodiscard]] const Particle& getParticle () const;
 
     [[nodiscard]] const float& getBrightness () const override;

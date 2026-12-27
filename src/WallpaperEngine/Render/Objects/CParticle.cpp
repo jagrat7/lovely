@@ -127,6 +127,14 @@ CParticle::CParticle (
     this->registerProperty ("count", *particle.instanceOverride.count->value);
     this->registerProperty ("color", *particle.instanceOverride.color->value);
     this->registerProperty ("colorn", *particle.instanceOverride.colorn->value);
+    for (size_t i = 0; i < particle.instanceOverride.controlPoints.size (); i++) {
+	if (const auto& point = particle.instanceOverride.controlPoints[i]; point != nullptr) {
+	    this->registerProperty ("controlpoint" + std::to_string (i), *point->value);
+	}
+	if (const auto& angle = particle.instanceOverride.controlPointAngles[i]; angle != nullptr) {
+	    this->registerProperty ("controlpointangle" + std::to_string (i), *angle->value);
+	}
+    }
 
     this->detectTexture ();
     // Initialize random number generator with time-based seed
@@ -965,24 +973,6 @@ float CParticle::worldSizeDivisor () const {
 	return m;
     }
     return m > 1.0f ? m : 1.0f;
-}
-
-void CParticle::resetPopulation () {
-    // clear the live pool + histories; recurses into children (their pools are
-    // event-driven and regenerate during the prewarm fast-forward)
-    for (uint32_t i = 0; i < m_particleCount; i++) {
-	m_particles[i].alive = false;
-	m_particles[i].trail.clear ();
-    }
-    m_particleCount = 0;
-    m_frameSpawns.clear ();
-    m_frameDeaths.clear ();
-    for (auto& instance : m_eventInstances) {
-	instance.liveCount = 0;
-    }
-    for (const auto& child : m_children) {
-	child->resetPopulation ();
-    }
 }
 
 const CParticle* CParticle::rootSystem () const {
@@ -2615,6 +2605,17 @@ void CParticle::renderRope () {
 	    splinePositions[totalPoints - 1] = pLast.position;
 	    splineSizes[totalPoints - 1] = pLast.size;
 	    splineColors[totalPoints - 1] = pLast.color;
+	}
+
+	// A scrolling trail can fade towards both its ends
+	if (m_useTrailRenderer && m_ropeUVScrolling) {
+	    const auto& look = m_particle.renderers.front ();
+	    for (uint32_t i = 0; i < totalPoints && (look.fadeAlpha || look.fadeSize); i++) {
+		const float fade
+		    = std::sin (glm::pi<float> () * static_cast<float> (i) / static_cast<float> (totalPoints - 1));
+		splineColors[i].a *= look.fadeAlpha ? fade : 1.0f;
+		splineSizes[i] *= look.fadeSize ? fade : 1.0f;
+	    }
 	}
 
 	// Second pass: build quads from consecutive spline points.

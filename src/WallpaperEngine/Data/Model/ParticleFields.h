@@ -39,7 +39,9 @@ public:
 	return static_cast<int> (this->number (key, static_cast<float> (fallback)));
     }
 
-    [[nodiscard]] bool flag (const int bit) const { return (this->integer ("flags", 0) & bit) != 0; }
+    [[nodiscard]] bool flag (const int bit, const int fallback = 0) const {
+	return (this->integer ("flags", fallback) & bit) != 0;
+    }
 
     /** A vector field. A bare number fills every axis. */
     [[nodiscard]] glm::vec3 vector (const std::string_view key, const glm::vec3 fallback) const {
