@@ -691,7 +691,11 @@ void CText::uploadVertices (const std::vector<Vertex>& fields) {
 }
 
 void CText::draw (const glm::mat4& mvp) const {
-    const glm::vec4 color = m_text.color->value->getVec4 ();
+    // RGB timelines produce a vec3. Its zero padding is not an alpha channel.
+    const auto& tint = *m_text.color->value;
+    const glm::vec4 color = tint.getType () == WallpaperEngine::Data::Model::DynamicValue::Vec3
+	? glm::vec4 (tint.getVec3 (), 1.0f)
+	: tint.getVec4 ();
     const float alpha = m_text.alpha->value->getFloat ();
 
     glUseProgram (m_program);

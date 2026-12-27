@@ -214,6 +214,7 @@ private:
 	Data::Model::DynamicValue* value = nullptr;
 	CObject* object = nullptr;
 	double elapsedTime = 0.0;
+	bool started = false;
 	bool completed = false;
     };
     std::vector<AnimatedPropertyEntry> m_animatedProperties = {};

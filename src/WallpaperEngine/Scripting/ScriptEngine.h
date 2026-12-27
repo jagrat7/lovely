@@ -28,6 +28,10 @@ extern "C" {
 #include "quickjs.h"
 }
 
+namespace WallpaperEngine::Render {
+class CObject;
+}
+
 namespace WallpaperEngine::Render::Wallpapers {
 class CScene;
 }
@@ -87,6 +91,9 @@ public:
     void unregisterScriptable (const ScriptableObject* object);
 
     void notifyUserPropertiesChanged (const std::map<std::string, Data::Model::PropertySharedPtr>& changed);
+
+    /** Calls animationEvent(event, value) in every script on the object, and keeps what it returns. */
+    void notifyAnimationEvent (const Render::CObject* object, const Data::Model::AnimationEvent& event);
 
     /**
      * Runs a frame tick in the javascript engine. Dispatches any pending events,

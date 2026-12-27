@@ -648,6 +648,55 @@ void ScriptEngine::tick () {
     }
 }
 
+void ScriptEngine::notifyAnimationEvent (const Render::CObject* object, const AnimationEvent& event) {
+    // update() reads the same global, so it has to come back as it was
+    const JSValue previousLayer = JS_GetPropertyStr (this->m_context, this->m_globalThis, "thisLayer");
+    ScopeGuard restoreLayer ([this, previousLayer] () {
+	JS_SetPropertyStr (this->m_context, this->m_globalThis, "thisLayer", previousLayer);
+    });
+
+    for (auto& [key, module] : this->m_scriptModules) {
+	if (module.object == nullptr || module.object != object || JS_IsUndefined (module.module)) {
+	    continue;
+	}
+
+	this->m_runningModule = &module;
+	JS_SetPropertyStr (
+	    this->m_context, this->m_globalThis, "thisLayer",
+	    this->m_adapters.object->instantiate (const_cast<ScriptableObject&> (*module.object))
+	);
+
+	// As in tick(), angle scripts speak degrees
+	const bool bridgeAngles = module.degreesMirror != nullptr && module.value.getType () == DynamicValue::Vec3;
+	if (bridgeAngles) {
+	    module.degreesMirror->update (glm::degrees (module.value.getVec3 ()), DynamicValue::UpdateSource::Script);
+	}
+	DynamicValue& value = bridgeAngles ? *module.degreesMirror : module.value;
+
+	JSValue argument = JS_NewObject (this->m_context);
+	JS_SetPropertyStr (this->m_context, argument, "name", JS_NewString (this->m_context, event.name.c_str ()));
+	JS_SetPropertyStr (this->m_context, argument, "frame", JS_NewFloat64 (this->m_context, event.frame));
+	JSValue args[] = { argument, this->dynamicToJs (value) };
+	JSValue result = this->call (module.module, 2, args, "animationEvent");
+	ScopeGuard guard ([result, args, this] () {
+	    JS_FreeValue (this->m_context, result);
+	    JS_FreeValue (this->m_context, args[1]);
+	    JS_FreeValue (this->m_context, args[0]);
+	});
+
+	if (JS_IsException (result)) {
+	    sLog.error ("Script animationEvent() threw (module '", key, "'):");
+	    logJSException (this->m_context, key.c_str ());
+	    continue;
+	}
+
+	jsToDynamicValue (this->m_context, result, value);
+	if (bridgeAngles && value.getType () == DynamicValue::Vec3) {
+	    module.value.update (glm::radians (value.getVec3 ()), DynamicValue::UpdateSource::Script);
+	}
+    }
+}
+
 void ScriptEngine::notifyMediaUpdate (const Media::MediaSource::MediaInfo& media) {
     JSContext* ctx = this->m_context;
 

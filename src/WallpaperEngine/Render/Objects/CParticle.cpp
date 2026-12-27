@@ -109,16 +109,6 @@ CParticle::CParticle (
 ) :
     CObject (scene, particle), CRenderable (scene, particle, *particle.material->material),
     ScriptableObject (scene, particle), m_particle (particle), m_parentSystem (parentSystem), m_link (link) {
-    if (m_parentSystem != nullptr) {
-	const auto& po = m_parentSystem->m_particle.instanceOverride;
-	m_inhSize = m_parentSystem->m_inhSize * po.size->value->getFloat ();
-	m_inhAlpha = m_parentSystem->m_inhAlpha * po.alpha->value->getFloat ();
-	m_inhLifetime = m_parentSystem->m_inhLifetime * po.lifetime->value->getFloat ();
-	m_inhSpeed = m_parentSystem->m_inhSpeed * po.speed->value->getFloat ();
-	m_inhColorN = m_parentSystem->m_inhColorN * po.colorn->value->getVec3 ();
-	m_inhColorNAuthored = m_parentSystem->m_inhColorNAuthored || po.colornAuthored;
-    }
-
     this->registerProperty ("origin", *particle.origin->value);
     this->registerProperty ("scale", *particle.scale->value);
     this->registerProperty ("angles", *particle.angles->value);
@@ -229,23 +219,7 @@ void CParticle::setup () {
 	return;
     }
 
-    // Convert origin from screen space to centered space
-    // Projection uses ortho(-width/2, width/2, -height/2, height/2)
-    // but particle origins are in screen space where (0,0) is top-left
-    // The canvas, not the camera's view, which zoom narrows; matches updateTransformAndControlPoints
-    m_lastScreenWidth = static_cast<float> (getScene ().getWidth ());
-    m_lastScreenHeight = static_cast<float> (getScene ().getHeight ());
-
-    if (isChildSystem ()) {
-	// Child systems live in the parent's local space: the parent's transform is
-	// copied wholesale in updateMatrices, anchors arrive via EmitContext
-	m_transformedOrigin = glm::vec3 (0.0f);
-    } else {
-	glm::vec3 origin = m_particle.origin->value->getVec3 ();
-	origin.x -= m_lastScreenWidth / 2.0f;
-	origin.y = m_lastScreenHeight / 2.0f - origin.y;
-	m_transformedOrigin = origin;
-    }
+    updateOrigin ();
 
     // Load particle material constants
     if (m_particle.material && m_particle.material->material && !m_particle.material->material->passes.empty ()) {
@@ -334,6 +308,8 @@ bool CParticle::simulate () {
     }
 
     m_simulatedPass = pass;
+    // The layer can move even when its simulation rate is zero.
+    updateOrigin ();
 
     // Initialize time on first render to avoid huge dt spike
     if (m_time == 0.0) {
@@ -431,6 +407,17 @@ void CParticle::renderAsChild () {
 void CParticle::update (float dt) {
     m_time = g_Time;
 
+    // Inherit the current multipliers before emitting, including animated overrides.
+    if (m_parentSystem != nullptr) {
+	const auto& po = m_parentSystem->m_particle.instanceOverride;
+	m_inhSize = m_parentSystem->m_inhSize * po.size->value->getFloat ();
+	m_inhAlpha = m_parentSystem->m_inhAlpha * po.alpha->value->getFloat ();
+	m_inhLifetime = m_parentSystem->m_inhLifetime * po.lifetime->value->getFloat ();
+	m_inhSpeed = m_parentSystem->m_inhSpeed * po.speed->value->getFloat ();
+	m_inhColorN = m_parentSystem->m_inhColorN * po.colorn->value->getVec3 ();
+	m_inhColorNAuthored = m_parentSystem->m_inhColorNAuthored || po.colornAuthored;
+    }
+
     updateTransformAndControlPoints ();
 
     // Lifecycle events are per-frame: children consume them right after this update
@@ -473,36 +460,29 @@ void CParticle::update (float dt) {
     updateChildren (dt);
 }
 
+void CParticle::updateOrigin () {
+    if (isChildSystem ()) {
+	return; // Children inherit the root matrix.
+    }
+    const auto origin = m_particle.origin->value->getVec3 ();
+    m_transformedOrigin = { origin.x - getScene ().getWidth () / 2.0f,
+			    getScene ().getHeight () / 2.0f - origin.y, origin.z };
+}
+
 void CParticle::updateTransformAndControlPoints () {
-    // Detect resolution changes and recalculate transformed origin
-    float screenWidth = static_cast<float> (getScene ().getWidth ());
-    float screenHeight = static_cast<float> (getScene ().getHeight ());
-
-    if (screenWidth != m_lastScreenWidth || screenHeight != m_lastScreenHeight) {
-	// Resolution changed - recalculate transformed origin (children stay at the
-	// parent-local origin; their positions inherit the parent transform)
-	if (!isChildSystem ()) {
-	    glm::vec3 origin = m_particle.origin->value->getVec3 ();
-	    origin.x -= screenWidth / 2.0f;
-	    origin.y = screenHeight / 2.0f - origin.y;
-	    m_transformedOrigin = origin;
+    // World-space points stay fixed when a keyframe moves the system.
+    for (auto& cp : m_controlPoints) {
+	if (!cp.linkMouse && cp.worldSpace) {
+	    cp.position = toSystemSpace (cp.offset);
 	}
-
-	// Update world-space control points that aren't mouse-linked
-	for (size_t i = 0; i < m_controlPoints.size (); i++) {
-	    auto& cp = m_controlPoints[i];
-	    if (!cp.linkMouse && cp.worldSpace) {
-		cp.position = toSystemSpace (cp.offset);
-	    }
-	}
-
-	m_lastScreenWidth = screenWidth;
-	m_lastScreenHeight = screenHeight;
     }
 
     // Update control points with mouse position
     const glm::vec2* mousePos = getScene ().getMousePositionNormalized ();
     if (mousePos) {
+	const float screenWidth = static_cast<float> (getScene ().getWidth ());
+	const float screenHeight = static_cast<float> (getScene ().getHeight ());
+
 	for (auto& cp : m_controlPoints) {
 	    if (cp.linkMouse) {
 		// Convert mouse position from normalized [0,1] to centered screen space
@@ -1738,11 +1718,11 @@ OperatorFunc CParticle::createMovementOperator (const MovementOperator& op) {
     DynamicValue* gravityValue = op.gravity->value.get ();
     DynamicValue* speedOverride = m_particle.instanceOverride.speed->value.get ();
 
-    return [this, dragValue, gravityValue, speedOverride, inhSpeed = m_inhSpeed] (
+    return [this, dragValue, gravityValue, speedOverride] (
 	       std::vector<ParticleInstance>& particles, uint32_t count, const std::vector<ControlPointData>&, float,
 	       float dt
 	   ) {
-	float speed = speedOverride->getFloat () * inhSpeed;
+	float speed = speedOverride->getFloat () * m_inhSpeed;
 	float drag = dragValue->getFloat () * 0.5f;
 	glm::vec3 gravity = gravityValue->getVec3 ();
 	// Flip gravity Y for centered space
@@ -1789,12 +1769,12 @@ OperatorFunc CParticle::createAngularMovementOperator (const AngularMovementOper
     DynamicValue* forceValue = op.force->value.get ();
     DynamicValue* speedOverride = m_particle.instanceOverride.speed->value.get ();
 
-    return [dragValue, forceValue, speedOverride, inhSpeed = m_inhSpeed] (
+    return [this, dragValue, forceValue, speedOverride] (
 	       std::vector<ParticleInstance>& particles, uint32_t count, const std::vector<ControlPointData>&, float,
 	       float dt
 	   ) {
 	float drag = dragValue->getFloat ();
-	float speed = speedOverride->getFloat () * inhSpeed;
+	float speed = speedOverride->getFloat () * m_inhSpeed;
 	glm::vec3 force = forceValue->getVec3 ();
 
 	for (uint32_t i = 0; i < count; i++) {
@@ -1983,15 +1963,14 @@ OperatorFunc CParticle::createTurbulenceOperator (const TurbulenceOperator& op) 
     const float phase
 	= WallpaperEngine::Maths::randomFloat (m_rng, phaseMinValue->getFloat (), phaseMaxValue->getFloat ());
 
-    return [scaleValue, timeScaleValue, speedMinValue, speedMaxValue, maskValue, speedOverride, phase,
-	    inhSpeed = m_inhSpeed] (
+    return [this, scaleValue, timeScaleValue, speedMinValue, speedMaxValue, maskValue, speedOverride, phase] (
 	       std::vector<ParticleInstance>& particles, uint32_t count, const std::vector<ControlPointData>&,
 	       float currentTime, float dt
 	   ) {
 	const float noiseScale = scaleValue->getFloat () * 2.0f;
 	const float timeScale = timeScaleValue->getFloat ();
 	const glm::vec3 mask = maskValue->getVec3 ();
-	const float speed = speedOverride->getFloat () * inhSpeed;
+	const float speed = speedOverride->getFloat () * m_inhSpeed;
 	const float speedMin = speedMinValue->getFloat ();
 	const float speedMax = speedMaxValue->getFloat ();
 
@@ -2053,7 +2032,7 @@ OperatorFunc CParticle::createVortexOperator (const VortexOperator& op) {
     return
 	[controlPoint, axisValue, offsetValue, distanceInnerValue, distanceOuterValue, speedInnerValue, speedOuterValue,
 	 centerForceValue, ringRadiusValue, ringWidthValue, ringPullDistanceValue, ringPullForceValue, audioMode,
-	 infiniteAxis, maintainDistance, ringShape, speedOverride, inhSpeed = m_inhSpeed] (
+	 infiniteAxis, maintainDistance, ringShape, speedOverride, this] (
 	    std::vector<ParticleInstance>& particles, uint32_t count,
 	    const std::vector<ControlPointData>& controlPoints, float, float dt
 	) {
@@ -2171,15 +2150,15 @@ OperatorFunc CParticle::createVortexOperator (const VortexOperator& op) {
 		}
 
 		// Apply tangential velocity (spinning)
-		p.velocity += tangent * speed * dt * speedOverride->getFloat () * inhSpeed;
+		p.velocity += tangent * speed * dt * speedOverride->getFloat () * m_inhSpeed;
 
 		// Apply radial force (ring pull)
-		p.velocity += radialForce * dt * speedOverride->getFloat () * inhSpeed;
+		p.velocity += radialForce * dt * speedOverride->getFloat () * m_inhSpeed;
 
 		// Apply center force when maintain distance is enabled
 		if (maintainDistance && distance > 0.001f) {
 		    glm::vec3 towardCenter = -glm::normalize (radialVector);
-		    p.velocity += towardCenter * centerForce * dt * speedOverride->getFloat () * inhSpeed;
+		    p.velocity += towardCenter * centerForce * dt * speedOverride->getFloat () * m_inhSpeed;
 		}
 	    }
 	};
@@ -2192,7 +2171,7 @@ OperatorFunc CParticle::createControlPointAttractOperator (const ControlPointAtt
     DynamicValue* thresholdValue = op.threshold->value.get ();
     DynamicValue* speedOverride = m_particle.instanceOverride.speed->value.get ();
 
-    return [controlPoint, originValue, scaleValue, thresholdValue, speedOverride, inhSpeed = m_inhSpeed] (
+    return [this, controlPoint, originValue, scaleValue, thresholdValue, speedOverride] (
 	       std::vector<ParticleInstance>& particles, uint32_t count,
 	       const std::vector<ControlPointData>& controlPoints, float currentTime, float dt
 	   ) {
@@ -2226,7 +2205,7 @@ OperatorFunc CParticle::createControlPointAttractOperator (const ControlPointAtt
 
 		// Apply constant force in direction of control point
 		glm::vec3 forceVec = direction * scale * dt;
-		p.velocity += forceVec * speedOverride->getFloat () * inhSpeed;
+		p.velocity += forceVec * speedOverride->getFloat () * m_inhSpeed;
 	    }
 	}
     };
