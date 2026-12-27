@@ -68,35 +68,36 @@ enum Remap {
     DIRECTION_TO_CONTROL_POINT,
     LAYER_ORIGIN,
 };
-constexpr std::array<std::string_view, 21> REMAP_VALUES
-    = { "lifetimefraction",
-	"maxlifetime",
-	"size",
-	"opacity",
-	"speed",
-	"rotation",
-	"angularspeed",
-	"distancetocontrolpoint",
-	"distancetocamera",
-	"positionbetweentwocontrolpoints",
-	"runtime",
-	"timeofday",
-	"particlesystemtime",
-	"layertime",
-	"color",
-	"position",
-	"velocity",
-	"controlpoint",
-	"deltatocontrolpoint",
-	"directiontocontrolpoint",
-	"layerorigin" };
+constexpr std::array<std::string_view, 21> REMAP_VALUES = { "lifetimefraction",
+							    "maxlifetime",
+							    "size",
+							    "opacity",
+							    "speed",
+							    "rotation",
+							    "angularspeed",
+							    "distancetocontrolpoint",
+							    "distancetocamera",
+							    "positionbetweentwocontrolpoints",
+							    "runtime",
+							    "timeofday",
+							    "particlesystemtime",
+							    "layertime",
+							    "color",
+							    "position",
+							    "velocity",
+							    "controlpoint",
+							    "deltatocontrolpoint",
+							    "directiontocontrolpoint",
+							    "layerorigin" };
 constexpr std::array<std::string_view, 4> REMAP_OPERATIONS = { "remap", "multiply", "add", "subtract" };
 constexpr std::array<std::string_view, 8> REMAP_COMPONENTS = { "all", "x", "y", "z", "sum", "average", "max", "min" };
 constexpr std::array<std::string_view, 7> REMAP_TRANSFORMS
     = { "none", "sine", "square", "saw", "triangle", "simplexnoise", "fbmnoise" };
 constexpr std::array<std::string_view, 14> EVENT_VALUES
-    = { "setcolor",	"multiplycolor", "setopacity", "multiplyopacity", "setcoloropacity", "multiplycoloropacity",
-	"setvelocity",	"addvelocity",	 "setsize",    "multiplysize",	  "setrotation",     "addrotation",
+    = { "setcolor",           "multiplycolor",     "setopacity",
+	"multiplyopacity",    "setcoloropacity",   "multiplycoloropacity",
+	"setvelocity",        "addvelocity",       "setsize",
+	"multiplysize",       "setrotation",       "addrotation",
 	"setangularvelocity", "addangularvelocity" };
 
 float operate (const int operation, const float current, const float value) {
@@ -167,31 +168,18 @@ glm::vec3 toHsv (const glm::vec3& color) {
 } // namespace
 
 bool CParticle::isElementSupported (const std::string_view group, const std::string_view name) {
-    static constexpr std::array<std::string_view, 7> INITIALIZERS
-	= { "hsvcolorrandom",
-	    "colorlist",
-	    "positionoffsetrandom",
-	    "inheritcontrolpointvelocity",
-	    "mapsequencearoundcontrolpoint",
-	    "mapsequencebetweencontrolpoints",
-	    "remapinitialvalue" };
+    static constexpr std::array<std::string_view, 7> INITIALIZERS = { "hsvcolorrandom",
+								      "colorlist",
+								      "positionoffsetrandom",
+								      "inheritcontrolpointvelocity",
+								      "mapsequencearoundcontrolpoint",
+								      "mapsequencebetweencontrolpoints",
+								      "remapinitialvalue" };
     static constexpr std::array<std::string_view, 17> OPERATORS
-	= { "movementpath",
-	    "forcepath",
-	    "controlpointattract",
-	    "maintaindistancetocontrolpoint",
-	    "maintaindistancebetweencontrolpoints",
-	    "reducemovementnearcontrolpoint",
-	    "vortex",
-	    "vortex_v2",
-	    "boids",
-	    "capvelocity",
-	    "remapvalue",
-	    "inheritvaluefromevent",
-	    "collisionplane",
-	    "collisionsphere",
-	    "collisionbounds",
-	    "collisionquad",
+	= { "movementpath", "forcepath", "controlpointattract", "maintaindistancetocontrolpoint",
+	    "maintaindistancebetweencontrolpoints", "reducemovementnearcontrolpoint", "vortex", "vortex_v2", "boids",
+	    "capvelocity", "remapvalue", "inheritvaluefromevent", "collisionplane", "collisionsphere",
+	    "collisionbounds", "collisionquad",
 	    // Wallpaper Engine reads it and does nothing with it
 	    "collisionbox" };
     return group == "initializer"
@@ -446,10 +434,11 @@ PlaceFunc CParticle::createSpherePlace (const ParticleFields& emitter) {
 
     return [this, directions, sign, near, far, cone, slow, fast, origin = this->emitterOrigin (emitter),
 	    point = this->emitterControlPoint (emitter)] (ParticleInstance& p, const glm::vec3& anchor) {
-	const float x = randomFloat (this->m_rng, cone, 1.0f), turn = randomFloat (this->m_rng, 0.0f, glm::two_pi<float> ());
+	const float x = randomFloat (this->m_rng, cone, 1.0f),
+		    turn = randomFloat (this->m_rng, 0.0f, glm::two_pi<float> ());
 	const float around = std::sqrt (std::max (0.0f, 1.0f - x * x));
-	glm::vec3 offset
-	    = glm::vec3 (x, around * std::sin (turn), around * std::cos (turn)) * directions * std::cbrt (randomFloat (this->m_rng, 0.0f, 1.0f));
+	glm::vec3 offset = glm::vec3 (x, around * std::sin (turn), around * std::cos (turn)) * directions
+	    * std::cbrt (randomFloat (this->m_rng, 0.0f, 1.0f));
 	for (int axis = 0; axis < 3; axis++) {
 	    if (sign[axis] != 0.0f) {
 		offset[axis] = std::copysign (offset[axis], sign[axis]);
@@ -461,8 +450,10 @@ PlaceFunc CParticle::createSpherePlace (const ParticleFields& emitter) {
 	if (glm::dot (offset, offset) < 1e-4f) {
 	    away = unit (
 		glm::vec3 (
-		    randomFloat (this->m_rng, -1.0f, 1.0f), randomFloat (this->m_rng, -1.0f, 1.0f), randomFloat (this->m_rng, -1.0f, 1.0f)
-		) * directions
+		    randomFloat (this->m_rng, -1.0f, 1.0f), randomFloat (this->m_rng, -1.0f, 1.0f),
+		    randomFloat (this->m_rng, -1.0f, 1.0f)
+		)
+		* directions
 	    );
 	}
 	const auto& cp = this->controlPoint (point);
@@ -483,7 +474,8 @@ PlaceFunc CParticle::createBoxPlace (const ParticleFields& emitter) {
 	glm::vec3 offset;
 	for (int axis = 0; axis < 3; axis++) {
 	    const float side = randomFloat (this->m_rng, -1.0f, 1.0f);
-	    offset[axis] = std::copysign (near[axis] + std::abs (side) * (far[axis] - near[axis]), side) * directions[axis];
+	    offset[axis]
+		= std::copysign (near[axis] + std::abs (side) * (far[axis] - near[axis]), side) * directions[axis];
 	}
 	const auto& cp = this->controlPoint (point);
 	p.position = cp.position + cp.rotation * offset + origin + anchor;
@@ -529,7 +521,8 @@ PlaceFunc CParticle::createPathPlace (const ParticleFields& emitter) {
 	}
 	p.pathProgress = start + (end - start) * t;
 	const auto sample = curve->at (p.pathProgress);
-	const glm::vec3 side = unit (glm::cross (sample.tangent, glm::vec3 (0.0f, 0.0f, 1.0f)), glm::vec3 (0.0f, -1.0f, 0.0f));
+	const glm::vec3 side
+	    = unit (glm::cross (sample.tangent, glm::vec3 (0.0f, 0.0f, 1.0f)), glm::vec3 (0.0f, -1.0f, 0.0f));
 	p.position = sample.position + anchor;
 	p.velocity = (sample.tangent * direction.x + side * direction.y + glm::vec3 (0.0f, 0.0f, direction.z))
 	    * randomFloat (this->m_rng, slow, fast);
@@ -609,8 +602,7 @@ PlaceFunc CParticle::createImagePlace (const ParticleFields& emitter) {
 	    }
 	    layer.time = this->m_time;
 	}
-	const auto& pixel
-	    = (*pixels)[std::uniform_int_distribution<size_t> (0, pixels->size () - 1) (this->m_rng)];
+	const auto& pixel = (*pixels)[std::uniform_int_distribution<size_t> (0, pixels->size () - 1) (this->m_rng)];
 	const auto at = [&] (const ResolvedTransform& place) {
 	    return this->sceneToSystem (place.origin + place.rotation * (glm::vec3 (pixel.offset, 0.0f) * place.scale));
 	};
@@ -658,7 +650,8 @@ InitializerFunc CParticle::createFieldsInitializer (const ParticleFields& fields
 	    color = toHsv (color);
 	}
 	const glm::vec3 noise (
-	    fields.number ("huenoise", 0.0f), fields.number ("saturationnoise", 0.0f), fields.number ("valuenoise", 0.0f)
+	    fields.number ("huenoise", 0.0f), fields.number ("saturationnoise", 0.0f),
+	    fields.number ("valuenoise", 0.0f)
 	);
 	return [this, colors, noise] (ParticleInstance& p) {
 	    glm::vec3 hsv = colors[std::uniform_int_distribution<size_t> (0, colors.size () - 1) (this->m_rng)];
@@ -677,10 +670,8 @@ InitializerFunc CParticle::createFieldsInitializer (const ParticleFields& fields
 	return [this, directions, sign, distance, scale, speed, octaves] (ParticleInstance& p) {
 	    const float time = static_cast<float> (this->m_sysTime) * speed;
 	    glm::vec3 offset = directions
-		* glm::vec3 (
-				   fbm (scale * p.position.x, time, octaves), fbm (time, scale * p.position.y, octaves),
-				   fbm (scale * p.position.z + 57.3f, time, octaves)
-		);
+		* glm::vec3 (fbm (scale * p.position.x, time, octaves), fbm (time, scale * p.position.y, octaves),
+			     fbm (scale * p.position.z + 57.3f, time, octaves));
 	    for (int axis = 0; axis < 3; axis++) {
 		if (sign[axis] != 0.0f) {
 		    offset[axis] = std::copysign (offset[axis], sign[axis]);
@@ -804,9 +795,12 @@ InitializerFunc CParticle::createSequenceInitializer (const ParticleFields& fiel
     };
 
     if (around) {
-	const glm::vec3 axis = unit (authored (fields.vector ("axis", glm::vec3 (0.0f, 0.0f, 1.0f))), glm::vec3 (0, 0, 1));
-	const glm::vec3 low = fields.vector ("speedmin", glm::vec3 (0.0f)), high = fields.vector ("speedmax", glm::vec3 (0.0f));
-	return [this, next, axis, low, high, disabled, point = fields.integer ("controlpoint", 0)] (ParticleInstance& p) mutable {
+	const glm::vec3 axis
+	    = unit (authored (fields.vector ("axis", glm::vec3 (0.0f, 0.0f, 1.0f))), glm::vec3 (0, 0, 1));
+	const glm::vec3 low = fields.vector ("speedmin", glm::vec3 (0.0f)),
+			high = fields.vector ("speedmax", glm::vec3 (0.0f));
+	return [this, next, axis, low, high, disabled,
+		point = fields.integer ("controlpoint", 0)] (ParticleInstance& p) mutable {
 	    const auto& cp = this->controlPoint (point);
 	    const glm::vec3 normal = cp.rotation * axis;
 	    const glm::vec3 right
@@ -818,7 +812,8 @@ InitializerFunc CParticle::createSequenceInitializer (const ParticleFields& fiel
 	    const glm::vec3 out = right * std::sin (angle) - up * std::cos (angle);
 	    p.position = cp.position + height + out * glm::length (offset - height);
 	    // along the circle, away from it, and along its axis
-	    const glm::vec3 speed = WallpaperEngine::Maths::randomVec3 (this->m_rng, low, high) * this->override (OverrideSpeed, disabled);
+	    const glm::vec3 speed = WallpaperEngine::Maths::randomVec3 (this->m_rng, low, high)
+		* this->override (OverrideSpeed, disabled);
 	    p.velocity += glm::cross (out, normal) * speed.x + out * speed.y + normal * speed.z;
 	};
     }
@@ -827,7 +822,8 @@ InitializerFunc CParticle::createSequenceInitializer (const ParticleFields& fiel
     const glm::vec3 bulge = authored (fields.vector ("arcdirection", glm::vec3 (0.0f, 1.0f, 0.0f)));
     const float shrink = fields.flag (4) ? fields.number ("sizereductionamount", 0.9f) : 0.0f;
     return [this, next, arc, bulge, shrink, from = fields.integer ("controlpointstart", 0),
-	    to = fields.integer ("controlpointend", 1), narrows = fields.flag (1), calms = fields.flag (2)] (ParticleInstance& p) mutable {
+	    to = fields.integer ("controlpointend", 1), narrows = fields.flag (1),
+	    calms = fields.flag (2)] (ParticleInstance& p) mutable {
 	const glm::vec3 start = this->controlPoint (from).position, line = this->controlPoint (to).position - start;
 	const float length = std::max (glm::length (line), 1e-6f), at = next ();
 	const glm::vec3 along = line / length;
@@ -890,12 +886,13 @@ std::function<void (ParticleInstance&)> CParticle::createRemap (const ParticleFi
 	    case DISTANCE_TO_CAMERA:
 		value = glm::vec3 (glm::distance (this->systemToCanvas (p.position), this->cameraPosition ()));
 		break;
-	    case POSITION_BETWEEN: {
-		const glm::vec3 start = this->controlPoint (in0).position;
-		const glm::vec3 line = this->controlPoint (in1).position - start;
-		value = glm::vec3 (glm::dot (p.position - start, line) / std::max (glm::dot (line, line), 1e-6f));
-		break;
-	    }
+	    case POSITION_BETWEEN:
+		{
+		    const glm::vec3 start = this->controlPoint (in0).position;
+		    const glm::vec3 line = this->controlPoint (in1).position - start;
+		    value = glm::vec3 (glm::dot (p.position - start, line) / std::max (glm::dot (line, line), 1e-6f));
+		    break;
+		}
 	    case RUNTIME:
 	    case LAYER_TIME:
 		value = glm::vec3 (g_Time);
@@ -960,7 +957,9 @@ std::function<void (ParticleInstance&)> CParticle::createRemap (const ParticleFi
 		x = std::clamp (x, 0.0f, 1.0f);
 	    }
 	    // noise that every axis shares would only move particles along one diagonal
-	    x = transformed (transform, transform >= 5 && axis > 0 && output >= COLOR ? x + 17.31f * axis : x, scale, octaves);
+	    x = transformed (
+		transform, transform >= 5 && axis > 0 && output >= COLOR ? x + 17.31f * axis : x, scale, octaves
+	    );
 	    x = x * outputSpan[axis] + outputLow[axis];
 	    if (clampsOutput) {
 		x = std::clamp (x, 0.0f, 1.0f);
@@ -982,36 +981,41 @@ std::function<void (ParticleInstance&)> CParticle::createRemap (const ParticleFi
 		break;
 	    case SIZE:
 		// sizes in a file are widths, and a particle keeps half of one
-		p.size = operate (operation, p.size, operation == 1 ? value.x : value.x * 0.5f / this->worldSizeDivisor ());
+		p.size = operate (
+		    operation, p.size, operation == 1 ? value.x : value.x * 0.5f / this->worldSizeDivisor ()
+		);
 		break;
 	    case OPACITY:
 		p.alpha = operate (operation, p.alpha, value.x);
 		break;
-	    case SPEED: {
-		const float speed = glm::length (p.velocity);
-		if (speed > 0.0f) {
-		    p.velocity *= operate (operation, speed, value.x) / speed;
+	    case SPEED:
+		{
+		    const float speed = glm::length (p.velocity);
+		    if (speed > 0.0f) {
+			p.velocity *= operate (operation, speed, value.x) / speed;
+		    }
+		    break;
 		}
-		break;
-	    }
 	    case ROTATION:
 		p.rotation.z = operate (operation, p.rotation.z, value.x);
 		break;
 	    case ANGULAR_SPEED:
 		p.angularVelocity.z = operate (operation, p.angularVelocity.z, value.x);
 		break;
-	    case DISTANCE_TO_CONTROL_POINT: {
-		const glm::vec3 center = this->controlPoint (out0).position, offset = p.position - center;
-		p.position = center + unit (offset) * operate (operation, glm::length (offset), value.x);
-		break;
-	    }
-	    case POSITION_BETWEEN: {
-		const glm::vec3 start = this->controlPoint (out0).position;
-		const glm::vec3 line = this->controlPoint (out1).position - start;
-		const float at = glm::dot (p.position - start, line) / std::max (glm::dot (line, line), 1e-6f);
-		p.position += line * (operate (operation, at, value.x) - at);
-		break;
-	    }
+	    case DISTANCE_TO_CONTROL_POINT:
+		{
+		    const glm::vec3 center = this->controlPoint (out0).position, offset = p.position - center;
+		    p.position = center + unit (offset) * operate (operation, glm::length (offset), value.x);
+		    break;
+		}
+	    case POSITION_BETWEEN:
+		{
+		    const glm::vec3 start = this->controlPoint (out0).position;
+		    const glm::vec3 line = this->controlPoint (out1).position - start;
+		    const float at = glm::dot (p.position - start, line) / std::max (glm::dot (line, line), 1e-6f);
+		    p.position += line * (operate (operation, at, value.x) - at);
+		    break;
+		}
 	    case COLOR:
 		p.color = change (p.color);
 		break;
@@ -1021,21 +1025,24 @@ std::function<void (ParticleInstance&)> CParticle::createRemap (const ParticleFi
 	    case VELOCITY:
 		p.velocity = authored (change (authored (p.velocity)));
 		break;
-	    case CONTROL_POINT: {
-		auto& cp = this->m_controlPoints[static_cast<size_t> (std::clamp (out0, 0, 7))];
-		cp.position = authored (change (authored (cp.position)));
-		break;
-	    }
-	    case DELTA_TO_CONTROL_POINT: {
-		const glm::vec3 center = this->controlPoint (out0).position;
-		p.position = center - authored (change (authored (center - p.position)));
-		break;
-	    }
-	    case DIRECTION_TO_CONTROL_POINT: {
-		const glm::vec3 center = this->controlPoint (out0).position, offset = center - p.position;
-		p.position = center - unit (authored (change (authored (unit (offset))))) * glm::length (offset);
-		break;
-	    }
+	    case CONTROL_POINT:
+		{
+		    auto& cp = this->m_controlPoints[static_cast<size_t> (std::clamp (out0, 0, 7))];
+		    cp.position = authored (change (authored (cp.position)));
+		    break;
+		}
+	    case DELTA_TO_CONTROL_POINT:
+		{
+		    const glm::vec3 center = this->controlPoint (out0).position;
+		    p.position = center - authored (change (authored (center - p.position)));
+		    break;
+		}
+	    case DIRECTION_TO_CONTROL_POINT:
+		{
+		    const glm::vec3 center = this->controlPoint (out0).position, offset = center - p.position;
+		    p.position = center - unit (authored (change (authored (unit (offset))))) * glm::length (offset);
+		    break;
+		}
 	    default:
 		break;
 	}
@@ -1109,7 +1116,8 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
 
     if (name == "remapvalue") {
 	return [remap = this->createRemap (fields, true)] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, float
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, float
 	       ) {
 	    for (uint32_t i = 0; i < count; i++) {
 		remap (particles[i]);
@@ -1119,7 +1127,8 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
 
     if (name == "inheritvaluefromevent") {
 	return [this, value = indexOf (EVENT_VALUES, fields.text ("input", "setcoloropacity"))] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, float
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, float
 	       ) {
 	    for (uint32_t i = 0; i < count; i++) {
 		auto& p = particles[i];
@@ -1141,7 +1150,8 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
 
     if (name == "capvelocity") {
 	return [most = fields.number ("maxspeed", 100.0f)] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, float
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, float
 	       ) {
 	    for (uint32_t i = 0; i < count; i++) {
 		if (const float speed = glm::length (particles[i].velocity); speed > most) {
@@ -1156,7 +1166,8 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
 	const float push = fields.number ("strength", 10.0f) * (start <= end ? 1.0f : -1.0f);
 	const float pull = fields.number ("attraction", 10.0f), damping = fields.number ("damping", 0.0f);
 	return [this, start, end, push, pull, damping, radius = fields.number ("radius", 0.0f), disabled] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, const float dt
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, const float dt
 	       ) {
 	    const PathCurve* curve = this->path ();
 	    if (curve == nullptr) {
@@ -1179,13 +1190,15 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
 
     if (name == "controlpointattract") {
 	const glm::vec3 origin = authored (fields.vector ("origin", glm::vec3 (0.0f)));
-	const float scale = fields.number ("scale", 512.0f), reach = std::max (fields.number ("threshold", 512.0f), 1e-3f);
+	const float scale = fields.number ("scale", 512.0f),
+		    reach = std::max (fields.number ("threshold", 512.0f), 1e-3f);
 	const float center = fields.number ("deletethreshold", 15.0f);
 	const float lift = fields.number ("lift", 0.0f), falling = fields.number ("maxdownwardspeed", 0.0f);
 	const bool ray = fields.flag (4);
 	return [this, point, origin, scale, reach, center, lift, falling, ray, deletes = fields.flag (1),
 		settles = fields.flag (2, 2), disabled] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, const float dt
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, const float dt
 	       ) {
 	    const glm::vec3 target = (ray ? this->pointerPosition () : this->controlPoint (point).position) + origin;
 	    const float speed = this->override (OverrideSpeed, disabled) * dt;
@@ -1227,7 +1240,8 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
     if (name == "maintaindistancetocontrolpoint") {
 	return [this, point, distance = fields.number ("distance", 200.0f),
 		strength = fields.number ("variablestrength", 0.0f)] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, const float dt
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, const float dt
 	       ) {
 	    const auto& cp = this->controlPoint (point);
 	    const float amount = strength == 0.0f ? 1.0f : std::clamp (strength * dt, 0.0f, 1.0f);
@@ -1236,14 +1250,16 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
 		const glm::vec3 offset
 		    = cp.rotation * glm::transpose (cp.previousRotation) * (particles[i].position - cp.previous);
 		const float length = glm::length (offset);
-		particles[i].position = cp.position + unit (offset, glm::vec3 (1, 0, 0)) * glm::mix (length, distance, amount);
+		particles[i].position
+		    = cp.position + unit (offset, glm::vec3 (1, 0, 0)) * glm::mix (length, distance, amount);
 	    }
 	};
     }
 
     if (name == "maintaindistancebetweencontrolpoints") {
 	return [this, from = fields.integer ("controlpointstart", 0), to = fields.integer ("controlpointend", 1)] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, float
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, float
 	       ) {
 	    const auto &a = this->controlPoint (from), &b = this->controlPoint (to);
 	    const glm::vec3 was = b.previous - a.previous, line = b.position - a.position;
@@ -1263,7 +1279,8 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
 	const float inner = fields.number ("distanceinner", 100.0f), outer = fields.number ("distanceouter", 350.0f);
 	const float strong = fields.number ("reductioninner", 100.0f), weak = fields.number ("reductionouter", 0.0f);
 	return [this, point, inner, outer, strong, weak] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, const float dt
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, const float dt
 	       ) {
 	    const glm::vec3 center = this->controlPoint (point).position;
 	    for (uint32_t i = 0; i < count; i++) {
@@ -1289,85 +1306,88 @@ OperatorFunc CParticle::createPathMovement (const ParticleFields& fields, const 
     const float laps = fields.number ("laps", 1.0f), drag = fields.number ("drag", 0.0f);
     const glm::vec3 gravity = authored (fields.vector ("gravity", glm::vec3 (0.0f)));
 
-    return [this, start, end, slow, fast, travel, ending, laps, drag, gravity, additive = fields.integer ("mode", 0) == 1,
-	    level = fields.flag (1), disabled] (
-	       std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, const float dt
-	   ) {
-	const PathCurve* curve = this->path ();
-	if (dt <= 0.0f) {
-	    return;
-	}
-	const float speed = this->override (OverrideSpeed, disabled);
-	const glm::vec3 pull = (level ? this->toSystemDirection (gravity) : gravity) * (speed * dt);
-	const float kept = 1.0f - std::min (drag * dt, 1.0f);
-	const float low = std::min (start, end), high = std::max (start, end), span = high - low;
-	const float forward = start <= end ? 1.0f : -1.0f;
+    return
+	[this, start, end, slow, fast, travel, ending, laps, drag, gravity, additive = fields.integer ("mode", 0) == 1,
+	 level = fields.flag (1) || (this->m_particle.flags & 1) != 0, disabled] (
+	    std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float,
+	    const float dt
+	) {
+	    const PathCurve* curve = this->path ();
+	    if (dt <= 0.0f) {
+		return;
+	    }
+	    const float speed = this->override (OverrideSpeed, disabled);
+	    const glm::vec3 pull = (level ? this->toSystemDirection (gravity) : gravity) * (speed * dt);
+	    const float kept = 1.0f - std::min (drag * dt, 1.0f);
+	    const float low = std::min (start, end), high = std::max (start, end), span = high - low;
+	    const float forward = start <= end ? 1.0f : -1.0f;
 
-	for (uint32_t i = 0; i < count; i++) {
-	    auto& p = particles[i];
-	    const bool loose = p.pathReleased || curve == nullptr;
-	    if (additive || loose) {
-		p.velocity += pull;
-		p.position += p.velocity * dt;
-		p.velocity *= kept;
-	    }
-	    if (loose || span <= 0.0f) {
-		continue;
-	    }
-	    if (p.pathProgress < 0.0f) {
-		p.pathProgress = curve->nearest (p.position, start, end);
-	    }
-	    if (p.pathDirection == 0.0f) {
-		p.pathDirection = forward;
-		p.pathSpeed = randomFloat (this->m_rng, slow, fast);
-	    }
-
-	    const int behavior = ending != AUTOMATIC ? ending : curve->closed () ? REPEAT : STOP;
-	    p.pathProgress = std::clamp (p.pathProgress, low, high);
-	    if (p.pathStart < 0.0f) {
-		p.pathStart = p.pathProgress;
-	    }
-	    float rate = p.pathSpeed * speed * (travel == DISTANCE ? 1.0f / curve->length () : 0.01f);
-	    if (travel == LIFETIME) {
-		const bool goesRound = behavior == REPEAT || behavior == MIRROR;
-		rate = (goesRound ? span * laps : std::abs (end - p.pathStart)) / std::max (p.lifetime, 0.001f);
-	    }
-	    const auto before = curve->at (p.pathProgress);
-	    float at = p.pathProgress + rate * p.pathDirection * dt;
-
-	    if (at > high || at < low) {
-		switch (behavior) {
-		    case REPEAT:
-			at = low + (at - low) - span * std::floor ((at - low) / span);
-			break;
-		    case MIRROR:
-			at = at > high ? 2.0f * high - at : 2.0f * low - at;
-			p.pathDirection = -p.pathDirection;
-			break;
-		    case DELETE:
-			kill (p);
-			break;
-		    case RELEASE:
-			p.pathReleased = true;
-			break;
-		    default:
-			break;
+	    for (uint32_t i = 0; i < count; i++) {
+		auto& p = particles[i];
+		const bool loose = p.pathReleased || curve == nullptr;
+		if (additive || loose) {
+		    p.velocity += pull;
+		    p.position += p.velocity * dt;
+		    p.velocity *= kept;
 		}
-		at = std::clamp (at, low, high);
-	    }
-	    p.pathProgress = at;
-	    const auto now = curve->at (at);
-	    if (additive) {
-		// a jump back to the start is not a movement
-		if (glm::distance (now.position, before.position) <= std::abs (rate) * dt * curve->length () * 1.5f + 1e-3f) {
-		    p.position += now.position - before.position;
+		if (loose || span <= 0.0f) {
+		    continue;
 		}
-	    } else {
-		p.position = now.position;
-		p.velocity = now.tangent * (rate * p.pathDirection * curve->length ());
+		if (p.pathProgress < 0.0f) {
+		    p.pathProgress = curve->nearest (p.position, start, end);
+		}
+		if (p.pathDirection == 0.0f) {
+		    p.pathDirection = forward;
+		    p.pathSpeed = randomFloat (this->m_rng, slow, fast);
+		}
+
+		const int behavior = ending != AUTOMATIC ? ending : curve->closed () ? REPEAT : STOP;
+		p.pathProgress = std::clamp (p.pathProgress, low, high);
+		if (p.pathStart < 0.0f) {
+		    p.pathStart = p.pathProgress;
+		}
+		float rate = p.pathSpeed * speed * (travel == DISTANCE ? 1.0f / curve->length () : 0.01f);
+		if (travel == LIFETIME) {
+		    const bool goesRound = behavior == REPEAT || behavior == MIRROR;
+		    rate = (goesRound ? span * laps : std::abs (end - p.pathStart)) / std::max (p.lifetime, 0.001f);
+		}
+		const auto before = curve->at (p.pathProgress);
+		float at = p.pathProgress + rate * p.pathDirection * dt;
+
+		if (at > high || at < low) {
+		    switch (behavior) {
+			case REPEAT:
+			    at = low + (at - low) - span * std::floor ((at - low) / span);
+			    break;
+			case MIRROR:
+			    at = at > high ? 2.0f * high - at : 2.0f * low - at;
+			    p.pathDirection = -p.pathDirection;
+			    break;
+			case DELETE:
+			    kill (p);
+			    break;
+			case RELEASE:
+			    p.pathReleased = true;
+			    break;
+			default:
+			    break;
+		    }
+		    at = std::clamp (at, low, high);
+		}
+		p.pathProgress = at;
+		const auto now = curve->at (at);
+		if (additive) {
+		    // a jump back to the start is not a movement
+		    if (glm::distance (now.position, before.position)
+			<= std::abs (rate) * dt * curve->length () * 1.5f + 1e-3f) {
+			p.position += now.position - before.position;
+		    }
+		} else {
+		    p.position = now.position;
+		    p.velocity = now.tangent * (rate * p.pathDirection * curve->length ());
+		}
 	    }
-	}
-    };
+	};
 }
 
 OperatorFunc CParticle::createVortex (const ParticleFields& fields, const int disabled) {
@@ -1385,7 +1405,8 @@ OperatorFunc CParticle::createVortex (const ParticleFields& fields, const int di
 
     return [this, axis, origin, inner, outer, ring, radius, pull, near, far, hold, flat = fields.flag (1),
 	    audio = this->audioResponse (fields), point = fields.integer ("controlpoint", 0), disabled] (
-	       std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, const float dt
+	       std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+	       float, const float dt
 	   ) {
 	const auto& cp = this->controlPoint (point);
 	const glm::vec3 center = cp.position + origin, normal = cp.rotation * axis;
@@ -1420,11 +1441,13 @@ OperatorFunc CParticle::createVortex (const ParticleFields& fields, const int di
 
 OperatorFunc CParticle::createBoids (const ParticleFields& fields) {
     const float apart = fields.number ("separationthreshold", 20.0f), near = fields.number ("neighborthreshold", 50.0f);
-    const float separation = fields.number ("separationfactor", 0.0f), alignment = fields.number ("alignmentfactor", 1.0f);
+    const float separation = fields.number ("separationfactor", 0.0f),
+		alignment = fields.number ("alignmentfactor", 1.0f);
     const float cohesion = fields.number ("cohesionfactor", 2.0f), most = fields.number ("maxspeed", 500.0f);
 
     return [apart, near, separation, alignment, cohesion, most, clamps = fields.flag (1, 1), turn = 0u] (
-	       std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, const float dt
+	       std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+	       float, const float dt
 	   ) mutable {
 	// a large flock takes turns, and each turn counts for the frames skipped
 	const uint32_t turns = count / 200 + 1;
@@ -1489,12 +1512,16 @@ OperatorFunc CParticle::createCollision (const ParticleFields& fields) {
 	    p.angularVelocity = glm::vec3 (0.0f);
 	}
     };
-    const auto reach = [edges, this] (const ParticleInstance& p) { return edges ? p.size * this->worldSizeDivisor () * 0.5f : 0.0f; };
+    const auto reach = [edges, this] (const ParticleInstance& p) {
+	return edges ? p.size * this->worldSizeDivisor () * 0.5f : 0.0f;
+    };
 
     if (fields.name == "collisionplane") {
-	const glm::vec3 plane = unit (authored (fields.vector ("plane", glm::vec3 (0.0f, 1.0f, 0.0f))), glm::vec3 (0, -1, 0));
+	const glm::vec3 plane
+	    = unit (authored (fields.vector ("plane", glm::vec3 (0.0f, 1.0f, 0.0f))), glm::vec3 (0, -1, 0));
 	return [this, hit, reach, plane, point, distance = fields.number ("distance", -150.0f)] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, float
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, float
 	       ) {
 	    const glm::vec3 normal = point < 0 ? plane : this->controlPoint (point).rotation * plane;
 	    const float level = distance + (point < 0 ? 0.0f : glm::dot (normal, this->controlPoint (point).position));
@@ -1510,7 +1537,8 @@ OperatorFunc CParticle::createCollision (const ParticleFields& fields) {
     if (fields.name == "collisionsphere") {
 	const glm::vec3 origin = authored (fields.vector ("origin", glm::vec3 (0.0f, -150.0f, 0.0f)));
 	return [this, hit, reach, origin, point, radius = fields.number ("radius", 50.0f)] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, float
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, float
 	       ) {
 	    const glm::vec3 center = point < 0 ? origin : this->controlPoint (point).position;
 	    for (uint32_t i = 0; i < count; i++) {
@@ -1525,11 +1553,13 @@ OperatorFunc CParticle::createCollision (const ParticleFields& fields) {
 
     if (fields.name == "collisionquad") {
 	const glm::vec3 origin = authored (fields.vector ("origin", glm::vec3 (0.0f, -150.0f, 0.0f)));
-	const glm::vec3 plane = unit (authored (fields.vector ("plane", glm::vec3 (0.0f, 1.0f, 0.0f))), glm::vec3 (0, -1, 0));
+	const glm::vec3 plane
+	    = unit (authored (fields.vector ("plane", glm::vec3 (0.0f, 1.0f, 0.0f))), glm::vec3 (0, -1, 0));
 	const glm::vec3 forward = authored (fields.vector ("forward", glm::vec3 (0.0f, 0.0f, 1.0f)));
 	const glm::vec3 size = fields.vector ("size", glm::vec3 (200.0f, 200.0f, 0.0f)) * 0.5f;
 	return [this, hit, reach, origin, plane, forward, size, point] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, const float dt
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, const float dt
 	       ) {
 	    const glm::mat3 turned = point < 0 ? glm::mat3 (1.0f) : this->controlPoint (point).rotation;
 	    const glm::vec3 center = point < 0 ? origin : this->controlPoint (point).position, normal = turned * plane;
@@ -1538,10 +1568,12 @@ OperatorFunc CParticle::createCollision (const ParticleFields& fields) {
 	    for (uint32_t i = 0; i < count; i++) {
 		auto& p = particles[i];
 		const glm::vec3 offset = p.position - center;
-		const float room = reach (p), height = glm::dot (offset, normal), rising = glm::dot (p.velocity, normal);
+		const float room = reach (p), height = glm::dot (offset, normal),
+			    rising = glm::dot (p.velocity, normal);
 		// only those that came through it from the front this frame
 		if (height < room && height - rising * dt * 1.5f >= -1e-2f && rising <= 0.0f
-		    && std::abs (glm::dot (offset, side)) <= size.x + room && std::abs (glm::dot (offset, deep)) <= size.y + room) {
+		    && std::abs (glm::dot (offset, side)) <= size.x + room
+		    && std::abs (glm::dot (offset, deep)) <= size.y + room) {
 		    hit (p, normal, room - height);
 		}
 	    }
@@ -1550,7 +1582,8 @@ OperatorFunc CParticle::createCollision (const ParticleFields& fields) {
 
     if (fields.name == "collisionbounds") {
 	return [this, hit, reach] (
-		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&, float, float
+		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
+		   float, float
 	       ) {
 	    const float width = static_cast<float> (this->getScene ().getWidth ()) * 0.5f;
 	    const float height = static_cast<float> (this->getScene ().getHeight ()) * 0.5f;

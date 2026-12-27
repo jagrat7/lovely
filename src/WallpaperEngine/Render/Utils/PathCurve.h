@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <functional>
 #include <glm/geometric.hpp>
+#include <limits>
 #include <vector>
 
 namespace WallpaperEngine::Render::Utils {

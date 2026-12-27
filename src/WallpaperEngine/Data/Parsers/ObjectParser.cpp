@@ -810,8 +810,9 @@ ParticleData ObjectParser::parseParticleCore (const JSON& particleJson, const Pr
 ParticleFields ObjectParser::parseParticleFields (const JSON& it) {
     std::map<std::string, std::string, std::less<>> values;
     const auto text = [] (const JSON& value) {
-	return value.is_string () ? value.get<std::string> () : value.is_boolean () ? (value.get<bool> () ? "1" : "0")
-										    : value.dump ();
+	return value.is_string () ? value.get<std::string> ()
+	    : value.is_boolean () ? (value.get<bool> () ? "1" : "0")
+				  : value.dump ();
     };
     for (const auto& [key, value] : it.items ()) {
 	if (value.is_array ()) {
@@ -885,8 +886,7 @@ ParticleInitializerUniquePtr ObjectParser::parseParticleInitializer (const JSON&
 	);
     } else if (name == "lifetimerandom") {
 	return std::make_unique<LifetimeRandomInitializer> (
-	    it.user ("min", properties, 0.0f), it.user ("max", properties, 1.0f),
-	    it.user ("exponent", properties, 1.0f)
+	    it.user ("min", properties, 0.0f), it.user ("max", properties, 1.0f), it.user ("exponent", properties, 1.0f)
 	);
     } else if (name == "velocityrandom") {
 	return std::make_unique<VelocityRandomInitializer> (

@@ -1118,8 +1118,8 @@ InitializerFunc CParticle::createColorRandomInitializer (const ColorRandomInitia
 
     return [this, minValue, maxValue, exponent, colorOverride, multiplyInto, fromPackage] (ParticleInstance& p) {
 	const glm::vec3 cn = colorOverride->getVec3 () * m_inhColorN;
-	const bool authored
-	    = (m_particle.flags & OverrideColor) == 0 && (m_particle.instanceOverride.colornAuthored || m_inhColorNAuthored);
+	const bool authored = (m_particle.flags & OverrideColor) == 0
+	    && (m_particle.instanceOverride.colornAuthored || m_inhColorNAuthored);
 	if (authored && (!fromPackage || cn != glm::vec3 (1.0f))) {
 	    p.color = cn;
 	} else {
@@ -1144,7 +1144,8 @@ InitializerFunc CParticle::createSizeRandomInitializer (const SizeRandomInitiali
 
 	// Apply exponent for non-linear distribution
 	float adjustedT = std::pow (t, exponent);
-	p.size = (min + adjustedT * (max - min)) * override (OverrideSize, static_cast<int> (m_particle.flags)) / 2.0f / worldSizeDivisor ();
+	p.size = (min + adjustedT * (max - min)) * override (OverrideSize, static_cast<int> (m_particle.flags)) / 2.0f
+	    / worldSizeDivisor ();
 	p.initial.size = p.size;
     };
 }

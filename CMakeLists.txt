@@ -656,6 +656,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/PropertyParser.cpp
         src/WallpaperEngine/Testing/Cases/AnimationEvents.cpp
         src/WallpaperEngine/Testing/Cases/CurlNoise.cpp
+        src/WallpaperEngine/Testing/Cases/PathCurve.cpp
         src/WallpaperEngine/Testing/Cases/CssHexColors.cpp
         src/WallpaperEngine/Testing/Cases/BinaryParserHardening.cpp
         src/WallpaperEngine/Testing/Cases/PuppetMotion.cpp
