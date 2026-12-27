@@ -468,8 +468,8 @@ void CParticle::updateOrigin () {
     const glm::vec3 wasOrigin = m_transformedOrigin;
     m_place = getTransform ();
     const auto& origin = m_place.origin;
-    m_transformedOrigin = { origin.x - getScene ().getWidth () / 2.0f,
-			    getScene ().getHeight () / 2.0f - origin.y, origin.z };
+    m_transformedOrigin
+	= { origin.x - getScene ().getWidth () / 2.0f, getScene ().getHeight () / 2.0f - origin.y, origin.z };
     if (m_initialized && (was.origin != origin || was.scale != m_place.scale || was.rotation != m_place.rotation)) {
 	const glm::mat4 turn = Effects::EngineUniforms::rotationAbout (glm::vec3 (0.0f), was.rotation);
 	keepInWorld (wasOrigin, glm::mat3 (turn), was.scale);
@@ -939,8 +939,7 @@ glm::vec3 CParticle::toSystemDirection (const glm::vec3& direction) const {
 
 glm::vec3 CParticle::systemToCanvas (const glm::vec3& point) const {
     const CParticle* root = rootSystem ();
-    return root->m_transformedOrigin
-	+ glm::mat3 (root->rotation ()) * (point * root->m_place.scale);
+    return root->m_transformedOrigin + glm::mat3 (root->rotation ()) * (point * root->m_place.scale);
 }
 
 glm::vec3 CParticle::sceneToSystem (const glm::vec3& point) const {
