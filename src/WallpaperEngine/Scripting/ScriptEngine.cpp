@@ -649,22 +649,12 @@ void ScriptEngine::tick () {
 }
 
 void ScriptEngine::notifyAnimationEvent (const Render::CObject* object, const AnimationEvent& event) {
-    // update() reads the same global, so it has to come back as it was
-    const JSValue previousLayer = JS_GetPropertyStr (this->m_context, this->m_globalThis, "thisLayer");
-    ScopeGuard restoreLayer ([this, previousLayer] () {
-	JS_SetPropertyStr (this->m_context, this->m_globalThis, "thisLayer", previousLayer);
-    });
-
     for (auto& [key, module] : this->m_scriptModules) {
 	if (module.object == nullptr || module.object != object || JS_IsUndefined (module.module)) {
 	    continue;
 	}
 
-	this->m_runningModule = &module;
-	JS_SetPropertyStr (
-	    this->m_context, this->m_globalThis, "thisLayer",
-	    this->m_adapters.object->instantiate (const_cast<ScriptableObject&> (*module.object))
-	);
+	this->activateModule (module);
 
 	// As in tick(), angle scripts speak degrees
 	const bool bridgeAngles = module.degreesMirror != nullptr && module.value.getType () == DynamicValue::Vec3;
@@ -690,7 +680,7 @@ void ScriptEngine::notifyAnimationEvent (const Render::CObject* object, const An
 	    continue;
 	}
 
-	jsToDynamicValue (this->m_context, result, value);
+	jsToDynamicValue (this->m_context, result, value, module);
 	if (bridgeAngles && value.getType () == DynamicValue::Vec3) {
 	    module.value.update (glm::radians (value.getVec3 ()), DynamicValue::UpdateSource::Script);
 	}
