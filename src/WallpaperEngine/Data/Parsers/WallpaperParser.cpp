@@ -29,8 +29,8 @@ SceneUniquePtr WallpaperParser::parseScene (const JSON& file, Project& project) 
     const auto scene = WallpaperEngine::Data::JSON::parseLenient (project.assetLocator->readString (file));
     const auto camera = scene.require ("camera", "Scenes must have a camera section");
     const auto general = scene.require ("general", "Scenes must have a general section");
-    const auto projection
-	= general.require ("orthogonalprojection", "General section must have orthogonal projection info");
+    // null or left out in a 3D scene, as in Wallpaper Engine's own arsenal and dna_fragment
+    const JSON projection = general.contains ("orthogonalprojection") ? JSON (general.at ("orthogonalprojection")) : JSON ();
     const bool isPerspectiveScene = projection.is_null ();
     const auto objects = scene.require ("objects", "Scenes must have an objects section");
     const auto& properties = project.properties;
