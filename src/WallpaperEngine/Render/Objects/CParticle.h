@@ -268,7 +268,7 @@ protected:
      *  Particles are tagged with `tag`; the instance is reaped when its particles die. */
     struct ChildEventInstance {
 	uint16_t tag { 0 };
-	/** eventfollow: uid of the followed parent particle (0 for bursts) */
+	/** uid of the parent particle it follows, or whose event it is */
 	uint32_t parentUid { 0 };
 	/** eventfollow: parent particle still alive (bursts are born done) */
 	bool emitting { false };
@@ -279,6 +279,8 @@ protected:
 	bool hasAnchor { false };
 	/** above 0 while a burst keeps emitting where it happened, for as long as its emitters last */
 	float secondsLeft { 0.0f };
+	/** the parent particle as it was at the event, for a burst that outlasts it */
+	std::shared_ptr<const ParticleInstance> source;
     };
 
     /** A parent-particle lifecycle event visible to child systems */
@@ -288,6 +290,8 @@ protected:
     };
     /** The particle an event of this frame is about, also when it has just died */
     [[nodiscard]] const ParticleInstance* findEvent (uint32_t uid) const;
+    /** The parent particle that set off what this child system emits now */
+    [[nodiscard]] const ParticleInstance* eventSource () const;
     /** The parent particle an eventfollow instance is attached to */
     [[nodiscard]] const ParticleInstance* followedParticle (uint16_t tag) const;
 
@@ -340,6 +344,8 @@ private:
     std::vector<EmitterFunc> m_freshEmitters;
     /** How long an event's copy of the system keeps emitting: its longest emitter with a duration */
     float m_burstSeconds { 0.0f };
+    /** An element takes its opacity from the parent particle, so following must not dim it again */
+    bool m_inheritsOpacity { false };
     /** How many periods of a random periodic emission have begun, and the parent's this has restarted for */
     uint32_t m_periods { 0 };
     uint32_t m_parentPeriods { 0 };

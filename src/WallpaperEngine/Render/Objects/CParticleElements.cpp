@@ -99,6 +99,8 @@ constexpr std::array<std::string_view, 14> EVENT_VALUES
 	"setvelocity",        "addvelocity",       "setsize",
 	"multiplysize",       "setrotation",       "addrotation",
 	"setangularvelocity", "addangularvelocity" };
+/** Those from setopacity to multiplycoloropacity */
+constexpr bool inheritsOpacity (const int value) { return value >= 2 && value <= 5; }
 
 float operate (const int operation, const float current, const float value) {
     switch (operation) {
@@ -339,8 +341,9 @@ EmitterFunc CParticle::createEmitter (const ParticleFields& emitter, PlaceFunc p
 	    }
 
 	    pending += flow * dt;
-	    amount = static_cast<int> (pending);
-	    pending -= static_cast<float> (amount);
+	    // never more at once than a system may hold
+	    amount = static_cast<int> (std::clamp (pending, 0.0f, 1e6f));
+	    pending = std::max (pending - static_cast<float> (amount), 0.0f);
 	    if (onePerFrame) {
 		amount = std::min (amount, 1);
 	    }
@@ -348,7 +351,7 @@ EmitterFunc CParticle::createEmitter (const ParticleFields& emitter, PlaceFunc p
 		amount = std::min (amount, std::max (0, perPeriod - inPeriod));
 		inPeriod += amount;
 	    }
-	    amount += burst;
+	    amount += std::clamp (burst, 0, 1000000);
 	    burst = 0;
 	}
 
@@ -686,11 +689,10 @@ InitializerFunc CParticle::createFieldsInitializer (const ParticleFields& fields
 	return this->createRemap (fields, false);
     }
     if (fields.name == "inheritinitialvaluefromevent") {
-	return [this, value = indexOf (EVENT_VALUES, fields.text ("input", "setcolor"))] (ParticleInstance& p) {
-	    if (this->m_parentSystem == nullptr) {
-		return;
-	    }
-	    if (const auto* event = this->m_parentSystem->findEvent (this->m_eventUid); event != nullptr) {
+	const int value = indexOf (EVENT_VALUES, fields.text ("input", "setcolor"));
+	this->m_inheritsOpacity |= inheritsOpacity (value);
+	return [this, value] (ParticleInstance& p) {
+	    if (const auto* event = this->eventSource (); event != nullptr) {
 		this->inheritValue (p, *event, value);
 		p.initial = { p.color, p.alpha, p.size, p.lifetime };
 	    }
@@ -1114,7 +1116,9 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
     }
 
     if (name == "inheritvaluefromevent") {
-	return [this, value = indexOf (EVENT_VALUES, fields.text ("input", "setcoloropacity"))] (
+	const int value = indexOf (EVENT_VALUES, fields.text ("input", "setcoloropacity"));
+	this->m_inheritsOpacity |= inheritsOpacity (value);
+	return [this, value] (
 		   std::vector<ParticleInstance>& particles, const uint32_t count, const std::vector<ControlPointData>&,
 		   float, float
 	       ) {

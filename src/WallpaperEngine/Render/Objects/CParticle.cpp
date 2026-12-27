@@ -336,9 +336,13 @@ bool CParticle::simulate () {
 	static const bool s_noPrewarm = getenv ("LWE_NOPREWARM") != nullptr;
 	if (!m_prewarmDone && !s_noPrewarm && m_particle.startTime > 0) {
 	    // the start time has already passed when the system first shows
-	    constexpr float step = 1.0f / 30.0f;
+	    // It runs in one frame, so a long one takes larger steps instead of more of them
+	    constexpr int most = 900;
+	    const float seconds = std::min (static_cast<float> (m_particle.startTime), 120.0f);
+	    const int steps = std::clamp (static_cast<int> (seconds * 30.0f), 1, most);
+	    const float step = seconds / static_cast<float> (steps);
 	    m_dtReal = step;
-	    for (float t = 0.0f; t < std::min (static_cast<float> (m_particle.startTime), 120.0f); t += step) {
+	    for (int i = 0; i < steps; i++) {
 		m_sysTime += step;
 		update (step);
 	    }
@@ -485,6 +489,12 @@ void CParticle::keepInWorld (const glm::vec3& origin, const glm::mat3& turn, con
 	    p.velocity = toSystemDirection (turn * (p.velocity * scale));
 	    for (auto& node : p.trail) {
 		move (node.position);
+	    }
+	}
+	// where a parent's particle was moves along with it, or its followers would be moved twice
+	if (m_parentSystem != nullptr && (m_parentSystem->m_particle.flags & 1) != 0) {
+	    for (auto& instance : m_eventInstances) {
+		move (instance.lastAnchor);
 	    }
 	}
     }
@@ -796,7 +806,7 @@ void CParticle::emitAsChild (float dt) {
 	    // Alpha-follow: children of this instance ride the parent particle's live
 	    // alpha (see ParticleInstance::followAlpha). LWE_NOFOLLOWALPHA disables.
 	    static const bool s_noFollowAlpha = getenv ("LWE_NOFOLLOWALPHA") != nullptr;
-	    if (!s_noFollowAlpha) {
+	    if (!s_noFollowAlpha && !m_inheritsOpacity) {
 		for (uint32_t i = 0; i < m_particleCount; i++) {
 		    if (m_particles[i].ownerTag == instance.tag) {
 			m_particles[i].followAlpha = followed->alpha;
@@ -827,8 +837,11 @@ void CParticle::spawnBurstInstance (const ParticleEvent& event, float dt) {
 	m_nextTag = 1;
     }
 
+    instance.parentUid = event.uid;
     if (m_burstSeconds > 0.0f) {
-	instance.parentUid = event.uid;
+	if (const auto* source = m_parentSystem->findEvent (event.uid); source != nullptr) {
+	    instance.source = std::make_shared<const ParticleInstance> (*source);
+	}
 	instance.emitting = true;
 	instance.secondsLeft = m_burstSeconds;
 	instance.lastAnchor = event.position + linkAnchorOffset ();
@@ -892,6 +905,19 @@ const ParticleInstance* CParticle::findParticleByUid (uint32_t uid) const {
 const ParticleInstance* CParticle::findEvent (const uint32_t uid) const {
     const auto dead = std::ranges::find (m_deadParticles, uid, &ParticleInstance::uid);
     return dead != m_deadParticles.end () ? &*dead : findParticleByUid (uid);
+}
+
+const ParticleInstance* CParticle::eventSource () const {
+    if (m_parentSystem == nullptr || m_eventUid == 0) {
+	return nullptr;
+    }
+    if (const auto* event = m_parentSystem->findEvent (m_eventUid); event != nullptr) {
+	return event;
+    }
+    const auto instance = std::ranges::find_if (m_eventInstances, [this] (const ChildEventInstance& candidate) {
+	return candidate.parentUid == m_eventUid && candidate.source != nullptr;
+    });
+    return instance == m_eventInstances.end () ? nullptr : instance->source.get ();
 }
 
 const ParticleInstance* CParticle::followedParticle (const uint16_t tag) const {
@@ -1432,7 +1458,7 @@ OperatorFunc CParticle::createMovementOperator (const MovementOperator& op) {
 	    if (!whileMoving || glm::dot (p.velocity, p.velocity) > 1e-4f) {
 		float pull = strength * dt * speed;
 		if (limit > 0.0f) {
-		    pull = std::clamp (limit - glm::dot (p.velocity, down), 0.0f, pull);
+		    pull = std::clamp (limit - glm::dot (p.velocity, down), 0.0f, std::max (pull, 0.0f));
 		}
 		p.velocity += down * pull;
 	    }

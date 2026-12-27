@@ -1102,7 +1102,10 @@ ParticleControlPoint ObjectParser::parseParticleControlPoint (const JSON& it) {
 	.lockToPointer = it.optional ("locktopointer", false),
 	// Child systems: mirror the parent system's control point at this index
 	// (dripping_water_splash CP0 <- parent CP1; -1 = none)
-	.parentControlPoint = it.optional ("parentcontrolpoint", -1),
+	// Flag 4 turns that on. Shipped files without any flags mean it too
+	.parentControlPoint = !it.contains ("flags")      ? it.optional ("parentcontrolpoint", -1)
+	    : (it.optional ("flags", 0u) & 4) != 0 ? it.optional ("parentcontrolpoint", 0)
+						   : -1,
 	.angles = it.optional ("angles", glm::vec3 (0.0f)),
     };
 }

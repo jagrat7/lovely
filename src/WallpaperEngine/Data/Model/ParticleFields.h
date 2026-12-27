@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
@@ -32,11 +34,13 @@ public:
 	}
 	char* end = nullptr;
 	const float value = std::strtof (it->second.c_str (), &end);
-	return end == it->second.c_str () ? fallback : value;
+	return end == it->second.c_str () || !std::isfinite (value) ? fallback : value;
     }
 
     [[nodiscard]] int integer (const std::string_view key, const int fallback) const {
-	return static_cast<int> (this->number (key, static_cast<float> (fallback)));
+	// a number no int holds, or none at all, has no defined conversion
+	const float value = this->number (key, static_cast<float> (fallback));
+	return std::isfinite (value) ? static_cast<int> (std::clamp (value, -1e9f, 1e9f)) : fallback;
     }
 
     [[nodiscard]] bool flag (const int bit, const int fallback = 0) const {
