@@ -87,7 +87,7 @@ private:
     void uploadVertices (const std::vector<Vertex>& fields);
     // Draws the background and the glyphs into the bound framebuffer
     void draw (const glm::mat4& mvp) const;
-    // Makes the layer, or a larger one once the text no longer fits
+    // Makes the layer, or another once the text no longer fits it well
     void fitLayer ();
     // Draws the text into its layer, and the layer with its effects where the text would be
     void drawLayer (const glm::mat4& mvp, const glm::vec3& origin, const glm::vec3& scale);

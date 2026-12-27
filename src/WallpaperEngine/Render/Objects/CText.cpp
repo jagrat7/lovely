@@ -20,6 +20,9 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/component_wise.hpp>
+#undef GLM_ENABLE_EXPERIMENTAL
 
 #include "WallpaperEngine/Data/Model/DynamicValue.h"
 #include "WallpaperEngine/Data/Model/Object.h"
@@ -719,7 +722,7 @@ void CText::draw (const glm::mat4& mvp) const {
     glActiveTexture (GL_TEXTURE0);
     glBindVertexArray (m_vao);
 
-    if (m_text.opaquebackground) {
+    if (m_text.opaquebackground && !m_usesLayer) {
 	const glm::vec3 background = m_text.backgroundcolor->value->getVec3 ();
 	glUniform4f (m_uColor, background.r, background.g, background.b, alpha);
 	glUniform1i (m_uMode, DrawMode_Background);
@@ -759,14 +762,20 @@ void CText::draw (const glm::mat4& mvp) const {
 }
 
 void CText::fitLayer () {
-    // Rebuilding the effects is slow, so text that keeps changing gets some room to grow into
     glm::vec2 size = m_quadSize;
     if (m_layerFBO != nullptr) {
-	const glm::vec2 current (m_layerFBO->getRealWidth (), m_layerFBO->getRealHeight ());
-	if (size.x <= current.x && size.y <= current.y) {
+	// The text is stretched over the whole layer, so effects measured in pixels need it to be about its size.
+	// Text that blinks keeps its layer, and so does one other layers read, as they hold on to its FBOs
+	const glm::vec2 fill = size / glm::vec2 (m_layerFBO->getRealWidth (), m_layerFBO->getRealHeight ());
+	const bool blank = m_lastRenderedText.find_first_not_of (" \t\n") == std::string::npos;
+	if (blank || getScene ().isCompositeShared (getId ())
+	    || (glm::compMax (fill) <= 1.0f && glm::compMin (fill) >= 0.75f)) {
 	    return;
 	}
-	size = glm::max (current, glm::ceil (size * 1.125f));
+	// Rebuilding the effects is slow, so text that changes gets some room to grow into
+	GLint maxTextureSize = 0;
+	glGetIntegerv (GL_MAX_TEXTURE_SIZE, &maxTextureSize);
+	size = glm::min (glm::ceil (size * 1.125f), glm::vec2 (maxTextureSize));
     }
 
     auto& image = *m_text.layer;
@@ -777,6 +786,7 @@ void CText::fitLayer () {
 	size, size
     );
     image.size = size;
+    image.visible->value->update (m_text.visible->value->getBool (), DynamicValue::UpdateSource::Animation);
     image.scale->value->update (m_text.scale->value->getVec3 (), DynamicValue::UpdateSource::Animation);
     m_layer = std::make_unique<CImage> (getScene (), image);
     m_layer->setup ();
@@ -795,17 +805,22 @@ void CText::drawLayer (const glm::mat4& mvp, const glm::vec3& origin, const glm:
     const glm::mat4 toLayer
 	= glm::ortho (corner.x, corner.x + m_quadSize.x, corner.y, corner.y + m_quadSize.y, -1.0f, 1.0f);
 
-    // Like Wallpaper Engine (FUN_140253d10), start from what is behind the text, see-through: effects that
-    // spread the text's edge mix it with that instead of black
-    glDisable (GL_BLEND);
-    glUseProgram (m_program);
-    glUniformMatrix4fv (m_uMVP, 1, GL_FALSE, glm::value_ptr (toLayer));
-    glUniformMatrix4fv (m_uScreenMVP, 1, GL_FALSE, glm::value_ptr (mvp));
-    glUniform1i (m_uMode, DrawMode_Scene);
-    glActiveTexture (GL_TEXTURE0);
-    glBindTexture (GL_TEXTURE_2D, getScene ().getActiveRenderTarget ()->getTextureID (0));
-    glBindVertexArray (m_vao);
-    glDrawArrays (GL_TRIANGLES, 0, 6);
+    // Like Wallpaper Engine (FUN_140253d10), start from the background, or else from what is behind the text,
+    // see-through: effects that spread the text's edge mix it with that instead of black
+    if (m_text.opaquebackground) {
+	const glm::vec4 background (m_text.backgroundcolor->value->getVec3 (), m_text.alpha->value->getFloat ());
+	glClearBufferfv (GL_COLOR, 0, glm::value_ptr (background));
+    } else {
+	glDisable (GL_BLEND);
+	glUseProgram (m_program);
+	glUniformMatrix4fv (m_uMVP, 1, GL_FALSE, glm::value_ptr (toLayer));
+	glUniformMatrix4fv (m_uScreenMVP, 1, GL_FALSE, glm::value_ptr (mvp));
+	glUniform1i (m_uMode, DrawMode_Scene);
+	glActiveTexture (GL_TEXTURE0);
+	glBindTexture (GL_TEXTURE_2D, getScene ().getActiveRenderTarget ()->getTextureID (0));
+	glBindVertexArray (m_vao);
+	glDrawArrays (GL_TRIANGLES, 0, 6);
+    }
 
     glEnable (GL_BLEND);
     // The same blending again when the image draws the layer (0x140099eb0, 0x140254660), so see-through text
@@ -828,7 +843,8 @@ void CText::render () {
     if (!m_valid) {
 	return;
     }
-    if (!m_text.visible->value->getBool ()) {
+    // Other layers can read the layer of a hidden text
+    if (!m_text.visible->value->getBool () && !(m_usesLayer && getScene ().isCompositeShared (getId ()))) {
 	return;
     }
 
@@ -922,12 +938,12 @@ void CText::render () {
 #endif /* DEBUG */
 	return;
     }
-    const auto& sceneFBO = *this->getScene ().getFBO ();
-    glBindFramebuffer (GL_FRAMEBUFFER, sceneFBO.getFramebuffer ());
+    const auto sceneFBO = this->getScene ().getActiveRenderTarget ();
+    glBindFramebuffer (GL_FRAMEBUFFER, sceneFBO->getFramebuffer ());
     glViewport (
-	0, 0, static_cast<GLsizei> (sceneFBO.getRealWidth ()), static_cast<GLsizei> (sceneFBO.getRealHeight ())
+	0, 0, static_cast<GLsizei> (sceneFBO->getRealWidth ()), static_cast<GLsizei> (sceneFBO->getRealHeight ())
     );
-    glColorMask (true, true, true, false);
+    glColorMask (true, true, true, this->getScene ().isRenderingToComposition ());
 
     glEnable (GL_BLEND);
     glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
