@@ -52,12 +52,10 @@ struct ParticleInstance {
     float age { 0.0f }; // Current age in seconds
 
     // Oscillator state (per-particle random values)
-    // base is updated by alphafade/sizechange operators so oscillation combines properly
     struct {
 	float frequency { 0.0f };
 	float scale { 1.0f };
 	float phase { 0.0f };
-	float base { 1.0f };
 	bool initialized { false };
     } oscillateAlpha, oscillateSize;
 
@@ -69,7 +67,7 @@ struct ParticleInstance {
 	bool initialized { false };
     } oscillatePosition;
 
-    // Initial values for resets/multipliers
+    // What it was made with: color, alpha and size go back to it before every run of the operators
     struct {
 	glm::vec3 color { 1.0f };
 	float alpha { 1.0f };

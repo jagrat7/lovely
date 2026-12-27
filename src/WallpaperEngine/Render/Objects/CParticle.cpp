@@ -539,9 +539,13 @@ void CParticle::updateTransformAndControlPoints () {
 void CParticle::simCommon (float dt) {
     const bool s_partStats = Logging::instrumentOn ("LWE_PARTSTATS");
 
-    // Update particle age
+    // Operators change a particle's color, opacity and size from what it was made with, one after another
     for (uint32_t i = 0; i < m_particleCount; i++) {
-	m_particles[i].age += dt;
+	auto& p = m_particles[i];
+	p.age += dt;
+	p.color = p.initial.color;
+	p.alpha = p.initial.alpha;
+	p.size = p.initial.size;
     }
 
     // Apply operators to living particles (including alphafade).
@@ -1515,16 +1519,11 @@ OperatorFunc CParticle::createAlphaFadeOperator (const AlphaFadeOperator& op) {
 
 		if (life <= fadeInTime) {
 		    float fade = WallpaperEngine::Maths::fadeValue (life, 0.0f, fadeInTime, 0.0f, 1.0f);
-		    p.alpha = p.initial.alpha * fade;
+		    p.alpha *= fade;
 		} else if (life > fadeOutTime) {
 		    float fade = 1.0f - WallpaperEngine::Maths::fadeValue (life, fadeOutTime, 1.0f, 0.0f, 1.0f);
-		    p.alpha = p.initial.alpha * fade;
-		} else {
-		    p.alpha = p.initial.alpha;
+		    p.alpha *= fade;
 		}
-
-		// Update oscillator base so oscillateAlpha combines properly
-		p.oscillateAlpha.base = p.alpha;
 	    }
 	};
 }
@@ -1552,10 +1551,7 @@ OperatorFunc CParticle::createSizeChangeOperator (const SizeChangeOperator& op) 
 
 		float life = p.getLifetimePos ();
 		float multiplier = WallpaperEngine::Maths::fadeValue (life, startTime, endTime, startValue, endValue);
-		p.size = p.initial.size * multiplier;
-
-		// Update oscillator base so oscillateSize combines properly
-		p.oscillateSize.base = p.size;
+		p.size *= multiplier;
 	    }
 	};
 }
@@ -1583,10 +1579,7 @@ OperatorFunc CParticle::createAlphaChangeOperator (const AlphaChangeOperator& op
 
 		float life = p.getLifetimePos ();
 		float multiplier = WallpaperEngine::Maths::fadeValue (life, startTime, endTime, startValue, endValue);
-		p.alpha = p.initial.alpha * multiplier;
-
-		// Update oscillator base so oscillateAlpha combines properly
-		p.oscillateAlpha.base = p.alpha;
+		p.alpha *= multiplier;
 	    }
 	};
 }
@@ -1619,7 +1612,7 @@ OperatorFunc CParticle::createColorChangeOperator (const ColorChangeOperator& op
 		color.g = WallpaperEngine::Maths::fadeValue (life, startTime, endTime, startValue.g, endValue.g);
 		color.b = WallpaperEngine::Maths::fadeValue (life, startTime, endTime, startValue.b, endValue.b);
 
-		p.color = p.initial.color * color;
+		p.color *= color;
 	    }
 	};
 }
@@ -1707,7 +1700,6 @@ OperatorFunc CParticle::createOscillateAlphaOperator (const OscillateAlphaOperat
 		    p.oscillateAlpha.scale = WallpaperEngine::Maths::randomFloat (m_rng, scaleMin, scaleMax);
 		    p.oscillateAlpha.phase
 			= WallpaperEngine::Maths::randomFloat (m_rng, phaseMin, phaseMax + 2.0f * glm::pi<float> ());
-		    p.oscillateAlpha.base = p.alpha; // Capture initial base
 		    p.oscillateAlpha.initialized = true;
 		}
 
@@ -1723,8 +1715,7 @@ OperatorFunc CParticle::createOscillateAlphaOperator (const OscillateAlphaOperat
 		    multiplier = glm::mix (scaleMin, scaleMax, cosVal);
 		}
 
-		// Apply to base value (alphafade updates base each frame if present)
-		p.alpha = p.oscillateAlpha.base * multiplier;
+		p.alpha *= multiplier;
 	    }
 	};
 }
@@ -1757,7 +1748,6 @@ OperatorFunc CParticle::createOscillateSizeOperator (const OscillateSizeOperator
 		    p.oscillateSize.scale = WallpaperEngine::Maths::randomFloat (m_rng, scaleMin, scaleMax);
 		    p.oscillateSize.phase
 			= WallpaperEngine::Maths::randomFloat (m_rng, phaseMin, phaseMax + 2.0f * glm::pi<float> ());
-		    p.oscillateSize.base = p.size; // Capture initial base
 		    p.oscillateSize.initialized = true;
 		}
 
@@ -1767,8 +1757,7 @@ OperatorFunc CParticle::createOscillateSizeOperator (const OscillateSizeOperator
 		float cosVal = (std::cos (w * t + p.oscillateSize.phase) + 1.0f) * 0.5f;
 		float multiplier = glm::mix (scaleMin, scaleMax, cosVal);
 
-		// Apply to base value (sizeChange updates base each frame if present)
-		p.size = p.oscillateSize.base * multiplier;
+		p.size *= multiplier;
 	    }
 	};
 }
@@ -1844,7 +1833,9 @@ void CParticle::setupPass () {
     }
     if (m_spritesheetFrames > 0) {
 	m_passOverride->combos["SPRITESHEET"] = 1;
-	m_passOverride->combos["SPRITESHEETBLEND"] = 1;
+	// a particle that keeps one frame shows only that one, and flag 2 turns blending off for the rest
+	m_passOverride->combos["SPRITESHEETBLEND"]
+	    = m_particle.animationMode != "randomframe" && (m_particle.flags & 2) == 0 ? 1 : 0;
     }
     if (m_useTrailRenderer) {
 	m_passOverride->combos["TRAILRENDERER"] = 1;
@@ -2294,7 +2285,7 @@ void CParticle::renderSprites () {
 		const auto& q = m_particles[i];
 		sLog.out (
 		    "LWE-TWINKLE id=", this->getId (), " child=", isChildSystem (), " age=", q.age, " alpha=", q.alpha,
-		    " followAlpha=", q.followAlpha, " oscBase=", q.oscillateAlpha.base,
+		    " followAlpha=", q.followAlpha, " alpha0=", q.initial.alpha,
 		    " oscFreq=", q.oscillateAlpha.frequency, " oscInit=", q.oscillateAlpha.initialized
 		);
 	    }

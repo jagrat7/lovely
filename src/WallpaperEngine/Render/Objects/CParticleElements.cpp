@@ -1124,13 +1124,6 @@ OperatorFunc CParticle::createFieldsOperator (const ParticleFields& fields) {
 		if (parent == nullptr) {
 		    continue;
 		}
-		// values that multiply or add start from what the particle was made with
-		if (value == 1 || value == 5) {
-		    p.color = p.initial.color;
-		}
-		if (value == 9) {
-		    p.size = p.initial.size;
-		}
 		this->inheritValue (p, *parent, value);
 	    }
 	};
