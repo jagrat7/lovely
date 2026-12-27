@@ -228,23 +228,7 @@ void CParticle::setup () {
 	return;
     }
 
-    // Convert origin from screen space to centered space
-    // Projection uses ortho(-width/2, width/2, -height/2, height/2)
-    // but particle origins are in screen space where (0,0) is top-left
-    // The canvas, not the camera's view, which zoom narrows; matches updateTransformAndControlPoints
-    m_lastScreenWidth = static_cast<float> (getScene ().getWidth ());
-    m_lastScreenHeight = static_cast<float> (getScene ().getHeight ());
-
-    if (isChildSystem ()) {
-	// Child systems live in the parent's local space: the parent's transform is
-	// copied wholesale in updateMatrices, anchors arrive via EmitContext
-	m_transformedOrigin = glm::vec3 (0.0f);
-    } else {
-	glm::vec3 origin = m_particle.origin->value->getVec3 ();
-	origin.x -= m_lastScreenWidth / 2.0f;
-	origin.y = m_lastScreenHeight / 2.0f - origin.y;
-	m_transformedOrigin = origin;
-    }
+    updateOrigin ();
 
     // Load particle material constants
     if (m_particle.material && m_particle.material->material && !m_particle.material->material->passes.empty ()) {
@@ -333,6 +317,8 @@ bool CParticle::simulate () {
     }
 
     m_simulatedPass = pass;
+    // The layer can move even when its simulation rate is zero.
+    updateOrigin ();
 
     // Initialize time on first render to avoid huge dt spike
     if (m_time == 0.0) {
@@ -472,31 +458,21 @@ void CParticle::update (float dt) {
     updateChildren (dt);
 }
 
+void CParticle::updateOrigin () {
+    if (isChildSystem ()) {
+	return; // Children inherit the root matrix.
+    }
+    const auto origin = m_particle.origin->value->getVec3 ();
+    m_transformedOrigin = { origin.x - getScene ().getWidth () / 2.0f,
+			    getScene ().getHeight () / 2.0f - origin.y, origin.z };
+}
+
 void CParticle::updateTransformAndControlPoints () {
-    // Detect resolution changes and recalculate transformed origin
-    float screenWidth = static_cast<float> (getScene ().getWidth ());
-    float screenHeight = static_cast<float> (getScene ().getHeight ());
-
-    if (screenWidth != m_lastScreenWidth || screenHeight != m_lastScreenHeight) {
-	// Resolution changed - recalculate transformed origin (children stay at the
-	// parent-local origin; their positions inherit the parent transform)
-	if (!isChildSystem ()) {
-	    glm::vec3 origin = m_particle.origin->value->getVec3 ();
-	    origin.x -= screenWidth / 2.0f;
-	    origin.y = screenHeight / 2.0f - origin.y;
-	    m_transformedOrigin = origin;
+    // World-space points stay fixed when a keyframe moves the system.
+    for (auto& cp : m_controlPoints) {
+	if (!cp.linkMouse && cp.worldSpace) {
+	    cp.position = cp.offset - rootSystem ()->m_transformedOrigin;
 	}
-
-	// Update world-space control points that aren't mouse-linked
-	for (size_t i = 0; i < m_controlPoints.size (); i++) {
-	    auto& cp = m_controlPoints[i];
-	    if (!cp.linkMouse && cp.worldSpace) {
-		cp.position = cp.offset - rootSystem ()->m_transformedOrigin;
-	    }
-	}
-
-	m_lastScreenWidth = screenWidth;
-	m_lastScreenHeight = screenHeight;
     }
 
     // Update control points with mouse position

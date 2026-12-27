@@ -557,6 +557,7 @@ Render::CObject* CScene::createObject (const Object& object) {
 	    queueIfAnimated (image->scale);
 	    queueIfAnimated (image->angles);
 	    queueIfAnimated (image->alpha);
+	    queueIfAnimated (image->brightness);
 
 	    // effect properties animate on the same timeline as the layer's own
 	    for (const auto& effect : image->effects) {
