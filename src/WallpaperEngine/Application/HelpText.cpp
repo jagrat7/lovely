@@ -4,6 +4,8 @@ namespace WallpaperEngine::Application {
 const char* engineHelpText () {
     return R"(Usage: linux-wallpaperengine [options] [wallpaper]
 
+  Scene animation features: wraploop
+
   -h, --help                            Prints the help text and exits.
   --version                             Prints the engine's version and exits.
   -w, --window <XxYxWxH>                Runs the wallpaper in a window at this position and size
