@@ -9,6 +9,7 @@
 #include "WallpaperEngine/Render/Camera.h"
 
 #include "WallpaperEngine/Render/CWallpaper.h"
+#include "WallpaperEngine/Render/SceneLighting.h"
 #include "WallpaperEngine/Scripting/ScriptEngine.h"
 
 namespace WallpaperEngine::Render {
@@ -131,7 +132,10 @@ public:
     [[nodiscard]] const std::vector<CObject*>& getObjectsByRenderOrder () const;
     [[nodiscard]] const CObject* getObject (int id) const;
 
-    static constexpr int MAX_LIGHTS = 4; // per-type capacity of the generated lighting module
+    /** Lights of each shape */
+    static constexpr int MAX_LIGHTS = 32;
+    /** Point lights with shadows, which take six views each */
+    static constexpr int MAX_POINT_SHADOWS = 4; // per-type capacity of the generated lighting module
     struct SceneLight {
 	enum class Type { Point, Spot, Directional, Tube };
 	Type type = Type::Point;
@@ -144,6 +148,7 @@ public:
 	float outerConeDeg = 0.0f;
 	int lightId = -1;
 	glm::vec3 tubeEnd {};
+	float sourceSize = 0.0f;
 	bool castShadow = false;
 	glm::vec3 cascadeDistances {}; // directionals: nested cascade far distances
 	int spotShadowFeature = -1; // atlas feature index, -1 = unshadowed
@@ -160,18 +165,31 @@ public:
 	int featureCount = 0; // features assigned this scene (fixed at load)
 	int viewCount = 0; // total atlas cells incl. six per point block
 	std::array<glm::mat4, MAX_SHADOW_FEATURES> matrices {};
+	/** Near and far of each view, for its depth in scene units; a far of 0 is sunlight, whose depth is even */
+	std::array<glm::vec4, MAX_SHADOW_FEATURES> ranges {};
+	std::array<glm::vec4, MAX_POINT_SHADOWS> pointRanges {};
 	std::array<glm::vec4, MAX_SHADOW_FEATURES> transforms {}; // atlas cell xywh in [0,1]
 	std::array<float, MAX_SHADOW_FEATURES> enabled {};
 	std::array<glm::ivec4, MAX_SHADOW_FEATURES> viewports {}; // pixel cells (render side)
-	std::array<glm::vec4, MAX_LIGHTS> pointProjections {};
-	std::array<glm::vec4, MAX_LIGHTS> pointTransforms {}; // 2x3 block xywh in [0,1]
-	std::array<float, MAX_LIGHTS> pointEnabled {};
-	std::array<std::array<glm::mat4, 6>, MAX_LIGHTS> pointMatrices {};
-	std::array<std::array<glm::ivec4, 6>, MAX_LIGHTS> pointViewports {};
+	std::array<glm::vec4, MAX_POINT_SHADOWS> pointProjections {};
+	std::array<glm::vec4, MAX_POINT_SHADOWS> pointTransforms {}; // 2x3 block xywh in [0,1]
+	std::array<float, MAX_POINT_SHADOWS> pointEnabled {};
+	std::array<std::array<glm::mat4, 6>, MAX_POINT_SHADOWS> pointMatrices {};
+	std::array<std::array<glm::ivec4, 6>, MAX_POINT_SHADOWS> pointViewports {};
     };
 
     [[nodiscard]] const ShadowStage& getShadowStage () const { return m_shadowStage; }
     [[nodiscard]] const std::shared_ptr<const CFBO>& getShadowAtlas () const { return _rt_shadowAtlas; }
+
+    /** The picture a spot light throws, and the way from the world to it. */
+    struct Cookie {
+	int lightId = -1;
+	std::shared_ptr<const TextureProvider> texture;
+	glm::mat4 matrix {};
+    };
+    [[nodiscard]] const Cookie& getCookie () const { return m_cookie; }
+    /** Null in a 2D scene */
+    [[nodiscard]] const SceneLighting* getLighting () const { return m_lighting.get (); }
 
     struct SceneFog {
 	bool distanceEnabled = false;
@@ -211,6 +229,9 @@ private:
     Objects::CCamera* m_activeCamera = nullptr;
     /** The paths a scene lists beside its view, from before camera layers */
     std::unique_ptr<CameraSequence> m_scenePaths;
+    Cookie m_cookie;
+    std::unique_ptr<SceneLighting> m_lighting;
+    std::vector<SceneLighting::Beam> m_beams = {};
     int m_canvasWidth = 0;
     int m_canvasHeight = 0;
     ObjectUniquePtr m_bloomObjectData;

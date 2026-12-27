@@ -301,6 +301,7 @@ ObjectParser::parseModelObject (const JSON& it, const Project& project, ObjectDa
 	    .material = MaterialParser::load (project, materialPaths.front ()),
 	    .extraMaterials = std::move (extraMaterials),
 	    .perspective = it.optional ("perspective", false),
+	    .castShadow = it.optional ("castshadow", true),
 	}
     );
 }
@@ -331,6 +332,13 @@ LightUniquePtr ObjectParser::parseLight (const JSON& it, const Project& project,
 		it.optional ("cascadedistance2", 100.0f)
 	    ),
 	    .castShadow = it.optional ("castshadow", false),
+	    .sourceSize = it.optional ("lightsourcesize", 0.0f),
+	    .cookie = it.optional ("usecookie", false) ? it.optional ("cookie", std::string ("cookie/flashlight1")) : "",
+	    .castVolumetrics = it.optional ("castvolumetrics", false),
+	    .density = it.user ("density", properties, 1.0f),
+	    .volumetricsScattering = it.user ("volumetricsscattering", properties, 1.0f),
+	    .volumetricsExponent = it.user ("volumetricsexponent", properties, 1.0f),
+	    .volumetricsDistance = it.user ("distance", properties, 20.0f),
 	}
     );
 }

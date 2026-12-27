@@ -150,7 +150,10 @@ private:
 	glm::vec4 rotation = { 0.0f, 0.0f, 0.0f, 0.0f };
     };
 
-    static constexpr int LIGHT_SLOTS = 4;
+    static constexpr int LIGHT_SLOTS = 32;
+    static constexpr int POINT_SHADOWS = 4;
+    /** What the shaders from before LightingV1 take */
+    static constexpr int CLASSIC_SLOTS = 4;
     static constexpr int SHADOW_FEATURES = 16;
     struct LightStageBlock {
 	std::array<glm::vec4, LIGHT_SLOTS> pointPosRad {};
@@ -174,10 +177,16 @@ private:
 	std::array<float, SHADOW_FEATURES> shadowEnabled {};
 	std::array<float, LIGHT_SLOTS> spotShadowFeature {};
 	std::array<glm::vec4, LIGHT_SLOTS> dirShadowFeatures {};
-	std::array<glm::mat4, LIGHT_SLOTS * 6> pointShadowMat {};
-	std::array<glm::vec4, LIGHT_SLOTS> pointShadowXform {};
-	std::array<float, LIGHT_SLOTS> pointShadowEnabled {};
-	std::array<glm::vec3, LIGHT_SLOTS> classicPosition {};
+	std::array<glm::mat4, POINT_SHADOWS * 6> pointShadowMat {};
+	std::array<glm::vec4, SHADOW_FEATURES> shadowRange {};
+	std::array<glm::vec4, POINT_SHADOWS> pointShadowRange {};
+	/** The spot that throws a picture, or -1 */
+	int cookieSpot = -1;
+	glm::mat4 cookieMatrix {};
+	std::array<glm::vec4, POINT_SHADOWS> pointShadowXform {};
+	/** Which shadow each point light has, or -1 */
+	std::array<float, LIGHT_SLOTS> pointShadowSlot {};
+	std::array<glm::vec3, CLASSIC_SLOTS> classicPosition {};
 	std::array<glm::vec4, 3> classicColorPremultiplied {};
     };
 

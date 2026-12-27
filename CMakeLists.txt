@@ -509,6 +509,7 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Objects/CCamera.cpp
     src/WallpaperEngine/Render/Objects/CLight.cpp
     src/WallpaperEngine/Render/CameraSequence.cpp
+    src/WallpaperEngine/Render/SceneLighting.cpp
     src/WallpaperEngine/Data/Parsers/CameraParser.cpp
     src/WallpaperEngine/Render/Objects/CModel.cpp
     src/WallpaperEngine/Render/Objects/CSound.h

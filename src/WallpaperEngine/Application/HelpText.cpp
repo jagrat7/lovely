@@ -106,6 +106,9 @@ const char* engineHelpText () {
                                         pass-log logs every render pass, object=<id> draws only that
                                         object, skip-object=<id> hides an object, and
                                         skip-effect=<id> builds without an effect.
+  --lighting-quality <level>            How much work shadows, ambient occlusion and light seen in the
+                                        air may take in 3D scenes: low, medium, high or ultra.
+                                        Default: medium.
   --resclamp <0-4>                      Caps the size a scene is drawn at, as a multiple of your
                                         largest screen. Lower saves video memory. It never enlarges
                                         anything; turning it off can remove blur this cap caused.

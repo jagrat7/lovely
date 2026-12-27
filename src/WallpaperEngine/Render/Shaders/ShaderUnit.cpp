@@ -610,6 +610,7 @@ std::string ShaderUnit::resolveRequireModule (const std::string& moduleName) con
 std::string ShaderUnit::generateLightingV1 () const {
     const std::string slots = std::to_string (Wallpapers::CScene::MAX_LIGHTS);
     const std::string features = std::to_string (Wallpapers::CScene::MAX_SHADOW_FEATURES);
+    const std::string pointShadows = std::to_string (Wallpapers::CScene::MAX_POINT_SHADOWS);
 
     std::ostringstream module;
 
@@ -632,41 +633,95 @@ std::string ShaderUnit::generateLightingV1 () const {
 	   << "uniform float lwe_ShadowEnabled[" << features << "];\n"
 	   << "uniform float lwe_LitSpotShadowFeature[" << slots << "];\n"
 	   << "uniform vec4 lwe_LitDirShadowFeatures[" << slots << "];\n"
-	   << "uniform mat4 lwe_LitPointShadowMat[" << slots << " * 6];\n"
-	   << "uniform vec4 lwe_LitPointShadowXform[" << slots << "];\n"
-	   << "uniform float lwe_LitPointShadowEnabled[" << slots << "];\n"
+	   << "uniform mat4 lwe_LitPointShadowMat[" << pointShadows << " * 6];\n"
+	   << "uniform vec4 lwe_LitPointShadowXform[" << pointShadows << "];\n"
+	   << "uniform float lwe_LitPointShadowSlot[" << slots << "];\n"
+	   << "uniform sampler2D lwe_ShadowDepth;\n"
+	   << "uniform vec4 lwe_ShadowRange[" << features << "];\n"
+	   << "uniform vec4 lwe_PointShadowRange[" << pointShadows << "];\n"
+	   << "uniform int lwe_SoftShadows;\n"
+	   << "uniform sampler2D lwe_CookieMap;\n"
+	   << "uniform int lwe_CookieSpot;\n"
+	   << "uniform mat4 lwe_CookieMatrix;\n"
 	   << "uniform int lwe_LitTubeCount;\n"
 	   << "uniform vec4 lwe_LitTubePosRadA[" << slots << "];\n"
 	   << "uniform vec4 lwe_LitTubeEndExpB[" << slots << "];\n"
 	   << "uniform vec4 lwe_LitTubeColor[" << slots << "];\n"
 	   << "\n"
-	   << "float lweShadowFeatureFactor(vec3 worldPos, int feature) {\n"
-	   << "    if (feature < 0 || lwe_ShadowEnabled[feature] < 0.5) return 1.0;\n"
-	   << "    vec4 clip = lwe_ShadowMatrix[feature] * vec4(worldPos, 1.0);\n"
-	   << "    vec3 ndc = clip.xyz / max(clip.w, 1e-6);\n"
-	   << "    if (any(greaterThan(abs(ndc), vec3(1.0)))) return 1.0;\n"
-	   << "    vec2 uv = ndc.xy * 0.5 + 0.5;\n"
-	   << "    float depthRef = ndc.z * 0.5 + 0.5 - 0.0015;\n"
-	   << "    vec4 cell = lwe_ShadowTransform[feature];\n"
-	   << "    return texture(lwe_ShadowAtlas, vec3(cell.xy + uv * cell.zw, depthRef));\n"
-	   << "}\n"
-	   << "float lwePointShadowFactor(vec3 worldPos, int slot) {\n"
-	   << "    if (lwe_LitPointShadowEnabled[slot] < 0.5) return 1.0;\n"
-	   << "    vec4 block = lwe_LitPointShadowXform[slot];\n"
-	   << "    vec2 cellSize = vec2(block.z * 0.5, block.w / 3.0);\n"
-	   << "    for (int face = 0; face < 6; face++) {\n"
-	   << "        vec4 clip = lwe_LitPointShadowMat[slot * 6 + face] * vec4(worldPos, 1.0);\n"
-	   << "        if (clip.w <= 0.0) continue;\n"
-	   << "        vec3 ndc = clip.xyz / clip.w;\n"
-	   << "        if (any(greaterThan(abs(ndc), vec3(1.0)))) continue;\n"
-	   << "        vec2 uv = ndc.xy * 0.5 + 0.5;\n"
-	   << "        float depthRef = ndc.z * 0.5 + 0.5 - 0.0015;\n"
-	   << "        vec2 cellOrigin = block.xy + vec2(float(face % 2), float(face / 2)) * cellSize;\n"
-	   << "        return texture(lwe_ShadowAtlas, vec3(cellOrigin + uv * cellSize, depthRef));\n"
-	   << "    }\n"
-	   << "    return 1.0;\n"
-	   << "}\n"
-	   << "\n"
+	   << R"(// distance from the light a depth in its view stands for
+float lweShadowDistance(float depth, vec2 range) {
+    if (range.y <= 0.0) return depth;
+    float z = depth * 2.0 - 1.0;
+    return 2.0 * range.x * range.y / (range.y + range.x - z * (range.y - range.x));
+}
+// how much light reaches a point of a cell of the atlas: a 3x3 filter, or with soft shadows one as wide as
+// what casts the shadow is far off
+float lweShadowSample(vec4 cell, vec2 at, float depth, vec2 range) {
+    vec2 texel = 1.0 / vec2(textureSize(lwe_ShadowDepth, 0));
+    vec2 low = cell.xy + texel;
+    vec2 high = cell.xy + cell.zw - texel;
+    vec2 center = cell.xy + at * cell.zw;
+    float wide = 1.0;
+    if (lwe_SoftShadows != 0) {
+        float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+        float nearer = 0.0;
+        float found = 0.0;
+        for (int tap = 0; tap < 12; tap++) {
+            float reach = sqrt((float(tap) + 0.5) / 12.0) * 12.0;
+            float angle = float(tap) * 2.3999632 + turn;
+            float other = texture(lwe_ShadowDepth, clamp(center + vec2(cos(angle), sin(angle)) * reach * texel, low, high)).r;
+            if (other < depth - 0.0008) { nearer += other; found += 1.0; }
+        }
+        if (found < 0.5) return 1.0;
+        float mine = lweShadowDistance(depth, range);
+        float blocker = lweShadowDistance(nearer / found, range);
+        float gap = range.y <= 0.0 ? (mine - blocker) * 6.0 : (mine - blocker) / max(blocker, 1e-4);
+        wide = clamp(gap, 0.0, 1.0) * 12.0;
+        if (wide > 1.0) {
+            float sum = 0.0;
+            for (int tap = 0; tap < 16; tap++) {
+                float reach = sqrt((float(tap) + 0.5) / 16.0) * wide;
+                float angle = float(tap) * 2.3999632 + turn;
+                vec2 uv = clamp(center + vec2(cos(angle), sin(angle)) * reach * texel, low, high);
+                sum += texture(lwe_ShadowAtlas, vec3(uv, depth - 0.0003 * reach));
+            }
+            return sum / 16.0;
+        }
+    }
+    float sum = 0.0;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++)
+            sum += texture(lwe_ShadowAtlas, vec3(clamp(center + vec2(float(x), float(y)) * texel, low, high), depth));
+    return sum / 9.0;
+}
+// the shadow in one view, or -1 outside of it
+float lweShadowIn(vec3 worldPos, int feature) {
+    if (feature < 0 || lwe_ShadowEnabled[feature] < 0.5) return -1.0;
+    vec4 clip = lwe_ShadowMatrix[feature] * vec4(worldPos, 1.0);
+    vec3 ndc = clip.xyz / max(clip.w, 1e-6);
+    if (clip.w <= 0.0 || any(greaterThan(abs(ndc), vec3(0.99)))) return -1.0;
+    return lweShadowSample(lwe_ShadowTransform[feature], ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5 - 0.0015, lwe_ShadowRange[feature].xy);
+}
+float lweShadowFeatureFactor(vec3 worldPos, int feature) {
+    float shadow = lweShadowIn(worldPos, feature);
+    return shadow < 0.0 ? 1.0 : shadow;
+}
+float lwePointShadowFactor(vec3 worldPos, int light) {
+    int slot = int(lwe_LitPointShadowSlot[light]);
+    if (slot < 0) return 1.0;
+    vec4 block = lwe_LitPointShadowXform[slot];
+    vec2 cellSize = vec2(block.z * 0.5, block.w / 3.0);
+    for (int face = 0; face < 6; face++) {
+        vec4 clip = lwe_LitPointShadowMat[slot * 6 + face] * vec4(worldPos, 1.0);
+        if (clip.w <= 0.0) continue;
+        vec3 ndc = clip.xyz / clip.w;
+        if (any(greaterThan(abs(ndc), vec3(1.0)))) continue;
+        vec4 cell = vec4(block.xy + vec2(float(face % 2), float(face / 2)) * cellSize, cellSize);
+        return lweShadowSample(cell, ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5 - 0.0015, lwe_PointShadowRange[slot].xy);
+    }
+    return 1.0;
+}
+)"
 	   << "vec3 PerformLighting_V1(vec3 worldPos, vec3 baseColor, vec3 surfNormal, vec3 towardEye,\n"
 	   << "                        vec3 specTint, vec3 reflect0, float roughVal, float metalVal) {\n"
 	   << "    vec3 accum = CAST3(0.0);\n"
@@ -682,8 +737,15 @@ std::string ShaderUnit::generateLightingV1 () const {
 	   << "        float beamCos = dot(normalize(-towardLight), lwe_LitSpotAxisCosIn[idx].xyz);\n"
 	   << "        float coneFade = smoothstep(lwe_LitSpotCosOut[idx], lwe_LitSpotAxisCosIn[idx].w, beamCos);\n"
 	   << "        float shadowFactor = lweShadowFeatureFactor(worldPos, int(lwe_LitSpotShadowFeature[idx]));\n"
+	   << "        vec3 beam = lwe_LitSpotColorExp[idx].rgb * coneFade;\n"
+	   << "        if (idx == lwe_CookieSpot) {\n"
+	   << "            vec4 clip = lwe_CookieMatrix * vec4(worldPos, 1.0);\n"
+	   << "            vec2 ndc = clip.xy / max(clip.w, 1e-6);\n"
+	   << "            beam = clip.w <= 0.0 || any(greaterThan(abs(ndc), vec2(1.0))) ? CAST3(0.0)\n"
+	   << "                : lwe_LitSpotColorExp[idx].rgb * texture(lwe_CookieMap, ndc * vec2(0.5, -0.5) + 0.5).rgb;\n"
+	   << "        }\n"
 	   << "        accum += ComputePBRLightShadow(surfNormal, towardLight, towardEye, baseColor,\n"
-	   << "            lwe_LitSpotColorExp[idx].rgb * coneFade, lwe_LitSpotPosRad[idx].w, "
+	   << "            beam, lwe_LitSpotPosRad[idx].w, "
 	      "lwe_LitSpotColorExp[idx].w,\n"
 	   << "            specTint, reflect0, roughVal, metalVal, shadowFactor);\n"
 	   << "    }\n"
@@ -691,10 +753,10 @@ std::string ShaderUnit::generateLightingV1 () const {
 	   << "        vec4 dirFeatures = lwe_LitDirShadowFeatures[idx];\n"
 	   << "        float shadowFactor = 1.0;\n"
 	   << "        if (dirFeatures.x >= 0.0) {\n"
-	   << "            float f1 = lweShadowFeatureFactor(worldPos, int(dirFeatures.x));\n"
-	   << "            float f2 = lweShadowFeatureFactor(worldPos, int(dirFeatures.y));\n"
-	   << "            float f3 = lweShadowFeatureFactor(worldPos, int(dirFeatures.z));\n"
-	   << "            shadowFactor = min(f1, min(f2, f3));\n"
+	   << "            // the first cascade it is in is the sharpest\n"
+	   << "            shadowFactor = lweShadowIn(worldPos, int(dirFeatures.x));\n"
+	   << "            if (shadowFactor < 0.0) shadowFactor = lweShadowIn(worldPos, int(dirFeatures.y));\n"
+	   << "            if (shadowFactor < 0.0) shadowFactor = lweShadowFeatureFactor(worldPos, int(dirFeatures.z));\n"
 	   << "        }\n"
 	   << "        accum += ComputePBRLightShadowInfinite(surfNormal, lwe_LitDirToLight[idx].xyz, towardEye,\n"
 	   << "            baseColor, lwe_LitDirColor[idx].rgb, specTint, reflect0, roughVal, metalVal, "

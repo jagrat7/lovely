@@ -24,6 +24,8 @@ public:
     void setup () override;
     void render () override;
     void renderShadow (const glm::mat4& lightViewProjection);
+    /** Its depth seen through any view, without what light goes through */
+    void renderDepth (const glm::mat4& viewProjection);
 
     [[nodiscard]] const float& getBrightness () const override;
     [[nodiscard]] const float& getUserAlpha () const override;

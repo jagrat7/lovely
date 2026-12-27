@@ -1424,6 +1424,10 @@ glm::mat4 CImage::buildScreenViewProjection () const {
     if (!image.perspective && (image.model->fullscreen || image.model->passthrough)) {
 	return this->getScene ().getCamera ().getScreenProjection ();
     }
+    // the bloom layer (its id is -1) is no part of a 3D scene's world
+    if (image.id < 0 && !this->getScene ().getCamera ().isOrthogonal ()) {
+	return this->getScene ().getCamera ().getScreenProjection ();
+    }
     return this->layerProjection (image.perspective);
 }
 

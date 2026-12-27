@@ -749,6 +749,7 @@ struct ModelObjectData {
     /** Materials of submeshes 1..N-1 (multi-submesh .mdl; empty for single-mesh models) */
     std::vector<MaterialUniquePtr> extraMaterials;
     bool perspective;
+    bool castShadow = true;
 };
 
 class ModelObject : public Object, public ModelObjectData {
@@ -777,6 +778,16 @@ struct LightData {
     glm::vec3 controlPoint;
     glm::vec3 cascadeDistances;
     bool castShadow;
+    /** Nothing nearer to a point light than this shades it */
+    float sourceSize;
+    /** The texture a spot light projects; empty without */
+    std::string cookie;
+    bool castVolumetrics;
+    UserSettingUniquePtr density;
+    UserSettingUniquePtr volumetricsScattering;
+    UserSettingUniquePtr volumetricsExponent;
+    /** How far off a directional light shows in the air */
+    UserSettingUniquePtr volumetricsDistance;
 };
 
 class Light : public Object, public LightData {

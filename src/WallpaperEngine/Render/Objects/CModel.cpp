@@ -358,6 +358,12 @@ void CModel::updateMatrices () {
 }
 
 void CModel::renderShadow (const glm::mat4& lightViewProjection) {
+    if (m_model.castShadow) {
+	this->renderDepth (lightViewProjection);
+    }
+}
+
+void CModel::renderDepth (const glm::mat4& viewProjection) {
     if (!m_initialized || m_shadowFailed || !m_model.visible->value->getBool ()) {
 	return;
     }
@@ -420,12 +426,16 @@ void CModel::renderShadow (const glm::mat4& lightViewProjection) {
     glGetIntegerv (GL_VERTEX_ARRAY_BINDING, &prevVao);
     glBindVertexArray (this->m_shadowVao);
     glUseProgram (this->m_shadowProgram);
-    glUniformMatrix4fv (this->m_shadowLightViewProjection, 1, GL_FALSE, glm::value_ptr (lightViewProjection));
+    glUniformMatrix4fv (this->m_shadowLightViewProjection, 1, GL_FALSE, glm::value_ptr (viewProjection));
     glUniformMatrix4fv (this->m_shadowModel, 1, GL_FALSE, glm::value_ptr (this->m_modelMatrix));
 
     glFrontFace (GL_CCW);
 
     for (const auto& submesh : m_submeshes) {
+	const auto blending = (**submesh.material->passes.begin ()).blending;
+	if (blending == BlendingMode_Translucent || blending == BlendingMode_Additive) {
+	    continue;
+	}
 	glBindBuffer (GL_ARRAY_BUFFER, submesh.vbo);
 	glEnableVertexAttribArray (0);
 	// position @0 in every layout; stride is per-submesh (48 static / 80 skinned, e1b04f4)
