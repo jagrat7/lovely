@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 using namespace WallpaperEngine::Render;
 
@@ -606,4 +607,9 @@ bool MotionPlayer::resetBlendParameter (const std::string& name) {
 	this->m_values.erase (parameter->id);
     }
     return parameter != nullptr;
+}
+
+bool MotionPlayer::resetBlendParameters () {
+    this->m_values.clear ();
+    return true;
 }

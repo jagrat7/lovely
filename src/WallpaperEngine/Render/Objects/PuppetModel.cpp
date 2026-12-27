@@ -819,6 +819,13 @@ void reach (
 }
 } // namespace
 
+PuppetModel::Key PuppetModel::boneAt (const Clip& clip, const int bone, const float frame) {
+    if (bone < 0 || static_cast<size_t> (bone) >= clip.channels.size () || clip.channels[bone].empty ()) {
+	return {};
+    }
+    return sampleChannel (clip.channels[bone], frame);
+}
+
 void PuppetModel::evaluateSkinning (
     const std::vector<ActiveLayer>& layers, double time, std::vector<glm::mat4>& out, Simulation* state,
     const glm::mat4& object
@@ -877,7 +884,15 @@ void PuppetModel::evaluateSkinning (
 		continue;
 	    }
 	    const auto& channel = layer.clip->channels[b];
-	    const Key key = sampleChannel (channel, frame);
+	    Key key = sampleChannel (channel, frame);
+	    if (static_cast<int> (b) == layer.rootBone) {
+		if (layer.rootPosition) {
+		    key.position = channel.front ().position;
+		}
+		if (layer.rootRotation) {
+		    key.rotation.y = channel.front ().rotation.y;
+		}
+	    }
 	    if (layer.additive) {
 		const auto& rest = channel.front ();
 		accumulated[b].position += (key.position - rest.position) * weight;

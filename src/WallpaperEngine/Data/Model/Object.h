@@ -16,6 +16,7 @@
 #include "Types.h"
 #include "UserSetting.h"
 #include "WallpaperEngine/Data/Utils/TypeCaster.h"
+#include "WallpaperEngine/Render/MotionPlayer.h"
 #include <memory>
 
 namespace WallpaperEngine::Render::Objects {
@@ -95,6 +96,8 @@ struct ImageEffect {
  */
 struct ImageAnimationLayer {
     int id;
+    /** What scripts know it by */
+    std::string name;
     UserSettingUniquePtr rate;
     UserSettingUniquePtr visible;
     UserSettingUniquePtr blend;
@@ -107,6 +110,12 @@ struct ImageAnimationLayer {
     float blendTime;
     /** Holds a frame, from 0 up; an editor's preview sets it, scenes have no such field */
     UserSettingUniquePtr frame;
+    /** What it plays instead of a clip: one of the model's blend animations, or its state machines */
+    std::optional<int> blendAnimation, stateMachine;
+    /** The target a state machine starts at, by its id; -1 leaves that to the machine */
+    UserSettingUniquePtr target;
+    /** Values for blend parameters, by their id */
+    std::map<std::string, UserSettingUniquePtr> parameters;
 };
 
 struct ImageData {
@@ -750,6 +759,10 @@ struct ModelObjectData {
     std::vector<MaterialUniquePtr> extraMaterials;
     bool perspective;
     bool castShadow = true;
+    /** Blends and state machines its animation layers can play; null without */
+    std::unique_ptr<Render::ModelMotion> motion;
+    /** Moves the whole model the way its root bone goes */
+    UserSettingUniquePtr rootMotion;
 };
 
 class ModelObject : public Object, public ModelObjectData {
