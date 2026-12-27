@@ -38,7 +38,8 @@ private:
     static ImageAnimationLayerUniquePtr parseAnimationLayer (const JSON& it, const Project& project);
 
     // Particle parsing helpers
-    static ParticleEmitter parseParticleEmitter (const JSON& it);
+    static ParticleFields parseParticleFields (const JSON& it);
+    static std::shared_ptr<const PathShape> parsePath (const JSON& it);
     static ParticleInitializerUniquePtr parseParticleInitializer (const JSON& it, const Properties& properties);
     static ParticleOperatorUniquePtr parseParticleOperator (const JSON& it, const Properties& properties);
     static ParticleRenderer parseParticleRenderer (const JSON& it);
