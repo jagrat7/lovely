@@ -1707,11 +1707,11 @@ OperatorFunc CParticle::createMovementOperator (const MovementOperator& op) {
     DynamicValue* gravityValue = op.gravity->value.get ();
     DynamicValue* speedOverride = m_particle.instanceOverride.speed->value.get ();
 
-    return [this, dragValue, gravityValue, speedOverride, inhSpeed = m_inhSpeed] (
+    return [this, dragValue, gravityValue, speedOverride] (
 	       std::vector<ParticleInstance>& particles, uint32_t count, const std::vector<ControlPointData>&, float,
 	       float dt
 	   ) {
-	float speed = speedOverride->getFloat () * inhSpeed;
+	float speed = speedOverride->getFloat () * m_inhSpeed;
 	float drag = dragValue->getFloat () * 0.5f;
 	glm::vec3 gravity = gravityValue->getVec3 ();
 	// Flip gravity Y for centered space
@@ -1758,12 +1758,12 @@ OperatorFunc CParticle::createAngularMovementOperator (const AngularMovementOper
     DynamicValue* forceValue = op.force->value.get ();
     DynamicValue* speedOverride = m_particle.instanceOverride.speed->value.get ();
 
-    return [dragValue, forceValue, speedOverride, inhSpeed = m_inhSpeed] (
+    return [this, dragValue, forceValue, speedOverride] (
 	       std::vector<ParticleInstance>& particles, uint32_t count, const std::vector<ControlPointData>&, float,
 	       float dt
 	   ) {
 	float drag = dragValue->getFloat ();
-	float speed = speedOverride->getFloat () * inhSpeed;
+	float speed = speedOverride->getFloat () * m_inhSpeed;
 	glm::vec3 force = forceValue->getVec3 ();
 
 	for (uint32_t i = 0; i < count; i++) {
@@ -1952,15 +1952,14 @@ OperatorFunc CParticle::createTurbulenceOperator (const TurbulenceOperator& op) 
     const float phase
 	= WallpaperEngine::Maths::randomFloat (m_rng, phaseMinValue->getFloat (), phaseMaxValue->getFloat ());
 
-    return [scaleValue, timeScaleValue, speedMinValue, speedMaxValue, maskValue, speedOverride, phase,
-	    inhSpeed = m_inhSpeed] (
+    return [this, scaleValue, timeScaleValue, speedMinValue, speedMaxValue, maskValue, speedOverride, phase] (
 	       std::vector<ParticleInstance>& particles, uint32_t count, const std::vector<ControlPointData>&,
 	       float currentTime, float dt
 	   ) {
 	const float noiseScale = scaleValue->getFloat () * 2.0f;
 	const float timeScale = timeScaleValue->getFloat ();
 	const glm::vec3 mask = maskValue->getVec3 ();
-	const float speed = speedOverride->getFloat () * inhSpeed;
+	const float speed = speedOverride->getFloat () * m_inhSpeed;
 	const float speedMin = speedMinValue->getFloat ();
 	const float speedMax = speedMaxValue->getFloat ();
 
@@ -2022,7 +2021,7 @@ OperatorFunc CParticle::createVortexOperator (const VortexOperator& op) {
     return
 	[controlPoint, axisValue, offsetValue, distanceInnerValue, distanceOuterValue, speedInnerValue, speedOuterValue,
 	 centerForceValue, ringRadiusValue, ringWidthValue, ringPullDistanceValue, ringPullForceValue, audioMode,
-	 infiniteAxis, maintainDistance, ringShape, speedOverride, inhSpeed = m_inhSpeed] (
+	 infiniteAxis, maintainDistance, ringShape, speedOverride, this] (
 	    std::vector<ParticleInstance>& particles, uint32_t count,
 	    const std::vector<ControlPointData>& controlPoints, float, float dt
 	) {
@@ -2140,15 +2139,15 @@ OperatorFunc CParticle::createVortexOperator (const VortexOperator& op) {
 		}
 
 		// Apply tangential velocity (spinning)
-		p.velocity += tangent * speed * dt * speedOverride->getFloat () * inhSpeed;
+		p.velocity += tangent * speed * dt * speedOverride->getFloat () * m_inhSpeed;
 
 		// Apply radial force (ring pull)
-		p.velocity += radialForce * dt * speedOverride->getFloat () * inhSpeed;
+		p.velocity += radialForce * dt * speedOverride->getFloat () * m_inhSpeed;
 
 		// Apply center force when maintain distance is enabled
 		if (maintainDistance && distance > 0.001f) {
 		    glm::vec3 towardCenter = -glm::normalize (radialVector);
-		    p.velocity += towardCenter * centerForce * dt * speedOverride->getFloat () * inhSpeed;
+		    p.velocity += towardCenter * centerForce * dt * speedOverride->getFloat () * m_inhSpeed;
 		}
 	    }
 	};
@@ -2161,7 +2160,7 @@ OperatorFunc CParticle::createControlPointAttractOperator (const ControlPointAtt
     DynamicValue* thresholdValue = op.threshold->value.get ();
     DynamicValue* speedOverride = m_particle.instanceOverride.speed->value.get ();
 
-    return [controlPoint, originValue, scaleValue, thresholdValue, speedOverride, inhSpeed = m_inhSpeed] (
+    return [this, controlPoint, originValue, scaleValue, thresholdValue, speedOverride] (
 	       std::vector<ParticleInstance>& particles, uint32_t count,
 	       const std::vector<ControlPointData>& controlPoints, float currentTime, float dt
 	   ) {
@@ -2195,7 +2194,7 @@ OperatorFunc CParticle::createControlPointAttractOperator (const ControlPointAtt
 
 		// Apply constant force in direction of control point
 		glm::vec3 forceVec = direction * scale * dt;
-		p.velocity += forceVec * speedOverride->getFloat () * inhSpeed;
+		p.velocity += forceVec * speedOverride->getFloat () * m_inhSpeed;
 	    }
 	}
     };
