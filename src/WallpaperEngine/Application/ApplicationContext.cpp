@@ -7,6 +7,7 @@
 #include "WallpaperEngine/Application/HelpText.h"
 #include "WallpaperEngine/Data/JSON.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Render/Objects/PuppetModel.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -272,6 +273,17 @@ void ApplicationContext::loadSettingsFromArgv () {
 	.action ([] (const std::string& value) -> void {
 	    std::cout << LWE_VERSION << std::endl;
 	    std::exit (0);
+	});
+
+    program.add_argument ("--check-model")
+	.help ("Checks that a .mdl file can be drawn as a 3D model and exits, with the reason if not")
+	.action ([] (const std::string& file) -> void {
+	    std::ifstream stream (file, std::ios::binary);
+	    const std::vector<char> data { std::istreambuf_iterator<char> (stream), {} };
+	    std::string error;
+	    const auto model = WallpaperEngine::Render::Objects::PuppetModel::parse (data, error, true);
+	    std::cout << (model ? "ok" : error) << std::endl;
+	    std::exit (model ? 0 : 1);
 	});
 
     auto& backgroundGroup = program.add_group ("Background options");

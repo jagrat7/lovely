@@ -76,6 +76,8 @@ const char* engineHelpText () {
                                         a 16-byte header (LWEF, then width, height and frame number
                                         as little-endian uint32) and RGBA pixels, top row first; a
                                         reader that stops reading pauses rendering.
+  --check-model <file>                  Checks that a .mdl file can be drawn as a 3D model and exits,
+                                        with the reason if it cannot.
   --assetsfolder, --assets-dir <folder> Folder holding Wallpaper Engine's shared assets that
                                         wallpapers build on. Default Wallpaper Engine's assets
                                         folder from the Steam install, else an assets folder next to
