@@ -128,6 +128,8 @@ public:
     bool setBlendParameter (const std::string& name, float value);
     [[nodiscard]] std::optional<float> getBlendParameter (const std::string& name) const;
     bool resetBlendParameter (const std::string& name);
+    /** All of them; a state machine without any has nothing to reset, which is no failure. */
+    bool resetBlendParameters ();
 
     /** How much of each sample of a blend shows where its parameters are. */
     static std::vector<float> sampleWeights (const ModelMotion::Blend& blend, glm::vec2 at);

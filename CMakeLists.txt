@@ -510,6 +510,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Objects/CLight.cpp
     src/WallpaperEngine/Render/CameraSequence.cpp
     src/WallpaperEngine/Render/MotionPlayer.cpp
+    src/WallpaperEngine/Data/Parsers/MotionParser.cpp
+    src/WallpaperEngine/Scripting/MotionFunctions.cpp
     src/WallpaperEngine/Render/SceneLighting.cpp
     src/WallpaperEngine/Data/Parsers/CameraParser.cpp
     src/WallpaperEngine/Render/Objects/CModel.cpp

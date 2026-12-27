@@ -665,7 +665,14 @@ void ScriptEngine::notifyAnimationEvent (const Render::CObject* object, const An
 
 	JSValue argument = JS_NewObject (this->m_context);
 	JS_SetPropertyStr (this->m_context, argument, "name", JS_NewString (this->m_context, event.name.c_str ()));
-	JS_SetPropertyStr (this->m_context, argument, "frame", JS_NewFloat64 (this->m_context, event.frame));
+	if (event.lifecycle.empty ()) {
+	    JS_SetPropertyStr (this->m_context, argument, "frame", JS_NewFloat64 (this->m_context, event.frame));
+	} else {
+	    const auto text = [this] (const std::string& value) { return JS_NewString (this->m_context, value.c_str ()); };
+	    JS_SetPropertyStr (this->m_context, argument, "lifecycle", text (event.lifecycle));
+	    JS_SetPropertyStr (this->m_context, argument, "statemachine", text (event.stateMachine));
+	    JS_SetPropertyStr (this->m_context, argument, "state", text (event.state));
+	}
 	JSValue args[] = { argument, this->dynamicToJs (value) };
 	JSValue result = this->call (module.module, 2, args, "animationEvent");
 	ScopeGuard guard ([result, args, this] () {

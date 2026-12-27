@@ -30,6 +30,10 @@ enum class AnimationMode {
 struct AnimationEvent {
     std::string name;
     float frame = 0.0f;
+    /** "enter" or "exit" for the events of a state machine's states, which have no frame */
+    std::string lifecycle;
+    std::string stateMachine;
+    std::string state;
 };
 
 struct AnimationTimeline {

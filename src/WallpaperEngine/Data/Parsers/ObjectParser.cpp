@@ -3,6 +3,7 @@
 #include "EffectParser.h"
 #include "MaterialParser.h"
 #include "ModelParser.h"
+#include "MotionParser.h"
 #include "WallpaperEngine/Render/Objects/PuppetModel.h"
 
 #include "ShaderConstantParser.h"
@@ -281,6 +282,8 @@ ObjectParser::parseModelObject (const JSON& it, const Project& project, ObjectDa
     const auto layers = it.optional ("animationlayers");
     const auto& properties = project.properties;
 
+    auto motion = MotionParser::parse (it, *parsed);
+
     std::vector<MaterialUniquePtr> extraMaterials;
     for (size_t i = 1; i < materialPaths.size (); i++) {
 	extraMaterials.push_back (MaterialParser::load (project, materialPaths[i]));
@@ -302,6 +305,8 @@ ObjectParser::parseModelObject (const JSON& it, const Project& project, ObjectDa
 	    .extraMaterials = std::move (extraMaterials),
 	    .perspective = it.optional ("perspective", false),
 	    .castShadow = it.optional ("castshadow", true),
+	    .motion = std::move (motion),
+	    .rootMotion = it.user ("rootmotion", properties, true),
 	}
     );
 }
@@ -499,6 +504,7 @@ ImageAnimationLayerUniquePtr ObjectParser::parseAnimationLayer (const JSON& it, 
 
     return std::make_unique<ImageAnimationLayer> (ImageAnimationLayer {
 	.id = it.require<int> ("id", "Animation layer must have an id"),
+	.name = it.optional ("name", std::string ()),
 	.rate = it.user ("rate", properties, 1.0f),
 	.visible = it.user ("visible", properties, false),
 	.blend = it.user ("blend", properties, 1.0f),
@@ -508,6 +514,10 @@ ImageAnimationLayerUniquePtr ObjectParser::parseAnimationLayer (const JSON& it, 
 	.blendOut = it.optional ("blendout", false),
 	.blendTime = it.optional ("blendtime", 0.5f),
 	.frame = it.user ("lweframe", properties, -1.0f),
+	.blendAnimation = it.optional<int> ("blendanimation"),
+	.stateMachine = it.optional<int> ("statemachine"),
+	.target = it.user ("target", properties, -1),
+	.parameters = MotionParser::parseParameters (it, properties),
     });
 }
 

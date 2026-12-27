@@ -4,7 +4,9 @@
 
 #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
 #include "WallpaperEngine/Render/Objects/CImage.h"
+#include "WallpaperEngine/Render/Objects/CModel.h"
 #include "WallpaperEngine/Render/Objects/CRenderable.h"
+#include "WallpaperEngine/Scripting/MotionFunctions.h"
 #include "WallpaperEngine/Scripting/ScriptEngine.h"
 #include "WallpaperEngine/Scripting/ScriptableObject.h"
 
@@ -78,6 +80,56 @@ static JSValue scriptableobject_get_texture_animation (
     return controller;
 }
 
+static JSValue animationlayer_op (
+    JSContext* ctx, JSValueConst this_val, const int argc, JSValueConst* argv, const int magic, JSValue* func_data
+) {
+    JSClassID classId = 0;
+    auto* container = static_cast<OpaqueScriptableObjectAdapter*> (JS_GetAnyOpaque (func_data[0], &classId));
+    if (!container || container->magic != SCRIPTABLE_OPAQUE_MAGIC) {
+	return JS_ThrowTypeError (ctx, "invalid layer object");
+    }
+    const auto* model = dynamic_cast<WallpaperEngine::Render::Objects::CModel*> (&container->object);
+    int index = 0;
+    JS_ToInt32 (ctx, &index, func_data[1]);
+    return WallpaperEngine::Scripting::callMotionFunction (
+	ctx, model != nullptr ? model->getMotion (index) : nullptr, magic, argc, argv
+    );
+}
+
+static JSValue scriptableobject_get_animation_layer (
+    JSContext* ctx, JSValueConst this_val, const int argc, JSValueConst* argv, const int magic, JSValue* func_data
+) {
+    JSClassID classId = 0;
+    auto* container = static_cast<OpaqueScriptableObjectAdapter*> (JS_GetAnyOpaque (func_data[0], &classId));
+    const auto* model = container && container->magic == SCRIPTABLE_OPAQUE_MAGIC
+	? dynamic_cast<WallpaperEngine::Render::Objects::CModel*> (&container->object)
+	: nullptr;
+    if (model == nullptr || argc < 1) {
+	return JS_NULL;
+    }
+    std::optional<size_t> index;
+    if (JS_IsNumber (argv[0])) {
+	int64_t at = 0;
+	JS_ToInt64 (ctx, &at, argv[0]);
+	index = static_cast<size_t> (at);
+    } else if (const char* name = JS_ToCString (ctx, argv[0]); name != nullptr) {
+	index = model->findAnimationLayer (name);
+	JS_FreeCString (ctx, name);
+    }
+    if (!index.has_value () || *index >= model->getAnimationLayerCount ()) {
+	return JS_NULL;
+    }
+    JSValue layer = JS_NewObject (ctx);
+    JSValue data[] = { func_data[0], JS_NewInt32 (ctx, static_cast<int> (*index)) };
+    for (int function = 0; function < WallpaperEngine::Scripting::MOTION_FUNCTION_COUNT; function++) {
+	JS_SetPropertyStr (
+	    ctx, layer, WallpaperEngine::Scripting::MOTION_FUNCTIONS[function],
+	    JS_NewCFunctionData (ctx, animationlayer_op, 2, function, 2, data)
+	);
+    }
+    return layer;
+}
+
 JSValue scriptableobject_property_get (JSContext* ctx, JSValueConst obj_val, JSAtom atom, JSValueConst receiver) {
     JSClassID classId = 0;
 
@@ -110,6 +162,12 @@ JSValue scriptableobject_property_get (JSContext* ctx, JSValueConst obj_val, JSA
     if (strcmp (name, "getTextureAnimation") == 0) {
 	JSValue self = obj_val;
 	return JS_NewCFunctionData (ctx, scriptableobject_get_texture_animation, 0, 0, 1, &self);
+    }
+
+    if (strcmp (name, "getAnimationLayer") == 0
+	&& dynamic_cast<const WallpaperEngine::Render::Objects::CModel*> (&container->object) != nullptr) {
+	JSValue self = obj_val;
+	return JS_NewCFunctionData (ctx, scriptableobject_get_animation_layer, 1, 0, 1, &self);
     }
 
     try {

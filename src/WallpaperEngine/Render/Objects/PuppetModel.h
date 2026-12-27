@@ -93,6 +93,9 @@ public:
 	float blendTime = 0;
 	/** Holds this frame instead of playing, from 0 up. */
 	float frame = -1;
+	/** The bone whose way moves the whole model instead, so it stays put here; -1 for none. */
+	int rootBone = -1;
+	bool rootPosition = false, rootRotation = false;
 
 	float sampleFrame (double time) const;
 	/** Strength at `time`, with the fades at the clip's ends. */
@@ -124,6 +127,8 @@ public:
     std::vector<Clip> clips;
 
     [[nodiscard]] const Clip* findClip (uint64_t id) const;
+    /** Where a bone is at a frame, within the bone it hangs on. */
+    [[nodiscard]] static Key boneAt (const Clip& clip, int bone, float frame);
     [[nodiscard]] bool hasAnimation () const { return !bones.empty () && !clips.empty (); }
 
     /**
