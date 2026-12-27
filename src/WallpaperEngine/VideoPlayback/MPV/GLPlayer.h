@@ -50,6 +50,18 @@ public:
     void setPaused ();
     void clearPaused ();
 
+    /** Whether the video starts over at its end, as it does unless told otherwise */
+    void setLoop (bool loop);
+    [[nodiscard]] bool isLooping () const { return m_loop; }
+    [[nodiscard]] double getSpeed () const { return m_speed; }
+    [[nodiscard]] double getDuration () const;
+    [[nodiscard]] double getTime () const;
+    void setTime (double seconds);
+    /** Whether it plays now: it is not paused and has not stopped at its end */
+    [[nodiscard]] bool isPlaying () const;
+    /** Whether it reached its end since the last call */
+    bool takeEnded ();
+
     void render () const;
 
     int getWidth () const;
@@ -76,6 +88,9 @@ protected:
     bool m_muted = false;
     bool m_untimed = false;
     bool m_paused = false;
+    bool m_loop = true;
+    double m_lastTime = 0.0;
+    bool m_wasAtEnd = false;
     std::optional<float> m_aspect;
     std::optional<std::filesystem::path> m_file;
     std::optional<MemoryStreamProtocolUniquePtr> m_stream;

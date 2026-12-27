@@ -46,6 +46,8 @@ find_package(LZ4 REQUIRED)
 find_package(FFMPEG REQUIRED)
 find_package(PulseAudio REQUIRED)
 find_package(Freetype REQUIRED)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(HARFBUZZ REQUIRED IMPORTED_TARGET harfbuzz)
 
 set(ENABLE_OPT OFF)
 set(SPIRV_CROSS_FORCE_PIC ON)
@@ -296,19 +298,21 @@ set_target_properties(ceflib
 ADD_LOGICAL_TARGET(libcef_lib "${CEF_LIB_DEBUG}" "${CEF_LIB_RELEASE}")
 PRINT_CEF_CONFIG()
 
-# Embed scene-script builtins (builtins.js) into a generated header, so the JS can
-# live in its own file (lint/syntax-highlight friendly) instead of an inline literal.
+# Embed the script API (Scripting/resources/*.js) into a generated header, so the JS can
+# live in files of its own (lint/syntax-highlight friendly) instead of an inline literal.
 # Added to the global include_directories so both the library and the tests target
 # (which recompiles the common sources) can find the generated header.
 set(WPENGINE_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
-set(WPENGINE_BUILTINS_JS "${CMAKE_CURRENT_SOURCE_DIR}/src/WallpaperEngine/Scripting/resources/builtins.js")
-file(READ "${WPENGINE_BUILTINS_JS}" WPENGINE_SCRIPT_BUILTINS)
+set(WPENGINE_JS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/WallpaperEngine/Scripting/resources")
+foreach(name vectors scene-api wemath wecolor wevector)
+    file(READ "${WPENGINE_JS_DIR}/${name}.js" "WPENGINE_JS_${name}")
+    # re-run configuration (regenerating the header) whenever the .js changes
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WPENGINE_JS_DIR}/${name}.js")
+endforeach()
 configure_file(
-    "${CMAKE_CURRENT_SOURCE_DIR}/src/WallpaperEngine/Scripting/resources/Builtins.generated.h.in"
+    "${WPENGINE_JS_DIR}/Builtins.generated.h.in"
     "${WPENGINE_GENERATED_DIR}/WallpaperEngine/Scripting/Builtins.generated.h"
     @ONLY)
-# re-run configuration (regenerating the header) whenever the .js changes
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${WPENGINE_BUILTINS_JS}")
 
 include_directories(
     ${WPENGINE_GENERATED_DIR}
@@ -417,6 +421,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Input/Drivers/GLFWMouseInput.cpp
     src/WallpaperEngine/Input/Drivers/GLFWMouseInput.h
 
+    src/WallpaperEngine/Media/CoverColors.cpp
+    src/WallpaperEngine/Media/CoverColors.h
     src/WallpaperEngine/Media/MediaSource.h
     src/WallpaperEngine/Media/MediaSource.cpp
     src/WallpaperEngine/Media/DBusMediaSource.h
@@ -490,7 +496,10 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Wallpapers/CWeb.h
     src/WallpaperEngine/Render/Wallpapers/CWeb.cpp
     src/WallpaperEngine/Render/Camera.h
+    src/WallpaperEngine/Render/CameraView.h
     src/WallpaperEngine/Render/Camera.cpp
+    src/WallpaperEngine/Render/AnimationPlayer.cpp
+    src/WallpaperEngine/Render/AnimationPlayer.h
     src/WallpaperEngine/Render/CObject.h
     src/WallpaperEngine/Render/CObject.cpp
     src/WallpaperEngine/Render/CTexture.cpp
@@ -510,9 +519,15 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Objects/CModel.h
     src/WallpaperEngine/Render/Objects/CLight.cpp
     src/WallpaperEngine/Render/Objects/CModel.cpp
+    src/WallpaperEngine/Render/Objects/CCamera.cpp
+    src/WallpaperEngine/Render/Objects/CCamera.h
     src/WallpaperEngine/Render/Objects/CPath.h
     src/WallpaperEngine/Render/Objects/CPath.cpp
+    src/WallpaperEngine/Render/Objects/Kerning.cpp
+    src/WallpaperEngine/Render/Objects/Kerning.h
     src/WallpaperEngine/Render/Objects/PathCurve.h
+    src/WallpaperEngine/Render/Objects/ClipPlayer.cpp
+    src/WallpaperEngine/Render/Objects/ClipPlayer.h
     src/WallpaperEngine/Render/Objects/PathCurve.cpp
     src/WallpaperEngine/Render/Objects/PathStrip.h
     src/WallpaperEngine/Render/Objects/PathStrip.cpp
@@ -606,21 +621,6 @@ set(COMMON_SOURCES
     src/WallpaperEngine/VideoPlayback/MPV/MemoryStreamProtocol.cpp
     src/WallpaperEngine/VideoPlayback/MPV/MemoryStreamProtocol.h
 
-    src/WallpaperEngine/Scripting/Adapters/ObjectAdapter.h
-    src/WallpaperEngine/Scripting/Adapters/ObjectAdapter.cpp
-    src/WallpaperEngine/Scripting/Adapters/VectorAdapter.h
-    src/WallpaperEngine/Scripting/Adapters/VectorAdapter.cpp
-    src/WallpaperEngine/Scripting/Adapters/ScriptableObjectAdapter.h
-    src/WallpaperEngine/Scripting/Adapters/ScriptableObjectAdapter.cpp
-
-    src/WallpaperEngine/Scripting/Modules/ColorModule.h
-    src/WallpaperEngine/Scripting/Modules/ColorModule.cpp
-    src/WallpaperEngine/Scripting/Modules/MathModule.h
-    src/WallpaperEngine/Scripting/Modules/MathModule.cpp
-    src/WallpaperEngine/Scripting/Modules/VectorModule.h
-    src/WallpaperEngine/Scripting/Modules/VectorModule.cpp
-    src/WallpaperEngine/Scripting/Modules/ScriptModule.h
-    src/WallpaperEngine/Scripting/Modules/ScriptModule.cpp
 
     src/WallpaperEngine/Scripting/ConsoleObject.h
     src/WallpaperEngine/Scripting/ConsoleObject.cpp
@@ -630,8 +630,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Scripting/ScriptTimers.cpp
     src/WallpaperEngine/Scripting/InputObject.h
     src/WallpaperEngine/Scripting/InputObject.cpp
-    src/WallpaperEngine/Scripting/SceneObject.h
-    src/WallpaperEngine/Scripting/SceneObject.cpp
+    src/WallpaperEngine/Scripting/SceneBridge.h
+    src/WallpaperEngine/Scripting/SceneBridge.cpp
     src/WallpaperEngine/Scripting/ScriptEngine.h
     src/WallpaperEngine/Scripting/ScriptPropertiesObject.h
     src/WallpaperEngine/Scripting/ScriptPropertiesObject.cpp
@@ -705,6 +705,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/SharedFonts.cpp
         src/WallpaperEngine/Testing/Cases/CameraShake.cpp
         src/WallpaperEngine/Testing/Cases/PathCurve.cpp
+        src/WallpaperEngine/Testing/Cases/AnimationPlayer.cpp
+        src/WallpaperEngine/Testing/Cases/CoverColors.cpp
         src/WallpaperEngine/Testing/Cases/TextLayout.cpp)
 endif()
 
@@ -727,6 +729,7 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${MPV_LIBRARY}
     ${PULSEAUDIO_LIBRARY}
     Freetype::Freetype
+    PkgConfig::HARFBUZZ
     ${WAYLAND_LIBRARIES}
     ${X11_LIBRARIES}
     ${HEADLESS_LIBRARIES}
@@ -751,6 +754,7 @@ if (BUILD_TESTING)
         ${MPV_LIBRARY}
         ${PULSEAUDIO_LIBRARY}
         Freetype::Freetype
+        PkgConfig::HARFBUZZ
         ${WAYLAND_LIBRARIES}
         ${X11_LIBRARIES}
         ${DBUS_LIBRARIES}

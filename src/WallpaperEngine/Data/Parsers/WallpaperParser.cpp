@@ -1,5 +1,6 @@
 #include "WallpaperParser.h"
 
+#include "DynamicValueParser.h"
 #include "ObjectParser.h"
 #include "WallpaperEngine/Data/Model/Project.h"
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
@@ -70,12 +71,12 @@ SceneUniquePtr WallpaperParser::parseScene (const JSON& file, Project& project) 
                     .strength = general.user ("bloomstrength", properties, 0.0f),
                     .threshold = general.user ("bloomthreshold", properties, 0.0f),
                     .tint = general.user ("bloomtint", properties, glm::vec3 (1.0f)),
-                    .hdr = general.optional ("hdr", false),
-                    .hdrIterations = general.optional ("bloomhdriterations", 8),
-                    .hdrScatter = general.optional ("bloomhdrscatter", 1.619f),
-                    .hdrFeather = general.optional ("bloomhdrfeather", 0.1f),
+                    .hdr = general.user ("hdr", properties, false),
+                    .hdrIterations = general.user ("bloomhdriterations", properties, 8),
+                    .hdrScatter = general.user ("bloomhdrscatter", properties, 1.619f),
+                    .hdrFeather = general.user ("bloomhdrfeather", properties, 0.1f),
                     .hdrStrength = general.user ("bloomhdrstrength", properties, 2.0f),
-                    .hdrThreshold = general.optional ("bloomhdrthreshold", 1.0f),
+                    .hdrThreshold = general.user ("bloomhdrthreshold", properties, 1.0f),
                 },
                 .parallax = {
                     .enabled = general.user ("cameraparallax", properties, false),
@@ -113,9 +114,27 @@ SceneUniquePtr WallpaperParser::parseScene (const JSON& file, Project& project) 
                 }
             },
             .transparentSorting = general.optional ("transparentsorting", false),
+            .customSortOrder = general.optional ("customsortorder", false),
+            .globalAnimations = parseGlobalAnimations (scene),
             .objects = parseObjects (objects, project),
         }
     );
+}
+
+std::map<int, AnimationTimeline> WallpaperParser::parseGlobalAnimations (const JSON& scene) {
+    std::map<int, AnimationTimeline> result;
+    const auto found = scene.find ("globalanimations");
+    if (found == scene.end () || !found->is_array ()) {
+	return result;
+    }
+    for (const auto& cur : *found) {
+	const auto id = cur.is_object () ? cur.optional<int> ("id") : std::nullopt;
+	const auto options = id.has_value () ? cur.optional ("options") : std::nullopt;
+	if (options.has_value () && options->is_object ()) {
+	    DynamicValueParser::parseOptions (*options, result[*id]);
+	}
+    }
+    return result;
 }
 
 VideoUniquePtr WallpaperParser::parseVideo (const JSON& file, Project& project) {

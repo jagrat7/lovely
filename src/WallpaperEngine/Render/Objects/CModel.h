@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CRenderable.h"
+#include "ClipPlayer.h"
 #include "WallpaperEngine/Data/Model/Object.h"
 #include "WallpaperEngine/Render/Objects/Effects/CPass.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
@@ -23,6 +24,7 @@ public:
 
     void setup () override;
     void render () override;
+    [[nodiscard]] ClipPlayer* getClips () const override { return &m_clips; }
     void renderShadow (const glm::mat4& lightViewProjection);
 
     [[nodiscard]] const float& getBrightness () const override;
@@ -57,6 +59,7 @@ private:
     [[nodiscard]] glm::vec3 effectiveAngles () const;
 
     const ModelObject& m_model;
+    mutable ClipPlayer m_clips;
 
     std::vector<Submesh> m_submeshes;
 

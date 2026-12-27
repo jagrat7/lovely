@@ -20,26 +20,37 @@ public:
 
     [[nodiscard]] double getAnimationTime () const;
 
+    /** Where the layer's animated texture is. It keeps to the scene's time, as every use of the texture does,
+     *  until a script changes it. */
     struct TextureAnimationPlayback {
-	bool controlled = false;
+	bool own = false;
 	bool playing = true;
 	double rate = 1.0;
-	// frame override (setFrame while paused); -1 = none
-	int frameOverride = -1;
-	// clock freeze point (pause) / rebase origin (play), in g_Time seconds
-	double baseTime = 0.0;
+	/** Seconds into the animation when the scene was at `since` */
+	double position = 0.0;
+	double since = 0.0;
+
+	[[nodiscard]] double at (double time) const {
+	    return own ? position + (playing ? (time - since) * rate : 0.0) : time;
+	}
+	/** Goes on from here on a clock of its own */
+	void take (double time) {
+	    position = this->at (time);
+	    since = time;
+	    own = true;
+	}
     };
 
     [[nodiscard]] bool hasTextureAnimation () const;
     [[nodiscard]] size_t getTextureAnimationFrameCount () const;
-    void pauseTextureAnimation ();
-    void playTextureAnimation ();
-    [[nodiscard]] bool isTextureAnimationPlaying () const;
-    void setTextureAnimationFrame (size_t frame);
+    [[nodiscard]] double getTextureAnimationDuration () const;
     [[nodiscard]] size_t getTextureAnimationFrame () const;
+    void setTextureAnimationFrame (size_t frame);
     [[nodiscard]] const TextureAnimationPlayback& getTextureAnimationPlayback () const {
 	return m_textureAnimationPlayback;
     }
+    /** Scripts change it through this */
+    [[nodiscard]] TextureAnimationPlayback& getTextureAnimationPlayback () { return m_textureAnimationPlayback; }
 
     void setup () override;
 

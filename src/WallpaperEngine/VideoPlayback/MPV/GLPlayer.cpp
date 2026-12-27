@@ -252,6 +252,52 @@ void GLPlayer::prepareGL () {
     glClearColor (previousClearColor[0], previousClearColor[1], previousClearColor[2], previousClearColor[3]);
 }
 
+namespace {
+double readNumber (mpv_handle* handle, const char* name) {
+    double value = 0.0;
+    return handle != nullptr && mpv_get_property (handle, name, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : 0.0;
+}
+bool atEnd (mpv_handle* handle) {
+    int reached = 0;
+    return handle != nullptr && mpv_get_property (handle, "eof-reached", MPV_FORMAT_FLAG, &reached) >= 0 && reached;
+}
+} // namespace
+
+void GLPlayer::setLoop (const bool loop) {
+    this->m_loop = loop;
+    if (this->m_handle != nullptr) {
+	mpv_set_property_string (this->m_handle, "loop", loop ? "inf" : "no");
+    }
+}
+
+double GLPlayer::getDuration () const { return readNumber (this->m_handle, "duration"); }
+
+double GLPlayer::getTime () const { return readNumber (this->m_handle, "time-pos"); }
+
+void GLPlayer::setTime (const double seconds) {
+    if (this->m_handle == nullptr) {
+	return;
+    }
+    const std::string target = std::to_string (std::max (0.0, seconds));
+    const char* command[] = { "seek", target.c_str (), "absolute+exact", nullptr };
+    mpv_command_async (this->m_handle, 0, command);
+    this->m_lastTime = 0.0;
+    this->m_wasAtEnd = false;
+}
+
+bool GLPlayer::isPlaying () const { return this->m_handle != nullptr && !this->m_paused && !atEnd (this->m_handle); }
+
+bool GLPlayer::takeEnded () {
+    const double now = this->getTime ();
+    const bool end = atEnd (this->m_handle);
+    // A loop starts over without saying so: near the end before, and near the start now
+    const bool wrapped = this->m_loop && now<this->m_lastTime&& this->m_lastTime> this->getDuration () * 0.5;
+    const bool ended = wrapped || (end && !this->m_wasAtEnd);
+    this->m_lastTime = now;
+    this->m_wasAtEnd = end;
+    return ended;
+}
+
 void GLPlayer::init () {
     this->m_handle = mpv_create ();
 
@@ -311,7 +357,10 @@ void GLPlayer::init () {
     // ignored under software decode. Override with LWE_MPV_EXTRA_FRAMES.
     const char* efMode = getenv ("LWE_MPV_EXTRA_FRAMES");
     mpv_set_property_string (this->m_handle, "hwdec-extra-frames", (efMode && *efMode) ? efMode : "2");
-    mpv_set_property_string (this->m_handle, "loop", "inf");
+    // Kept open at its end, so a video that doesn't loop holds its last frame
+    mpv_set_property_string (this->m_handle, "keep-open", "yes");
+    mpv_set_property_string (this->m_handle, "keep-open-pause", "no");
+    mpv_set_property_string (this->m_handle, "loop", this->m_loop ? "inf" : "no");
     mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_volume);
     // playback rate set before init (a set-speed may have landed pre-creation)
     mpv_set_property (this->m_handle, "speed", MPV_FORMAT_DOUBLE, &this->m_speed);

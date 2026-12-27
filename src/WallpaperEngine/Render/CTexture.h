@@ -69,6 +69,8 @@ public:
      */
     void update () const override;
     bool isReady () const override;
+    /** The player of a video texture, or null */
+    [[nodiscard]] GLPlayer* getPlayer () const { return m_player.get (); }
 
     /** How the pixels of a texture stored uncompressed reach GL */
     struct PixelUpload {

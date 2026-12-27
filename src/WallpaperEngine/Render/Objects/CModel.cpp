@@ -19,13 +19,17 @@ using namespace WallpaperEngine::Render::Objects;
 
 CModel::CModel (Wallpapers::CScene& scene, const ModelObject& model) :
     CObject (scene, model), CRenderable (scene, model, *model.material), ScriptableObject (scene, model),
-    m_model (model) {
+    m_model (model), m_clips (*model.geometry) {
     this->registerProperty ("origin", *model.origin->value);
     this->registerProperty ("scale", *model.scale->value);
     this->registerProperty ("angles", *model.angles->value);
     this->registerProperty ("visible", *model.visible->value);
     this->registerProperty ("alpha", *model.alpha->value);
     this->registerProperty ("color", *model.color->value);
+
+    for (const auto& layer : model.animationLayers) {
+	m_clips.add (*layer);
+    }
 
     this->detectTexture ();
 }
@@ -322,23 +326,18 @@ glm::vec3 CModel::effectiveAngles () const {
 // Shadows and color share the same deformed vertex buffer, even with several cascades.
 void CModel::updatePose () {
     const auto& model = *m_model.geometry;
-    if (!model.hasAnimation () || m_model.animationLayers.empty () || m_poseTime == g_Time) {
+    if (!model.hasAnimation () || m_clips.getLayers ().empty () || m_poseTime == g_Time) {
 	return;
     }
     m_poseTime = g_Time;
-    std::vector<PuppetModel::ActiveLayer> layers;
-    for (const auto& layer : m_model.animationLayers) {
-	if (!layer->visible->value->getBool ()) {
-	    continue;
-	}
-	const auto* clip = model.findClip (static_cast<uint32_t> (layer->animation->value->getInt ()));
-	if (clip) {
-	    layers.push_back (
-		{ clip, layer->rate->value->getFloat (), layer->blend->value->getFloat (), layer->additive,
-		  layer->blendIn, layer->blendOut, layer->blendTime, layer->frame->value->getFloat () }
-	    );
+    for (const int ended : m_clips.advance (g_Time)) {
+	this->getScene ().getScriptEngine ().notifyEnded (this->getId (), ended);
+	if (const auto* layer = m_clips.find (ended); layer != nullptr && layer->once) {
+	    m_clips.remove (ended);
 	}
     }
+    std::vector<PuppetModel::ActiveLayer> layers;
+    m_clips.collect (layers);
     std::vector<glm::mat4> skin;
     model.evaluateSkinning (layers, g_Time, skin);
     for (const auto& part : m_submeshes) {

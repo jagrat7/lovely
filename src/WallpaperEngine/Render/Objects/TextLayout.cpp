@@ -64,14 +64,14 @@ std::u32string decodeUtf8 (const std::string_view text) {
     return decoded;
 }
 
-std::vector<TextRow> layoutTextRows (
-    const std::u32string_view text, const TextLimits& limits, const std::function<GlyphExtent (char32_t)>& measure
-) {
+std::vector<TextRow>
+layoutTextRows (const std::u32string_view text, const TextLimits& limits, const MeasureGlyph& measure) {
     // The first glyph that ends past the width limit, or the length of the row when all of it fits
     const auto fitting = [&] (const std::u32string& row) {
 	float pen = 0.0f;
 	for (size_t i = 0; limits.maxWidth > 0.0f && i < row.size (); i++) {
-	    const auto [advance, right] = measure (row[i]);
+	    const auto [advance, right, kern] = measure (row[i], i > 0 ? row[i - 1] : U'\0');
+	    pen += kern;
 	    if (i > 0 && !isBlank (row[i]) && pen + right > limits.maxWidth) {
 		return i;
 	    }

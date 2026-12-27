@@ -4,6 +4,9 @@
 #include "WallpaperEngine/Data/Model/Object.h"
 #include "WallpaperEngine/Data/Parsers/MaterialParser.h"
 
+#include <algorithm>
+#include <cmath>
+
 using namespace WallpaperEngine;
 using namespace WallpaperEngine::Render::Objects;
 using namespace WallpaperEngine::Render::Objects::Effects;
@@ -52,29 +55,45 @@ size_t CRenderable::getTextureAnimationFrameCount () const {
     return this->m_texture != nullptr ? this->m_texture->getFrames ().size () : 0;
 }
 
-void CRenderable::pauseTextureAnimation () {
-    if (!this->m_textureAnimationPlayback.controlled || this->m_textureAnimationPlayback.playing) {
-	// freeze the clock where it is (frame stays wherever the free-run left it)
-	this->m_textureAnimationPlayback.baseTime = static_cast<double> (g_Time);
+double CRenderable::getTextureAnimationDuration () const {
+    double duration = 0.0;
+    if (this->m_texture != nullptr) {
+	for (const auto& frame : this->m_texture->getFrames ()) {
+	    duration += frame->frametime;
+	}
     }
-    this->m_textureAnimationPlayback.controlled = true;
-    this->m_textureAnimationPlayback.playing = false;
-}
-
-void CRenderable::playTextureAnimation () { this->m_textureAnimationPlayback = {}; }
-
-bool CRenderable::isTextureAnimationPlaying () const {
-    return !this->m_textureAnimationPlayback.controlled || this->m_textureAnimationPlayback.playing;
-}
-
-void CRenderable::setTextureAnimationFrame (const size_t frame) {
-    this->m_textureAnimationPlayback.controlled = true;
-    this->m_textureAnimationPlayback.playing = false;
-    this->m_textureAnimationPlayback.frameOverride = static_cast<int> (frame);
+    return duration;
 }
 
 size_t CRenderable::getTextureAnimationFrame () const {
-    return this->m_textureAnimationPlayback.frameOverride >= 0
-	? static_cast<size_t> (this->m_textureAnimationPlayback.frameOverride)
-	: 0;
+    const double duration = this->getTextureAnimationDuration ();
+    if (duration <= 0.0) {
+	return 0;
+    }
+    double left = std::fmod (this->m_textureAnimationPlayback.at (g_Time), duration);
+    left += left < 0.0 ? duration : 0.0;
+    const auto& frames = this->m_texture->getFrames ();
+    for (size_t i = 0; i < frames.size (); i++) {
+	left -= frames[i]->frametime;
+	if (left <= 0.0) {
+	    return i;
+	}
+    }
+    return frames.size () - 1;
+}
+
+void CRenderable::setTextureAnimationFrame (const size_t frame) {
+    if (this->m_texture == nullptr || this->m_texture->getFrames ().empty ()) {
+	return;
+    }
+    const auto& frames = this->m_texture->getFrames ();
+    const size_t wanted = std::min (frame, frames.size () - 1);
+    double start = 0.0;
+    for (size_t i = 0; i < wanted; i++) {
+	start += frames[i]->frametime;
+    }
+    auto& playback = this->m_textureAnimationPlayback;
+    playback.take (g_Time);
+    // Just inside the frame, as one ends where the next begins
+    playback.position = start + std::min (frames[wanted]->frametime * 0.01, 1e-3);
 }

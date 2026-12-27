@@ -222,10 +222,10 @@ TEST_CASE ("Effect property keyframes keep their timeline") {
     const auto& animation = parsed.at ("multiply")->value->getAnimation ();
     REQUIRE (animation.has_value ());
     CHECK (animation->mode == AnimationMode::Mirror);
-    CHECK (animation->durationSeconds () == Catch::Approx (2.0));
+    CHECK (animation->length / animation->fps == Catch::Approx (2.0));
     CHECK (animation->evaluate (0.0).x == Catch::Approx (1.0f));
-    CHECK (animation->evaluate (1.0).x == Catch::Approx (0.5f).margin (0.01));
-    CHECK (animation->evaluate (2.0).x == Catch::Approx (0.0f).margin (0.001));
+    CHECK (animation->evaluate (animation->fps).x == Catch::Approx (0.5f).margin (0.01));
+    CHECK (animation->evaluate (animation->fps * 2.0f).x == Catch::Approx (0.0f).margin (0.001));
 }
 
 TEST_CASE ("Effect functions keep the FBOs their clear action names") {

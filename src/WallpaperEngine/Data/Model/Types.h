@@ -14,6 +14,7 @@ class Video;
 struct UserSetting;
 struct ImageAnimationLayer;
 class Object;
+class CameraLayer;
 class Path;
 class Sound;
 class Image;

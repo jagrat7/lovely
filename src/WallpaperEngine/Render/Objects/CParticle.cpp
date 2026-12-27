@@ -114,14 +114,14 @@ CParticle::CParticle (
     this->registerProperty ("angles", *particle.angles->value);
     this->registerProperty ("visible", *particle.visible->value);
     this->registerProperty ("parallaxDepth", *particle.parallaxDepth->value);
-    this->registerProperty ("alpha", *particle.instanceOverride.alpha->value);
-    this->registerProperty ("size", *particle.instanceOverride.size->value);
-    this->registerProperty ("lifetime", *particle.instanceOverride.lifetime->value);
-    this->registerProperty ("rate", *particle.instanceOverride.rate->value);
-    this->registerProperty ("speed", *particle.instanceOverride.speed->value);
-    this->registerProperty ("count", *particle.instanceOverride.count->value);
-    this->registerProperty ("color", *particle.instanceOverride.color->value);
-    this->registerProperty ("colorn", *particle.instanceOverride.colorn->value);
+    this->registerProperty ("alpha", *particle.instanceOverride.alpha->value, "instance:alpha");
+    this->registerProperty ("size", *particle.instanceOverride.size->value, "instance:size");
+    this->registerProperty ("lifetime", *particle.instanceOverride.lifetime->value, "instance:lifetime");
+    this->registerProperty ("rate", *particle.instanceOverride.rate->value, "instance:rate");
+    this->registerProperty ("speed", *particle.instanceOverride.speed->value, "instance:speed");
+    this->registerProperty ("count", *particle.instanceOverride.count->value, "instance:count");
+    this->registerProperty ("color", *particle.instanceOverride.color->value, "instance:color");
+    this->registerProperty ("colorn", *particle.instanceOverride.colorn->value, "instance:colorn");
 
     this->detectTexture ();
     // Initialize random number generator with time-based seed
@@ -327,7 +327,7 @@ bool CParticle::simulate () {
 
     const bool started = (g_Time - m_startWall) >= static_cast<float> (m_particle.startTime);
 
-    if (dt > 0.0f && playbackRate > 0.0f) {
+    if (m_playing && dt > 0.0f && playbackRate > 0.0f) {
 	m_dtReal = std::min (dt, 0.1f);
 	dt = m_dtReal * std::min (playbackRate, 1.0f);
 
@@ -443,8 +443,8 @@ void CParticle::update (float dt) {
     } else {
 	const uint32_t emitStart = m_particleCount;
 	static const EmitContext rootCtx {};
-	for (auto& emitter : m_emitters) {
-	    emitter (m_particles, m_particleCount, dt, rootCtx);
+	for (size_t i = 0; m_emitting && i < m_emitters.size (); i++) {
+	    m_emitters[i](m_particles, m_particleCount, dt, rootCtx);
 	}
 	recordSpawnRange (emitStart);
     }
@@ -862,6 +862,16 @@ float CParticle::worldSizeDivisor () const {
 	return m;
     }
     return m > 1.0f ? m : 1.0f;
+}
+
+void CParticle::play () {
+    m_playing = true;
+    m_emitting = true;
+}
+
+void CParticle::stop () {
+    m_emitting = false;
+    resetPopulation ();
 }
 
 void CParticle::resetPopulation () {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CRenderable.h"
+#include "ClipPlayer.h"
 #include "PathStrip.h"
 #include "PuppetModel.h"
 #include "WallpaperEngine/Render/CObject.h"
@@ -37,7 +38,10 @@ public:
 
     [[nodiscard]] const Image& getImage () const;
 
-    [[nodiscard]] std::optional<glm::vec3> cursorLocalPosition (const glm::vec3& worldPosition) const;
+    [[nodiscard]] std::optional<glm::vec3> cursorLocalPosition (const glm::vec3& position) const override;
+    [[nodiscard]] glm::vec2 getLayerSize () const override { return m_size; }
+    [[nodiscard]] ClipPlayer* getClips () const override { return m_clips.get (); }
+    void effectsChanged () override { m_effectsChanged = true; }
     [[nodiscard]] glm::vec2 getSize () const;
 
     [[nodiscard]] GLuint getSceneSpacePosition () const;
@@ -117,11 +121,7 @@ private:
 
     PuppetModel::Simulation m_simulation;
     std::optional<PuppetModel> m_puppetModel = std::nullopt;
-    struct PuppetLayerBinding {
-	const PuppetModel::Clip* clip;
-	const ImageAnimationLayer* layer;
-    };
-    std::vector<PuppetLayerBinding> m_puppetLayers = {};
+    std::unique_ptr<ClipPlayer> m_clips = nullptr;
     std::vector<PuppetModel::ActiveLayer> m_puppetActiveScratch = {};
     std::vector<glm::mat4> m_puppetSkinMatrices = {};
     std::vector<glm::vec3> m_puppetSkinnedPositions = {};
@@ -174,6 +174,8 @@ private:
     glm::vec2 m_size = {};
 
     std::vector<std::pair<DynamicValue*, bool>> m_effectVisibility;
+    /** A pass got a value it had none for, so the passes have to be set up again */
+    bool m_effectsChanged = false;
     /** Set while the layer bends along a path: its last pass then stays off screen for drawAlongPath */
     std::unique_ptr<PathStrip> m_strip;
     std::shared_ptr<const TextureProvider> m_stripInput = nullptr;

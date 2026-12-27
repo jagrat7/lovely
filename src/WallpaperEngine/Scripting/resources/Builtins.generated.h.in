@@ -1,7 +1,20 @@
-// This file is auto-generated from builtins.js by CMake (configure_file). Do not edit.
+// This file is auto-generated from the .js files beside it by CMake (configure_file). Do not edit.
 #pragma once
 
+#include <string_view>
+
 namespace WallpaperEngine::Scripting {
-inline constexpr const char* SCENE_SCRIPT_BUILTINS = R"JS(
-@WPENGINE_SCRIPT_BUILTINS@)JS";
+struct SceneScriptModule {
+    std::string_view name;
+    std::string_view source;
+};
+
+inline constexpr std::string_view SCENE_SCRIPT_VECTORS = R"WPJS(@WPENGINE_JS_vectors@)WPJS";
+inline constexpr std::string_view SCENE_SCRIPT_API = R"WPJS(@WPENGINE_JS_scene-api@)WPJS";
+/** What scripts import by name */
+inline constexpr SceneScriptModule SCENE_SCRIPT_MODULES[] = {
+    { "WEMath", R"WPJS(@WPENGINE_JS_wemath@)WPJS" },
+    { "WEColor", R"WPJS(@WPENGINE_JS_wecolor@)WPJS" },
+    { "WEVector", R"WPJS(@WPENGINE_JS_wevector@)WPJS" },
+};
 } // namespace WallpaperEngine::Scripting

@@ -155,6 +155,13 @@ public:
 
     void resetPopulation ();
 
+    void play ();
+    /** Holds every particle where it is */
+    void pause () { m_playing = false; }
+    /** Takes all particles away, and makes no more until played */
+    void stop ();
+    [[nodiscard]] bool isPlaying () const { return m_playing && m_emitting; }
+
     [[nodiscard]] const Particle& getParticle () const;
 
     [[nodiscard]] const float& getBrightness () const override;
@@ -269,6 +276,8 @@ private:
     uint32_t m_maxParticles { DEFAULT_MAX_PARTICLES };
 
     std::vector<EmitterFunc> m_emitters;
+    bool m_playing = true;
+    bool m_emitting = true;
     std::vector<InitializerFunc> m_initializers;
     std::vector<OperatorFunc> m_operators;
 

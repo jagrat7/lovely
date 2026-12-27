@@ -93,6 +93,8 @@ public:
 	float blendTime = 0;
 	/** Holds this frame instead of playing, from 0 up. */
 	float frame = -1;
+	/** Seconds into the clip at its own speed, for a layer that keeps its own time */
+	std::optional<double> position = std::nullopt;
 
 	float sampleFrame (double time) const;
 	/** Strength at `time`, with the fades at the clip's ends. */

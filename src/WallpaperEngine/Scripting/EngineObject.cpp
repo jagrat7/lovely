@@ -18,7 +18,6 @@ using namespace WallpaperEngine::Data::Model;
 using namespace WallpaperEngine::Scripting;
 
 extern float g_Time;
-extern float g_TimeLast;
 extern float g_Daytime;
 
 static uint32_t EngineInstanceId = 0;
@@ -108,9 +107,16 @@ JSValue engine_open_user_shortcut (JSContext* ctx, JSValueConst this_val, int ar
     return JS_NewBool (ctx, openShortcut (*user->getShortcut ()));
 }
 
+namespace {
+EngineObject* engineOf (JSValueConst value) {
+    JSClassID classId;
+    return static_cast<EngineObject*> (JS_GetAnyOpaque (value, &classId));
+}
+} // namespace
+
 JSValue engine_get_frametime (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    const float delta = g_Time - g_TimeLast;
-    return JS_NewFloat64 (ctx, delta > 0.0f ? delta : 1.0f / 60.0f);
+    const auto* engine = engineOf (this_val);
+    return engine == nullptr ? JS_UNDEFINED : JS_NewFloat64 (ctx, engine->getScene ().getDeltaTime ());
 }
 
 JSValue engine_get_runtime (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
@@ -118,31 +124,23 @@ JSValue engine_get_runtime (JSContext* ctx, JSValueConst this_val, int argc, JSV
 }
 
 JSValue engine_get_screenresolution (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    // canvas dims: the space script-visible coordinates live in (the 3D-camera
-    // script only uses this for mouse sensitivity scaling and must not throw)
-    JSClassID classId;
-    auto* container = static_cast<EngineObject*> (JS_GetAnyOpaque (this_val, &classId));
-    if (container == nullptr) {
+    const auto* engine = engineOf (this_val);
+    if (engine == nullptr) {
 	return JS_UNDEFINED;
     }
-    JSValue out = JS_NewObject (ctx);
-    JS_SetPropertyStr (ctx, out, "x", JS_NewFloat64 (ctx, container->getScene ().getWidth ()));
-    JS_SetPropertyStr (ctx, out, "y", JS_NewFloat64 (ctx, container->getScene ().getHeight ()));
-    return out;
+    return engine->getEngine ().makeVector (glm::vec4 (engine->getScene ().getScreenSize (), 0.0f, 0.0f), 2);
 }
 
 JSValue engine_get_canvassize (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    JSClassID classId;
-    auto* container = static_cast<EngineObject*> (JS_GetAnyOpaque (this_val, &classId));
-
-    if (container == nullptr || !container->getScene ().getCamera ().isOrthogonal ()) {
+    const auto* engine = engineOf (this_val);
+    if (engine == nullptr) {
 	return JS_UNDEFINED;
     }
-
-    JSValue out = JS_NewObject (ctx);
-    JS_SetPropertyStr (ctx, out, "x", JS_NewFloat64 (ctx, container->getScene ().getWidth ()));
-    JS_SetPropertyStr (ctx, out, "y", JS_NewFloat64 (ctx, container->getScene ().getHeight ()));
-    return out;
+    // A 3D scene has no canvas
+    const auto& scene = engine->getScene ();
+    const glm::vec2 size
+	= scene.getCamera ().isOrthogonal () ? glm::vec2 (scene.getWidth (), scene.getHeight ()) : glm::vec2 (0.0f);
+    return engine->getEngine ().makeVector (glm::vec4 (size, 0.0f, 0.0f), 2);
 }
 
 JSValue engine_get_daytime (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
@@ -332,7 +330,7 @@ EngineObject::EngineObject (ScriptEngine& engine, Render::Wallpapers::CScene& sc
 	JS_NewCFunction (this->m_engine.getContext (), engine_open_user_shortcut, "openUserShortcut", 0),
 	JS_PROP_ENUMERABLE
     );
-    // TODO: ADD THE REST OF THE DEFINITION!
+    // scene-api.js adds the rest
 }
 
 EngineObject::~EngineObject () {

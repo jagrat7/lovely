@@ -54,7 +54,9 @@ const glm::vec3& Camera::getEye () const {
     return this->m_hasScriptedView ? this->m_scriptedEye : this->m_camera.configuration.eye;
 }
 
-const glm::vec3& Camera::getUp () const { return this->m_camera.configuration.up; }
+const glm::vec3& Camera::getUp () const {
+    return this->m_hasScriptedView ? this->m_scriptedUp : this->m_camera.configuration.up;
+}
 
 const glm::vec3& Camera::getShakeOffset () const { return this->m_shakeOffset; }
 
@@ -72,7 +74,27 @@ float Camera::getWidth () const { return this->m_width; }
 
 float Camera::getHeight () const { return this->m_height; }
 
-float Camera::getFov () const { return clampFov (this->m_camera.projection.fov->value->getFloat ()); }
+float Camera::getFov () const {
+    return clampFov (this->m_layerView ? this->m_layerView->fov : this->m_camera.projection.fov->value->getFloat ());
+}
+
+float Camera::getZoom () const {
+    const float zoom = this->m_layerView ? this->m_layerView->zoom : this->m_camera.projection.zoom->value->getFloat ();
+    return zoom > 0.0f ? zoom : 1.0f;
+}
+
+glm::vec3 Camera::getPan () const {
+    glm::vec3 moved (0.0f);
+    if (this->m_layerView) {
+	moved = this->m_layerView->eye;
+    } else if (this->m_hasScriptedView) {
+	// The authored eye is where the editor's view was. A script moves it from there
+	moved = this->m_scriptedEye - this->m_camera.configuration.eye;
+    }
+    // A zoomed view moves by its own pixels. Scenes of the Workshop that zoom in on a part of the canvas
+    // only stay on it this way
+    return glm::vec3 (glm::vec2 (moved) / this->getZoom (), 0.0f) + this->m_shakeOffset;
+}
 
 float Camera::getOverrideFov () const { return clampFov (this->m_camera.projection.overrideFov->value->getFloat ()); }
 
@@ -81,11 +103,7 @@ float Camera::getNearZ () const { return this->m_camera.projection.nearz->value-
 float Camera::getFarZ () const { return this->m_camera.projection.farz->value->getFloat (); }
 
 void Camera::setOrthogonalProjection (const float width, const float height) {
-    float zoom = this->m_camera.projection.zoom->value->getFloat ();
-    if (zoom <= 0.0f) {
-	zoom = 1.0f;
-    }
-
+    const float zoom = this->getZoom ();
     this->m_width = width / zoom;
     this->m_height = height / zoom;
     this->m_canvasHeight = height;
@@ -118,7 +136,7 @@ void Camera::setPerspectiveProjection (const float width, const float height) {
     this->updateView ();
 }
 
-void Camera::setScriptedView (const glm::vec3& eye, const glm::vec3& center) {
+void Camera::setScriptedView (const glm::vec3& eye, const glm::vec3& center, const glm::vec3& up) {
     static const bool s_camProbe = getenv ("LWE_CAMPROBE") != nullptr;
     static int s_camProbeCount = 0;
     if (s_camProbe && s_camProbeCount < 40 && ++s_camProbeCount > 0) {
@@ -135,6 +153,7 @@ void Camera::setScriptedView (const glm::vec3& eye, const glm::vec3& center) {
     this->m_hasScriptedView = true;
     this->m_scriptedEye = eye;
     this->m_scriptedCenter = center;
+    this->m_scriptedUp = up;
 
     this->updateView ();
 }
@@ -158,11 +177,16 @@ void Camera::update (const float time) {
 
 void Camera::updateView () {
     if (this->m_isOrthogonal) {
-	// the authored eye/center is editor-viewport state, runtime-inert; only the shake moves
-	// the view, panning it like Wallpaper Engine's eye += offset. Ortho layout space here is
-	// y-down (origins are flipped from the scene's y-up), so the pan's y is flipped too
-	const glm::vec3& offset = this->m_shakeOffset;
+	// Ortho layout space here is y-down (origins are flipped from the scene's y-up), so the
+	// pan's y is flipped too
+	const glm::vec3 offset = this->getPan ();
 	this->m_lookat = glm::translate (glm::mat4 (1.0f), glm::vec3 (-offset.x, offset.y, -offset.z));
+	return;
+    }
+
+    if (const auto& view = this->m_layerView) {
+	const glm::vec3 eye = view->eye + this->m_shakeOffset;
+	this->m_lookat = glm::lookAt (eye, eye - view->rotation[2], view->rotation[1]);
 	return;
     }
 
