@@ -769,6 +769,9 @@ void CPass::cleanupRenderSetup () {
 	}
     }
 
+    // text and the overlay set their own blend function but count on this equation
+    glBlendEquation (GL_FUNC_ADD);
+
     // unbind all the used textures
     glActiveTexture (GL_TEXTURE0);
     glBindTexture (GL_TEXTURE_2D, 0);
