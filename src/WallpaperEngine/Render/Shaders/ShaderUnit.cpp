@@ -337,10 +337,35 @@ static std::optional<std::string> includeName (const std::string& source, size_t
     return source.substr (quoteStart + 1, quoteEnd - quoteStart - 1);
 }
 
+static std::string withoutComments (const std::string& source) {
+    std::string result;
+
+    for (size_t at = 0; at < source.size ();) {
+	const bool block = source.compare (at, 2, "/*") == 0;
+
+	if (!block && source.compare (at, 2, "//") != 0) {
+	    result += source[at++];
+	    continue;
+	}
+
+	const size_t end = source.find (block ? "*/" : "\n", at + 2);
+
+	if (end == std::string::npos) {
+	    break;
+	}
+
+	// a comment still separates what is on either side of it
+	result += block ? " " : "";
+	at = block ? end + 2 : end;
+    }
+
+    return result;
+}
+
 // The #if, #elif and #else lines `position` is inside of, outermost first, each block's in its own entry
 static std::vector<std::string> enclosingConditions (const std::string& source, size_t position) {
     std::vector<std::string> blocks;
-    std::istringstream input (source.substr (0, position));
+    std::istringstream input (withoutComments (source.substr (0, position)));
     std::string line;
 
     while (std::getline (input, line)) {
