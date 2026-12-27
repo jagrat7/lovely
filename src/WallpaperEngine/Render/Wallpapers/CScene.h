@@ -9,6 +9,7 @@
 #include "WallpaperEngine/Render/Camera.h"
 
 #include "WallpaperEngine/Render/CWallpaper.h"
+#include "WallpaperEngine/Render/Objects/PuppetModel.h"
 #include "WallpaperEngine/Scripting/ScriptEngine.h"
 
 namespace WallpaperEngine::Render {
@@ -115,6 +116,8 @@ public:
     [[nodiscard]] float getTime () const;
     [[nodiscard]] float getDeltaTime () const;
     [[nodiscard]] float getFps () const;
+    /** What pulls on ropes in this scene right now */
+    [[nodiscard]] Objects::PuppetModel::Weather getWeather () const;
 
     const glm::vec2* getMousePosition () const;
     const glm::vec2* getMousePositionLast () const;

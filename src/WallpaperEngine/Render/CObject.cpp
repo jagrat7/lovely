@@ -49,6 +49,8 @@ CObject::ResolvedTransform CObject::localTransform (const Object& object) {
     return { origin, scale, Objects::Effects::EngineUniforms::layerRotation (angles) };
 }
 
+std::optional<glm::mat4> CObject::attachment (const std::string&) const { return std::nullopt; }
+
 CObject::ResolvedTransform CObject::resolveTransform (const Object& object) const {
     constexpr int kMaxParentDepth = 32;
 
@@ -77,6 +79,17 @@ CObject::ResolvedTransform CObject::resolveTransform (const Object& object) cons
     ResolvedTransform resolved = localTransform (*chain[count - 1]);
     for (int i = count - 2; i >= 0; --i) {
 	const ResolvedTransform local = localTransform (*chain[i]);
+	const auto* parent = chain[i]->attachment.empty () ? nullptr : this->getScene ().getObject (chain[i + 1]->id);
+	if (const auto point = parent ? parent->attachment (chain[i]->attachment) : std::nullopt) {
+	    const glm::vec3 size { glm::length (glm::vec3 ((*point)[0])), glm::length (glm::vec3 ((*point)[1])),
+				   glm::length (glm::vec3 ((*point)[2])) };
+	    const auto turned = glm::mat3 (
+		glm::vec3 ((*point)[0]) / std::max (size.x, 1e-6f), glm::vec3 ((*point)[1]) / std::max (size.y, 1e-6f),
+		glm::vec3 ((*point)[2]) / std::max (size.z, 1e-6f)
+	    );
+	    resolved = { resolved.origin + resolved.rotation * (glm::vec3 ((*point)[3]) * resolved.scale),
+			 resolved.scale * size, resolved.rotation * turned };
+	}
 	resolved = { resolved.origin + resolved.rotation * (local.origin * resolved.scale),
 		     local.scale * resolved.scale, resolved.rotation * local.rotation };
     }

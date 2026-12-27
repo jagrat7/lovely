@@ -76,7 +76,8 @@ bool CModel::loadMesh () {
 
     GLint prevVAO = 0;
     glGetIntegerv (GL_VERTEX_ARRAY_BINDING, &prevVAO);
-    const auto& meshes = m_model.geometry->meshes;
+    const auto& model = *m_model.geometry;
+    const auto& meshes = model.meshes;
     for (size_t index = 0; index < meshes.size (); ++index) {
 	const auto& mesh = meshes[index];
 	Submesh submesh {};
@@ -104,7 +105,7 @@ bool CModel::loadMesh () {
 	glBindBuffer (GL_ARRAY_BUFFER, submesh.vbo);
 	glBufferData (
 	    GL_ARRAY_BUFFER, mesh.vertices.size () * submesh.stride, mesh.vertices.data (),
-	    mesh.weights.empty () ? GL_STATIC_DRAW : GL_DYNAMIC_DRAW
+	    mesh.weights.empty () && model.morphSets[index].morphs.empty () ? GL_STATIC_DRAW : GL_DYNAMIC_DRAW
 	);
 	glBindBuffer (GL_ELEMENT_ARRAY_BUFFER, submesh.ebo);
 	glBufferData (
@@ -321,7 +322,7 @@ glm::vec3 CModel::effectiveAngles () const {
 // Shadows and color share the same deformed vertex buffer, even with several cascades.
 void CModel::updatePose () {
     const auto& model = *m_model.geometry;
-    if (!model.hasAnimation () || m_model.animationLayers.empty () || m_poseTime == g_Time) {
+    if ((!model.simulated && (!model.hasAnimation () || m_model.animationLayers.empty ())) || m_poseTime == g_Time) {
 	return;
     }
     m_poseTime = g_Time;
@@ -339,14 +340,28 @@ void CModel::updatePose () {
 	}
     }
     std::vector<glm::mat4> skin;
-    model.evaluateSkinning (layers, g_Time, skin);
+    // The bones swing after the model as it moves, by where the frame before drew it
+    model.evaluateSkinning (
+	layers, g_Time, skin, model.simulated ? &m_simulation : nullptr, m_modelMatrix, this->getScene ().getWeather ()
+    );
+    PuppetModel::Surface surface;
+    model.evaluateSurface (layers, g_Time, surface);
     for (const auto& part : m_submeshes) {
 	const auto& mesh = model.meshes[part.meshIndex];
-	if (mesh.weights.empty ()) {
+	const bool morphs = !model.morphSets[part.meshIndex].morphs.empty ();
+	if (mesh.weights.empty () && !morphs) {
 	    continue;
 	}
 	auto vertices = mesh.vertices;
 	for (size_t i = 0; i < vertices.size (); ++i) {
+	    if (morphs) {
+		float shown = 1;
+		vertices[i].position
+		    += model.morphVertex (surface, skin, part.meshIndex, i, vertices[i].position, shown);
+	    }
+	    if (mesh.weights.empty ()) {
+		continue;
+	    }
 	    glm::mat4 transform (0);
 	    float total = 0;
 	    for (int j = 0; j < 4; ++j) {

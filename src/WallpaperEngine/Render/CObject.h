@@ -1,6 +1,8 @@
 #pragma once
 
 #include <glm/mat3x3.hpp>
+#include <glm/mat4x4.hpp>
+#include <optional>
 #include <string>
 
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
@@ -24,6 +26,9 @@ public:
     [[nodiscard]] const AssetLocator& getAssetLocator () const;
     [[nodiscard]] int getId () const;
     [[nodiscard]] const Object& getObject () const;
+
+    /** Where a named point that moves with this object's bones is, from the object's middle with Y up. */
+    [[nodiscard]] virtual std::optional<glm::mat4> attachment (const std::string& name) const;
 
 protected:
     struct ResolvedTransform {

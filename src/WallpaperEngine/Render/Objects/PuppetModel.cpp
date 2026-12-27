@@ -1,8 +1,10 @@
 #include "PuppetModel.h"
+#include "PuppetRope.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <numeric>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <nlohmann/json.hpp>
@@ -180,13 +182,30 @@ PuppetModel::Dynamics readDynamics (const std::string& text) {
 	return value;
     };
     result.freeEnd = flag ("ikfe");
+    result.stretch = flag ("ikse");
+    result.gravity = flag ("ge");
+    number ("m", result.gravityStrength);
+    result.mass = result.gravityStrength;
+    float drag = 20;
+    number ("tf", drag);
+    result.drag = std::clamp (drag * drag / 10000, 0.0f, 1.0f);
+    if (flag ("ikr")) {
+	result.overstretch = 25;
+	number ("ikrd", result.overstretch);
+	result.overstretch = std::max (result.overstretch, 1.0f);
+    }
+    result.limitJoint = flag ("ikce");
+    for (const auto& [key, value] : { std::pair { "ikrminl", &result.minimumJoint }, { "ikrmaxl", &result.maximumJoint } }) {
+	if (json.contains (key) && json[key].is_number () && std::isfinite (json[key].get<float> ())) {
+	    *value = json[key].get<float> ();
+	}
+    }
     result.spring = flag ("se") && !flag ("re");
     if (!flag ("se") && !flag ("re")) {
 	return result;
     }
     result.rotate = flag ("r");
     result.translate = flag ("t");
-    result.gravity = flag ("ge");
     result.limitAngle = flag ("la");
     result.limitSpin = flag ("lt");
     result.lockAngle = off ("raz");
@@ -196,7 +215,6 @@ PuppetModel::Dynamics readDynamics (const std::string& text) {
     number ("rf", result.rotationFriction);
     number ("ts", result.translationStiffness);
     number ("tf", result.translationFriction);
-    number ("m", result.gravityStrength);
     number ("tm", result.maximumDistance);
     number ("ltmax", result.maximumSpin);
     float inertia = 30;
@@ -206,7 +224,13 @@ PuppetModel::Dynamics readDynamics (const std::string& text) {
     number ("ti", inertia);
     result.translationInertia = 1 - inertia / 100;
     result.gravityDirection = vector ("gd", { 0, -1, 0 });
-    result.tip = vector ("tp", { 100, 0, 0 });
+    result.spatialGravity = vector ("gd", { 0, -1, 0 });
+    result.spatialTip = vector ("tipposition", vector ("tp", { 100, 0, 0 }));
+    result.tip = result.spatialTip;
+    result.lowestTurn = vector ("lamin", glm::vec3 (-glm::pi<float> ()));
+    result.highestTurn = vector ("lamax", glm::vec3 (glm::pi<float> ()));
+    result.lockTurn = { off ("rax"), off ("ray"), off ("raz") };
+    result.lockMove = { off ("tax"), off ("tay"), off ("taz") };
     result.minimumAngle = vector ("lamin", { 0, 0, -glm::pi<float> () }).z;
     result.maximumAngle = std::max (result.minimumAngle, vector ("lamax", { 0, 0, glm::pi<float> () }).z);
     return result;
@@ -238,6 +262,7 @@ bool parseChains (Cursor& cur, PuppetModel& model, uint32_t boneCount) {
 		const auto flags = cur.read<uint32_t> ();
 		PuppetModel::Chain chain;
 		chain.stretch = flags & 2;
+		chain.rope = flags & 4;
 		chain.length = cur.read<float> ();
 		chain.minimum = cur.read<float> ();
 		const auto joints = cur.read<uint16_t> ();
@@ -248,14 +273,42 @@ bool parseChains (Cursor& cur, PuppetModel& model, uint32_t boneCount) {
 		    }
 		    chain.joints.push_back (static_cast<int> (joint));
 		}
-		// Ropes (4), and ends without a controller of their own, keep their animated pose
-		if ((flags & 1) && !(flags & 4) && joints > 1 && std::isfinite (chain.length)) {
+		// Ends without a controller of their own keep their animated pose
+		if (((flags & 1) || chain.rope) && joints > 1 && std::isfinite (chain.length)) {
 		    model.chains.push_back (std::move (chain));
 		}
 	    }
 	}
     }
     return cur.ok;
+}
+
+/** Sorts the bones so each comes after the one it hangs on, and after those a rule ties it to. */
+void orderBones (PuppetModel& model) {
+    std::vector<int> state (model.bones.size (), 0);
+    const auto visit = [&] (const int bone, const auto& self) -> void {
+	if (state[bone]) {
+	    return;
+	}
+	state[bone] = 1;
+	if (model.bones[bone].parent >= 0) {
+	    self (model.bones[bone].parent, self);
+	}
+	for (const auto& rule : model.rules) {
+	    // The bone at the end of a chain is placed with the bone that starts it
+	    const bool starts = std::ranges::any_of (model.chains, [&] (const auto& chain) {
+		return chain.joints.front () == bone && chain.joints.back () == rule.bone;
+	    });
+	    if (rule.bone == bone || starts) {
+		self (rule.target, self);
+	    }
+	}
+	model.order.push_back (bone);
+    };
+    model.order.clear ();
+    for (int bone = 0; bone < static_cast<int> (model.bones.size ()); ++bone) {
+	visit (bone, visit);
+    }
 }
 
 bool parseSkeleton (const std::vector<char>& data, const Section& section, PuppetModel& model, SkeletonCounts& counts) {
@@ -336,10 +389,16 @@ bool parseSkeleton (const std::vector<char>& data, const Section& section, Puppe
 	    cur.skip (12 * static_cast<size_t> (counts.blendRules));
 	    cur.read<uint32_t> ();
 	} else {
-	    // Rules that tie a bone to another; stepped over, not applied
-	    for (uint32_t i = 0; i < counts.blendRules; ++i) {
-		cur.skip (12);
-		cur.skip (cur.read<uint32_t> () & 2 ? 8 : 0);
+	    for (uint32_t i = 0; i < counts.blendRules && cur.ok; ++i) {
+		const auto bone = cur.read<uint32_t> ();
+		cur.read<uint32_t> ();
+		const auto target = cur.read<uint32_t> ();
+		const auto flags = cur.read<uint32_t> ();
+		cur.skip (flags & 2 ? 8 : 0);
+		if (bone >= boneCount || target >= boneCount) {
+		    return false;
+		}
+		model.rules.push_back ({ static_cast<int> (bone), static_cast<int> (target), (flags & 1) != 0 });
 	    }
 	    if (!parseChains (cur, model, boneCount)) {
 		return false;
@@ -352,37 +411,48 @@ bool parseSkeleton (const std::vector<char>& data, const Section& section, Puppe
 	    cur.skip (4 * static_cast<size_t> (boneCount));
 	}
 	if (section.version >= 3 && cur.read<uint8_t> ()) {
-	    cur.skip (4 * static_cast<size_t> (boneCount));
+	    for (uint32_t i = 0; i < boneCount && cur.ok; ++i) {
+		model.priorities.push_back (cur.read<int32_t> ());
+	    }
 	}
     }
     if (!cur.ok || cur.off != cur.size) {
 	return false;
     }
     model.bones = std::move (bones);
+    model.simulated |= std::ranges::any_of (model.chains, [] (const auto& chain) { return chain.rope; });
+    orderBones (model);
     return true;
 }
 
-bool readSamples (Cursor& cur, uint32_t frameCount, size_t components) {
+bool readSamples (Cursor& cur, uint32_t frameCount, size_t components, std::vector<float>* out = nullptr) {
     const auto bytes = cur.read<uint32_t> ();
     const uint64_t expected = (static_cast<uint64_t> (frameCount) + 1) * components * sizeof (float);
     if (!cur.ok || bytes != expected || !cur.contains (bytes)) {
 	return false;
     }
     for (size_t i = 0; i < bytes / sizeof (float); ++i) {
-	if (!std::isfinite (cur.read<float> ())) {
+	const float value = cur.read<float> ();
+	if (!std::isfinite (value)) {
 	    return false;
+	}
+	if (out) {
+	    out->push_back (value);
 	}
     }
     return cur.ok;
 }
 
-bool skipTracks (Cursor& cur, uint32_t count, uint32_t frames, size_t components) {
+bool readTracks (
+    Cursor& cur, uint32_t count, uint32_t frames, size_t components, std::vector<std::vector<float>>* out = nullptr
+) {
     if (!cur.contains (0) || count > (cur.size - cur.off) / 8) {
 	return false;
     }
     for (uint32_t i = 0; i < count; ++i) {
-	cur.read<uint32_t> ();
-	if (!readSamples (cur, frames, components)) {
+	const auto flags = cur.read<uint32_t> ();
+	auto* track = out ? &out->emplace_back () : nullptr;
+	if (!readSamples (cur, frames, components, flags & 1 ? nullptr : track)) {
 	    return false;
 	}
     }
@@ -391,7 +461,7 @@ bool skipTracks (Cursor& cur, uint32_t count, uint32_t frames, size_t components
 
 bool parseAnimationTail (
     Cursor& cur, unsigned version, uint32_t frames, uint32_t flags, size_t boneCount, uint32_t meshCount,
-    const SkeletonCounts& counts
+    const SkeletonCounts& counts, PuppetModel::Clip& clip
 ) {
     if (version != 6) {
 	const size_t bytes = version == 1 ? 4 : version == 3 ? 9 : version == 5 ? 34 : 0;
@@ -405,14 +475,14 @@ bool parseAnimationTail (
 	}
 	return cur.ok;
     }
-    if (!skipTracks (cur, counts.blendRules, frames, 1)) {
+    if (!readTracks (cur, counts.blendRules, frames, 1, &clip.rules)) {
 	return false;
     }
     const auto textures = cur.read<uint32_t> ();
-    if (!skipTracks (cur, textures, frames, 1)) {
+    if (!readTracks (cur, textures, frames, 1)) {
 	return false;
     }
-    if (cur.read<uint8_t> () && !skipTracks (cur, boneCount, frames, 1)) {
+    if (cur.read<uint8_t> () && !readTracks (cur, boneCount, frames, 1, &clip.alphas)) {
 	return false;
     }
     if (cur.read<uint8_t> ()) {
@@ -424,16 +494,18 @@ bool parseAnimationTail (
 		}
 		const auto tracks = cur.read<uint16_t> ();
 		for (uint32_t i = 0; i < tracks; ++i) {
-		    cur.read<uint16_t> ();
-		    if (!readSamples (cur, frames, 1)) {
+		    const auto morph = cur.read<uint16_t> ();
+		    std::vector<float> weights;
+		    if (!readSamples (cur, frames, 1, &weights)) {
 			return false;
 		    }
+		    clip.morphs.push_back ({ mesh, morph, std::move (weights) });
 		}
 	    }
 	}
     }
     cur.skip (24);
-    if (cur.read<uint8_t> () && !skipTracks (cur, boneCount, frames, 1)) {
+    if (cur.read<uint8_t> () && !readTracks (cur, boneCount, frames, 1, &clip.priorities)) {
 	return false;
     }
     if (flags & 1) {
@@ -538,7 +610,7 @@ bool parseAnimations (
 	    }
 	}
 	if (!parseAnimationTail (
-		cur, section.version, clip.frameCount, flags, model.bones.size (), meshCount, counts
+		cur, section.version, clip.frameCount, flags, model.bones.size (), meshCount, counts, clip
 	    )) {
 	    return false;
 	}
@@ -549,6 +621,91 @@ bool parseAnimations (
     }
     model.clips = std::move (clips);
     return true;
+}
+
+/** The morphs of every mesh. `flags` say which fields each mesh's have. */
+bool parseMorphs (const std::vector<char>& data, const Section& section, PuppetModel& model, const std::vector<uint32_t>& flags) {
+    Cursor cur { data.data (), section.end, section.begin };
+    for (size_t mesh = 0; mesh < flags.size () && cur.ok; ++mesh) {
+	auto& set = model.morphSets[mesh];
+	const auto count = cur.read<uint16_t> ();
+	if (count == 0) {
+	    continue;
+	}
+	const auto scale = cur.read<float> ();
+	const auto rows = cur.read<uint32_t> ();
+	if (!cur.ok || !std::isfinite (scale) || rows > set.rows.size ()
+	    || std::ranges::any_of (set.rows, [rows] (const uint32_t row) { return row > rows; })) {
+	    return false;
+	}
+	for (uint32_t i = 0; i < count && cur.ok; ++i) {
+	    auto& morph = set.morphs.emplace_back ();
+	    cur.read<uint64_t> ();
+	    cur.readCString ();
+	    if (cur.read<uint32_t> () != rows * 6 || !cur.contains (rows * 6)) {
+		return false;
+	    }
+	    for (uint32_t row = 0; row < rows; ++row) {
+		glm::vec3 offset;
+		for (int axis = 0; axis < 3; ++axis) {
+		    offset[axis] = std::max (cur.read<int16_t> () / 32767.0f, -1.0f) * scale;
+		}
+		morph.offsets.push_back (offset);
+	    }
+	    // Normals and tangents, which keep pointing as they did
+	    for (const uint32_t bit : { 0x400u, 0x800u }) {
+		if (flags[mesh] & bit) {
+		    cur.blob ();
+		}
+	    }
+	    if (flags[mesh] & 0x1000) {
+		if (cur.read<uint32_t> () != rows * 2 || !cur.contains (rows * 2)) {
+		    return false;
+		}
+		for (uint32_t row = 0; row < rows; ++row) {
+		    morph.alphas.push_back (std::max (cur.read<int16_t> () / 32767.0f, -1.0f));
+		}
+	    }
+	    if (flags[mesh] & 0x2000) {
+		morph.bone = cur.read<uint32_t> ();
+		morph.mode = cur.read<uint32_t> ();
+		morph.start = cur.read<float> ();
+		morph.end = cur.read<float> ();
+		if (morph.bone >= model.bones.size () || !std::isfinite (morph.start) || !std::isfinite (morph.end)) {
+		    return false;
+		}
+	    }
+	}
+    }
+    return cur.ok && cur.off == cur.size;
+}
+
+bool parseAttachments (const std::vector<char>& data, const Section& section, PuppetModel& model) {
+    Cursor cur { data.data (), section.end, section.begin };
+    const auto count = cur.read<uint16_t> ();
+    for (uint32_t i = 0; i < count && cur.ok; ++i) {
+	const int bone = cur.read<uint16_t> ();
+	auto name = cur.readCString ();
+	const auto matrix = readFileMatrix (cur);
+	if (bone >= static_cast<int> (model.bones.size ())) {
+	    return false;
+	}
+	model.attachments.push_back ({ bone, std::move (name), matrix });
+    }
+    return cur.ok;
+}
+
+std::vector<uint32_t> readList (Cursor& cur) {
+    std::vector<uint32_t> list;
+    const auto count = cur.read<uint32_t> ();
+    if (!cur.contains (4 * static_cast<size_t> (count))) {
+	cur.ok = false;
+	return list;
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+	list.push_back (cur.read<uint32_t> ());
+    }
+    return list;
 }
 
 /** Wrap into [0, period) handling negative phases (rate can be user-driven negative) */
@@ -743,24 +900,77 @@ glm::mat4 controllerMatrix (
     return animated ? keyMatrix (pose) : model.controllers[index].matrix;
 }
 
-/** Turns `matrix` so what pointed along `from` points along `to`, and puts it at `place`. */
-glm::mat4 aim (glm::mat4 matrix, glm::vec2 from, glm::vec2 to, glm::vec2 place) {
-    const float angle = std::atan2 (from.x * to.y - from.y * to.x, glm::dot (from, to));
-    const float depth = matrix[3].z;
-    matrix[3] = { 0, 0, 0, 1 };
-    matrix = glm::rotate (glm::mat4 (1), angle, { 0, 0, 1 }) * matrix;
-    matrix[3] = { place, depth, 1 };
-    return matrix;
+/** Turns `direction` until it is within the joint's limits from the way the bone before it points. */
+glm::vec2 limitJoint (const PuppetModel::Dynamics& joint, const glm::vec2 before, const glm::vec2 direction) {
+    const float angle
+	= std::atan2 (before.x * direction.y - before.y * direction.x, glm::dot (before, direction));
+    const float low = std::min (joint.minimumJoint, joint.maximumJoint);
+    const float high = std::max (joint.minimumJoint, joint.maximumJoint);
+    if (angle >= low && angle <= high) {
+	return direction;
+    }
+    // To the nearer limit
+    const float turn
+	= std::abs (std::remainder (low - angle, glm::two_pi<float> ())) < std::abs (std::remainder (high - angle, glm::two_pi<float> ()))
+	? low - angle
+	: high - angle;
+    return { std::cos (turn) * direction.x - std::sin (turn) * direction.y,
+	     std::sin (turn) * direction.x + std::cos (turn) * direction.y };
+}
+
+/** Part of the way from one placing to another, as wallpaper64.exe FUN_14026b560 ties a bone. */
+glm::mat4 between (const glm::mat4& from, const glm::mat4& to, const float share, const bool placeOnly) {
+    if (share <= 0) {
+	return from;
+    }
+    glm::mat4 result = from;
+    if (!placeOnly) {
+	const auto size = [] (const glm::mat4& m) { return glm::vec2 (glm::length (glm::vec2 (m[0])), glm::length (glm::vec2 (m[1]))); };
+	const auto turned = [] (const glm::mat4& m) { return std::atan2 (m[0].y, m[0].x); };
+	const auto scale = glm::mix (size (from), size (to), share);
+	const float angle = turned (from) + std::remainder (turned (to) - turned (from), glm::two_pi<float> ()) * share;
+	const float mirrored = glm::determinant (glm::mat2 (from)) < 0 ? -1.0f : 1.0f;
+	result = glm::rotate (glm::mat4 (1), angle, { 0, 0, 1 });
+	result = glm::scale (result, { scale.x, scale.y * mirrored, 1 });
+    }
+    result[3] = glm::mix (from[3], to[3], share);
+    return result;
+}
+
+/** How much the playing animations tie each rule's bone. */
+std::vector<float> ruleWeights (
+    const PuppetModel& model, const std::vector<PuppetModel::ActiveLayer>& layers, const double time
+) {
+    std::vector<float> weights (model.rules.size (), 0.0f);
+    for (const auto& layer : layers) {
+	const float weight = layer.weight (time);
+	for (size_t i = 0; weight != 0 && i < std::min (weights.size (), layer.clip->rules.size ()); ++i) {
+	    const auto& track = layer.clip->rules[i];
+	    if (track.empty ()) {
+		continue;
+	    }
+	    const float frame = layer.sampleFrame (time);
+	    const auto at = std::min (static_cast<size_t> (frame), track.size () - 1);
+	    const float next = track[std::min (at + 1, track.size () - 1)];
+	    const float value = track[at] + (next - track[at]) * (frame - static_cast<float> (at));
+	    weights[i] = layer.additive ? weights[i] + value * weight : glm::mix (weights[i], value, weight);
+	}
+    }
+    for (auto& weight : weights) {
+	weight = std::clamp (weight, 0.0f, 1.0f);
+    }
+    return weights;
 }
 
 /**
  * Bends a chain so its end reaches `target`: FABRIK, ten rounds, as wallpaper64.exe FUN_14026d9b0.
- * `pole` picks the side its joints bend to. Joint limits and ropes are not applied.
+ * `pole` picks the side its joints bend to.
  */
 void reach (
-    const PuppetModel::Chain& chain, const PuppetModel::Bone& end, const glm::mat4& target, const glm::vec2* pole,
-    std::vector<glm::mat4>& world
+    const PuppetModel::Chain& chain, const std::vector<PuppetModel::Bone>& bones, const glm::mat4& target,
+    const glm::vec2* pole, std::vector<glm::mat4>& world
 ) {
+    const auto& end = bones[chain.joints.back ()].dynamics;
     const size_t count = chain.joints.size ();
     std::vector<glm::vec2> places (count);
     std::vector<float> lengths (count);
@@ -784,9 +994,29 @@ void reach (
 	const float length = glm::distance (from, to);
 	return length > 1e-6f ? (to - from) / length : glm::vec2 (0, 1);
     };
-    if (distance >= chain.length && !chain.stretch) {
+    const bool limited = std::any_of (chain.joints.begin () + 1, chain.joints.end () - 1, [&] (const int joint) {
+	return bones[joint].dynamics.limitJoint;
+    });
+    // Puts the joints at their distances again, from the first one on
+    const auto straighten = [&] {
+	places[0] = root;
 	for (size_t i = 1; i < count; ++i) {
-	    places[i] = places[i - 1] + direction * lengths[i];
+	    auto next = towards (places[i - 1], places[i]);
+	    if (i > 1 && bones[chain.joints[i - 1]].dynamics.limitJoint) {
+		next = limitJoint (bones[chain.joints[i - 1]].dynamics, towards (places[i - 2], places[i - 1]), next);
+	    }
+	    places[i] = places[i - 1] + next * lengths[i];
+	}
+    };
+    const float length = std::accumulate (lengths.begin (), lengths.end (), 0.0f);
+    if (distance >= length) {
+	// Out of reach: straight at it, and longer if it may stretch
+	const float stretch = chain.stretch && !limited ? distance / std::max (length, 1e-3f) : 1;
+	for (size_t i = 1; i < count; ++i) {
+	    places[i] = places[i - 1] + direction * lengths[i] * stretch;
+	}
+	if (limited) {
+	    straighten ();
 	}
     } else {
 	// The pole's side of the line from the root to the target
@@ -803,25 +1033,34 @@ void reach (
 		}
 		places[i - 1] = places[i] + towards (glm::vec2 (0), bend) * lengths[i];
 	    }
-	    places[0] = root;
-	    for (size_t i = 1; i < count; ++i) {
-		places[i] = places[i - 1] + towards (places[i - 1], places[i]) * lengths[i];
-	    }
+	    straighten ();
 	}
     }
     for (size_t i = 0; i + 1 < count; ++i) {
 	auto& matrix = world[chain.joints[i]];
-	matrix = aim (matrix, before[i + 1] - before[i], places[i + 1] - places[i], places[i]);
+	matrix = aimBone (matrix, before[i + 1] - before[i], places[i + 1] - places[i], places[i]);
     }
     auto& last = world[chain.joints[count - 1]];
-    const auto& facing = end.dynamics.freeEnd ? world[chain.joints[count - 2]] : target;
-    last = aim (last, glm::vec2 (last[0]), glm::vec2 (facing[0]), places[count - 1]);
+    const auto& facing = end.freeEnd ? world[chain.joints[count - 2]] : target;
+    last = aimBone (last, glm::vec2 (last[0]), glm::vec2 (facing[0]), places[count - 1]);
+    // A target out of reach pulls the end round to point at it
+    const glm::vec2 missing = glm::vec2 (target[3]) - places[count - 1];
+    if (!end.freeEnd && end.overstretch > 0 && glm::length (missing) > 1) {
+	const float share = std::min (1.0f, (glm::length (missing) - 1) / end.overstretch);
+	const glm::vec2 pointing (last[0]);
+	const float angle = std::atan2 (
+	    pointing.x * missing.y - pointing.y * missing.x, glm::dot (pointing, missing)
+	);
+	const glm::vec2 turned = { std::cos (angle * share) * pointing.x - std::sin (angle * share) * pointing.y,
+				   std::sin (angle * share) * pointing.x + std::cos (angle * share) * pointing.y };
+	last = aimBone (last, pointing, turned, places[count - 1]);
+    }
 }
 } // namespace
 
 void PuppetModel::evaluateSkinning (
     const std::vector<ActiveLayer>& layers, double time, std::vector<glm::mat4>& out, Simulation* state,
-    const glm::mat4& object
+    const glm::mat4& object, const Weather& weather
 ) const {
     const size_t boneCount = bones.size ();
     out.resize (boneCount);
@@ -898,6 +1137,7 @@ void PuppetModel::evaluateSkinning (
 	state->lastTime = time;
 	if (!moving) {
 	    state->motion.assign (boneCount, {});
+	    state->spatial.assign (solid ? boneCount : 0, {});
 	}
     }
     const float scale = (glm::length (glm::vec2 (object[0])) + glm::length (glm::vec2 (object[1]))) / 2;
@@ -913,9 +1153,20 @@ void PuppetModel::evaluateSkinning (
 	    locals[b] = keyMatrix (value);
 	}
     }
+    const auto ties = ruleWeights (*this, layers, time);
+    /** Where the rules of `bone` put something at `matrix`. */
+    const auto tied = [&] (const int bone, glm::mat4 matrix) {
+	for (size_t i = 0; i < rules.size (); ++i) {
+	    if (rules[i].bone == bone) {
+		matrix = between (matrix, world[rules[i].target], ties[i], rules[i].placeOnly);
+	    }
+	}
+	return matrix;
+    };
     const auto place
 	= [&] (size_t b) { world[b] = bones[b].parent >= 0 ? world[bones[b].parent] * locals[b] : locals[b]; };
-    for (size_t b = 0; b < boneCount; b++) {
+    for (size_t step = 0; step < boneCount; step++) {
+	const size_t b = order.size () == boneCount ? order[step] : step;
 	const bool solved = std::ranges::any_of (chains, [b] (const auto& c) {
 	    return std::ranges::find (c.joints.begin () + 1, c.joints.end (), static_cast<int> (b)) != c.joints.end ();
 	});
@@ -923,12 +1174,21 @@ void PuppetModel::evaluateSkinning (
 	    place (b);
 	}
 	const auto& dynamics = bones[b].dynamics;
-	if (state && (dynamics.rotate || dynamics.translate)) {
+	if (state && solid && (dynamics.rotate || dynamics.translate)) {
+	    auto& motion = state->spatial[b];
+	    if (moving) {
+		world[b] = world[b] * swingInSpace (dynamics, motion, object * world[b], scale, dt);
+	    }
+	    motion.world = object * world[b];
+	} else if (state && (dynamics.rotate || dynamics.translate)) {
 	    auto& motion = state->motion[b];
 	    if (moving) {
 		world[b] = world[b] * swing (dynamics, motion, object * world[b], scale, dt);
 	    }
 	    motion.world = object * world[b];
+	}
+	if (!solved) {
+	    world[b] = tied (static_cast<int> (b), world[b]);
 	}
 	// Several can start here, such as two arms at one chest
 	for (const auto& chain : chains) {
@@ -956,9 +1216,26 @@ void PuppetModel::evaluateSkinning (
 		}
 	    }
 	    if (target) {
+		target = tied (end, *target);
+	    }
+	    if (chain.rope) {
+		// A rope lies still where nothing remembers how it moved
+		if (state && moving) {
+		    const auto shared = world[b];
+		    swingRope (
+			chain, bones[end].dynamics, target ? &*target : nullptr, weather, object, dt, *state, world
+		    );
+		    if (turned) {
+			world[b] = shared;
+		    }
+		    turned = true;
+		} else if (state) {
+		    state->rope.clear ();
+		}
+	    } else if (target) {
 		// The bone they share turns with the first
 		const auto shared = world[b];
-		reach (chain, bones[end], *target, pole ? &*pole : nullptr, world);
+		reach (chain, bones, *target, pole ? &*pole : nullptr, world);
 		if (turned) {
 		    world[b] = shared;
 		}
@@ -968,28 +1245,6 @@ void PuppetModel::evaluateSkinning (
     }
     for (size_t b = 0; b < boneCount; ++b) {
 	out[b] = world[b] * bones[b].bindWorldInverse;
-    }
-}
-
-void PuppetModel::skinPositions (const std::vector<glm::mat4>& skin, std::vector<glm::vec3>& out) const {
-    const size_t count = positions.size ();
-    out.resize (count);
-    for (size_t i = 0; i < count; i++) {
-	const glm::vec4 pos (positions[i], 1.0f);
-	const auto& idx = blendIndices[i];
-	const auto& weight = blendWeights[i];
-	glm::vec4 result (0.0f);
-	for (int j = 0; j < 4; j++) {
-	    const float w = weight[j];
-	    if (w == 0.0f) {
-		continue;
-	    }
-	    const uint32_t bone = idx[j];
-	    if (bone < skin.size ()) {
-		result += skin[bone] * pos * w;
-	    }
-	}
-	out[i] = glm::vec3 (result);
     }
 }
 
@@ -1012,7 +1267,10 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
 	return fail ("invalid mesh counts");
     }
     PuppetModel model;
+    model.solid = model3D;
     bool selected = false;
+    uint32_t firstPuppetMesh = 0;
+    std::vector<uint32_t> meshFlags;
     struct Attribute {
 	uint32_t bit;
 	size_t bytes;
@@ -1029,6 +1287,7 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
 	    cur.readCString ();
 	}
 	const auto flags = cur.read<uint32_t> ();
+	meshFlags.push_back (flags);
 	if (flags & 2) {
 	    cur.read<uint32_t> ();
 	}
@@ -1070,8 +1329,17 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
 	if (!cur.ok || vertexBytes == 0 || vertexBytes % stride || indexBytes == 0 || indexBytes % 6) {
 	    return fail ("invalid mesh framing");
 	}
+	auto& morphRows = model.morphSets.emplace_back ().rows;
+	if (format & 0x10000) {
+	    for (size_t i = 0; i < vertexBytes / stride; ++i) {
+		float row = 0;
+		std::memcpy (&row, data.data () + vertexOffset + i * stride + 12, 4);
+		morphRows.push_back (std::isfinite (row) && row > 0 ? static_cast<uint32_t> (row) : 0);
+	    }
+	}
+	const size_t morphed = format & 0x10000 ? 4 : 0;
 	if (model3D) {
-	    if (!(format & 1) || !uvBits || (idxOff != 0) != (weightOff != 0)) {
+	    if (!uvBits || (idxOff != 0) != (weightOff != 0)) {
 		return fail ("unsupported model attributes");
 	    }
 	    auto& part = model.meshes.emplace_back ();
@@ -1084,7 +1352,7 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
 		auto& vertex = part.vertices[i];
 		std::memcpy (&vertex.position, v, 12);
 		std::memcpy (&vertex.uv, v + uvOff, 8);
-		const size_t normalOffset = format & 0x2000000 ? 24 : 12;
+		const size_t normalOffset = (format & 0x2000000 ? 24 : 12) + morphed;
 		vertex.normal = glm::vec3 (0);
 		vertex.tangent = glm::vec4 (0, 0, 0, 1);
 		if (format & 2) {
@@ -1151,6 +1419,7 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
 		}
 	    }
 	    selected = true;
+	    firstPuppetMesh = mesh;
 	}
 	if (version >= 21) {
 	    if (cur.read<uint8_t> ()) {
@@ -1158,11 +1427,39 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
 		cur.blob ();
 	    }
 	    if (cur.read<uint8_t> ()) {
-		cur.blob (16);
+		const auto bytes = cur.read<uint32_t> ();
+		if (bytes % 16 || !cur.contains (bytes)) {
+		    return fail ("invalid mesh parts");
+		}
+		for (uint32_t i = 0; i < bytes / 16; ++i) {
+		    PuppetModel::Part part {};
+		    part.bone = cur.read<uint32_t> ();
+		    cur.read<uint32_t> ();
+		    part.first = cur.read<uint32_t> ();
+		    part.count = cur.read<uint32_t> ();
+		    if (static_cast<uint64_t> (part.first) + part.count > indexBytes / 2) {
+			return fail ("invalid mesh part");
+		    }
+		    if (selected && firstPuppetMesh == mesh) {
+			model.parts.push_back (part);
+		    }
+		}
 	    }
 	}
-	if (version >= 23 && cur.read<uint32_t> () != 0) {
-	    return fail ("unsupported mesh part groups");
+	const auto masks = version >= 23 ? cur.read<uint32_t> () : 0;
+	for (uint32_t i = 0; i < masks && cur.ok; ++i) {
+	    PuppetModel::Mask mask;
+	    cur.read<uint64_t> ();
+	    mask.texture = cur.readCString ();
+	    const auto maskFlags = cur.read<uint32_t> ();
+	    mask.additive = maskFlags & 1;
+	    mask.hide = maskFlags & 4;
+	    mask.invert = maskFlags & 8;
+	    mask.clipped = readList (cur);
+	    mask.by = readList (cur);
+	    if (selected && firstPuppetMesh == mesh) {
+		model.masks.push_back (std::move (mask));
+	    }
 	}
 	if (!cur.ok) {
 	    return fail ("invalid mesh tail");
@@ -1201,12 +1498,20 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
     }
     const Section* skeleton = nullptr;
     const Section* animations = nullptr;
+    const Section* morphs = nullptr;
+    const Section* attachments = nullptr;
     for (const auto& section : sections) {
 	if (section.tag == "MDLS") {
 	    if (skeleton) {
 		return fail ("duplicate skeleton section");
 	    }
 	    skeleton = &section;
+	}
+	if (section.tag == "MDMP") {
+	    morphs = &section;
+	}
+	if (section.tag == "MDAT") {
+	    attachments = &section;
 	}
 	if (section.tag == "MDLA") {
 	    if (animations) {
@@ -1232,5 +1537,26 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
     if (animations && (!skeleton || !parseAnimations (data, *animations, model, meshCount, counts))) {
 	return fail ("invalid or unsupported animation framing");
     }
+    // These only add to the picture; what cannot be read is left out of it
+    if (morphs && !parseMorphs (data, *morphs, model, meshFlags)) {
+	for (auto& set : model.morphSets) {
+	    set.morphs.clear ();
+	}
+    }
+    if (attachments && !parseAttachments (data, *attachments, model)) {
+	model.attachments.clear ();
+    }
+    if (!model3D && firstPuppetMesh > 0) {
+	std::swap (model.morphSets[0], model.morphSets[firstPuppetMesh]);
+	for (auto& clip : model.clips) {
+	    for (auto& track : clip.morphs) {
+		track.mesh = track.mesh == firstPuppetMesh ? 0 : track.mesh == 0 ? firstPuppetMesh : track.mesh;
+	    }
+	}
+    }
+    std::erase_if (model.masks, [&] (const auto& mask) {
+	const auto unknown = [&] (const uint32_t part) { return part >= model.parts.size (); };
+	return std::ranges::any_of (mask.clipped, unknown) || std::ranges::any_of (mask.by, unknown);
+    });
     return model;
 }
