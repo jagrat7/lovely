@@ -255,6 +255,9 @@ protected:
     [[nodiscard]] glm::vec3 linkAnchorOffset () const;
     [[nodiscard]] bool rollProbability ();
     [[nodiscard]] const CParticle* rootSystem () const;
+    [[nodiscard]] glm::mat4 rotation () const;
+    /** A point in centered canvas space, as the root system's particles are placed */
+    [[nodiscard]] glm::vec3 toSystemSpace (const glm::vec3& point) const;
     [[nodiscard]] float worldSizeDivisor () const;
 
 private:

@@ -1,4 +1,5 @@
 #include "CParticle.h"
+#include "Effects/EngineUniforms.h"
 
 #include "WallpaperEngine/Logging/InstrumentRegistry.h"
 
@@ -287,7 +288,7 @@ void CParticle::setup () {
 	    // Mouse-linked CPs will have their position updated in update()
 	    if (!m_controlPoints[cp.id].linkMouse) {
 		if (m_controlPoints[cp.id].worldSpace) {
-		    m_controlPoints[cp.id].position = cp.offset - rootSystem ()->m_transformedOrigin;
+		    m_controlPoints[cp.id].position = toSystemSpace (cp.offset);
 		} else {
 		    // Local space: offset is already relative to particle system center
 		    m_controlPoints[cp.id].position = cp.offset;
@@ -491,7 +492,7 @@ void CParticle::updateTransformAndControlPoints () {
 	for (size_t i = 0; i < m_controlPoints.size (); i++) {
 	    auto& cp = m_controlPoints[i];
 	    if (!cp.linkMouse && cp.worldSpace) {
-		cp.position = cp.offset - rootSystem ()->m_transformedOrigin;
+		cp.position = toSystemSpace (cp.offset);
 	    }
 	}
 
@@ -502,10 +503,6 @@ void CParticle::updateTransformAndControlPoints () {
     // Update control points with mouse position
     const glm::vec2* mousePos = getScene ().getMousePositionNormalized ();
     if (mousePos) {
-	// Child particles live in the ROOT system's local space (the copied transform),
-	// so mouse coordinates convert through the root origin
-	const glm::vec3& mouseOrigin = rootSystem ()->m_transformedOrigin;
-
 	for (auto& cp : m_controlPoints) {
 	    if (cp.linkMouse) {
 		// Convert mouse position from normalized [0,1] to centered screen space
@@ -519,7 +516,7 @@ void CParticle::updateTransformAndControlPoints () {
 
 		// Convert to particle local space to prevent double transformation by model matrix
 		// Both world-space and local-space CPs are handled the same way now
-		cp.position = position - mouseOrigin;
+		cp.position = toSystemSpace (position);
 	    }
 	}
     }
@@ -865,6 +862,19 @@ bool CParticle::rollProbability () {
 	return true;
     }
     return WallpaperEngine::Maths::randomFloat (m_rng, 0.0f, 1.0f) <= probability;
+}
+
+glm::mat4 CParticle::rotation () const {
+    const glm::vec3 angles = m_particle.angles->value->getVec3 ();
+    return Effects::EngineUniforms::rotationAbout (
+	glm::vec3 (0.0f), Effects::EngineUniforms::layerRotation (angles)
+    );
+}
+
+glm::vec3 CParticle::toSystemSpace (const glm::vec3& point) const {
+    // Child particles live in the ROOT system's local space (the copied transform)
+    const CParticle* root = rootSystem ();
+    return glm::transpose (glm::mat3 (root->rotation ())) * (point - root->m_transformedOrigin);
 }
 
 float CParticle::worldSizeDivisor () const {
@@ -2612,16 +2622,12 @@ void CParticle::updateMatrices () {
     const CParticle* src = rootSystem ();
 
     glm::vec3 scale = src->m_particle.scale->value->getVec3 ();
-    glm::vec3 angles = src->m_particle.angles->value->getVec3 ();
 
     m_modelMatrix = glm::mat4 (1.0f);
     m_modelMatrix = glm::translate (m_modelMatrix, src->m_transformedOrigin);
     src->applyParallaxToModelMatrix (m_modelMatrix);
 
-    // Negate X and Z rotations to account for Y-flipped coordinate system
-    m_modelMatrix = glm::rotate (m_modelMatrix, -angles.z, glm::vec3 (0, 0, 1));
-    m_modelMatrix = glm::rotate (m_modelMatrix, angles.y, glm::vec3 (0, 1, 0));
-    m_modelMatrix = glm::rotate (m_modelMatrix, -angles.x, glm::vec3 (1, 0, 0));
+    m_modelMatrix *= src->rotation ();
     m_modelMatrix = glm::scale (m_modelMatrix, scale);
     m_modelMatrixInverse = glm::inverse (m_modelMatrix);
 
