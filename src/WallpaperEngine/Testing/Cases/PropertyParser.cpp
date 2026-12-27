@@ -64,7 +64,7 @@ TEST_CASE ("Only a user says what a shortcut opens") {
     REQUIRE (shortcut->getShortcut ().has_value ());
     CHECK (shortcut->getShortcut ()->label () == "true");
 
-    for (const char* invalid : { "", "file:abc:/bin/sh", R"({"type":"web","path":"javascript:alert(1)"})",
+    for (const char* invalid : { "", "file:abc:/bin/sh", R"json({"type":"web","path":"javascript:alert(1)"})json",
 				 R"({"type":"file","path":"bin/sh"})", R"({"type":"cmd","path":""})" }) {
 	property->update (std::string (invalid), DynamicValue::UpdateSource::User);
 	CHECK_FALSE (shortcut->getShortcut ().has_value ());
