@@ -540,7 +540,7 @@ void CImage::updatePuppetAnimation () {
 
     const auto place = this->resolveTransform (this->getImage ());
     auto object = glm::translate (glm::mat4 (1.0f), glm::vec3 (glm::vec2 (place.origin), 0.0f));
-    object = glm::rotate (object, place.angle, glm::vec3 (0, 0, 1));
+    object *= glm::mat4 (place.rotation);
     object = glm::scale (object, glm::vec3 (glm::vec2 (place.scale), 1.0f));
     this->m_puppetModel->evaluateSkinning (
 	this->m_puppetActiveScratch, static_cast<double> (g_Time), this->m_puppetSkinMatrices,
