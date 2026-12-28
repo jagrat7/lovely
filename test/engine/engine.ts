@@ -95,11 +95,11 @@ export class Client {
     });
   }
 
-  /** Connects to an engine that is starting; `log` is where to look when it does not. */
+  /** Connects to an engine that is starting; `log` is the file that says why when it does not. */
   static async open(engine: ChildProcess, runtime: string, log: string): Promise<Client> {
     const path = join(runtime, "lwe/engine.sock");
     const socket = await until("the engine's socket", () => {
-      if (engine.exitCode !== null) throw new Error(`the engine exited with ${engine.exitCode}: ${log}`);
+      if (engine.exitCode !== null) throw new Error(`the engine exited with ${engine.exitCode}:\n${readFileSync(log, "utf8").slice(-2000)}`);
       return new Promise<Socket | undefined>((resolve) => {
         const socket = connect(path);
         socket.once("connect", () => resolve(socket));
