@@ -21,6 +21,12 @@ bun install
 LOVELY_ENGINE=../../build/dev/output/linux-wallpaperengine bun run test
 ```
 
+## See it for yourself
+
+`tools/verify.ts` starts the same private screens and leaves them running, so you can show
+something, change it, and look at a picture of the result. [The feature pages](features/README.md)
+have a check to run for each thing the engine does.
+
 ## Pictures
 
 The engine tests also draw the scenes in `test/engine/scenes`, and each kind of transition
