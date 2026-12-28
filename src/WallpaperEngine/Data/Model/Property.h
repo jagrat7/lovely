@@ -45,7 +45,13 @@ public:
     }
 
     using Property::update;
-    void update (const std::string& value, UpdateSource source) override { this->update (std::stof (value), source); }
+    void update (const std::string& value, UpdateSource source) override {
+	try {
+	    this->update (std::stof (value), source);
+	} catch (const std::exception&) {
+	    sLog.error ("Setting '", this->name, "' stays as it is, because this is not a number: ", value);
+	}
+    }
 
     [[nodiscard]] std::string dump () const override {
 	std::stringstream ss;
@@ -86,12 +92,17 @@ public:
 class PropertyColor final : public Property {
 public:
     explicit PropertyColor (PropertyData data, const std::string& value) : Property (std::move (data)) {
+	this->Property::update (ColorBuilder::White, UpdateSource::Initialization);
 	this->PropertyColor::update (value, UpdateSource::Initialization);
     }
 
     using Property::update;
     void update (const std::string& value, UpdateSource source) override {
-	this->update (ColorBuilder::parse (value), source);
+	try {
+	    this->update (ColorBuilder::parse (value), source);
+	} catch (const std::exception&) {
+	    sLog.error ("Setting '", this->name, "' stays as it is, because this is not a color: ", value);
+	}
     }
 
     [[nodiscard]] std::string dump () const override {

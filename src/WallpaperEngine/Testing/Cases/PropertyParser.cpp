@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "WallpaperEngine/Data/Model/Property.h"
 #include "WallpaperEngine/Data/Parsers/PropertyParser.h"
@@ -30,4 +31,63 @@ TEST_CASE ("Directory properties are parsed as file-like properties") {
 
     REQUIRE (property != nullptr);
     CHECK (property->dump ().find ("folder - file") != std::string::npos);
+}
+
+TEST_CASE ("Settings stored as text keep their number or bool") {
+    const auto slider = [] (const JSON& value) {
+	return PropertyParser::parse ({ { "type", "slider" }, { "min", "0" }, { "max", 200 }, { "value", value } }, "s")
+	    ->getFloat ();
+    };
+    CHECK (slider ("150") == 150.0f);
+    CHECK (slider ("-0.5") == -0.5f);
+    CHECK (slider (150) == 150.0f);
+
+    const auto boolean
+	= [] (const JSON& value) { return PropertyParser::parse ({ { "type", "bool" }, { "value", value } }, "b")->getBool (); };
+    CHECK (boolean ("true"));
+    CHECK (boolean ("1"));
+    CHECK_FALSE (boolean ("false"));
+    CHECK_FALSE (boolean ("0"));
+}
+
+TEST_CASE ("One bad setting does not refuse the wallpaper") {
+    const JSON bad = GENERATE (
+	JSON (nullptr), JSON ("a lot"), JSON (""), JSON ("nan"), JSON::array ({ 1, 2 }), JSON::object (), JSON (true)
+    );
+    CAPTURE (bad.dump ());
+
+    const auto parse = [&bad] (JSON setting) {
+	if (!bad.is_null ()) {
+	    setting["value"] = bad;
+	}
+	return PropertyParser::parse (setting, "setting");
+    };
+
+    // a bool in a number's place is 1, anything else is the lowest the slider goes
+    CHECK (parse ({ { "type", "slider" }, { "min", 3 }, { "max", 9 } })->getFloat () == (bad.is_boolean () ? 1.0f : 3.0f));
+    CHECK (parse ({ { "type", "bool" } })->getBool () == bad.is_boolean ());
+    CHECK (parse ({ { "type", "color" } })->getVec4 () == glm::vec4 (1.0f));
+    CHECK (parse ({ { "type", "scenetexture" } }) != nullptr);
+    CHECK (parse ({ { "type", "combo" } }) != nullptr);
+    CHECK (parse ({ { "type", "combo" }, { "options", { { { "label", "no value" } }, 7, nullptr } } }) != nullptr);
+}
+
+TEST_CASE ("A combo without a value uses its first option") {
+    const auto combo = PropertyParser::parse (
+	{ { "type", "combo" }, { "options", { { { "label", "Z" }, { "value", "z" } }, { { "label", 1 }, { "value", 1 } } } } },
+	"combo"
+    );
+    CHECK (combo->getString () == "z");
+    combo->update (std::string ("1"), DynamicValue::User);
+    CHECK (combo->getString () == "1");
+}
+
+TEST_CASE ("A setting keeps its value when it is given a bad one") {
+    const auto slider = PropertyParser::parse ({ { "type", "slider" }, { "value", 5 } }, "slider");
+    CHECK_NOTHROW (slider->update (std::string ("wide"), DynamicValue::User));
+    CHECK (slider->getFloat () == 5.0f);
+
+    const auto color = PropertyParser::parse ({ { "type", "color" }, { "value", "0 1 0" } }, "color");
+    CHECK_NOTHROW (color->update (std::string ("greenish"), DynamicValue::User));
+    CHECK (color->getVec4 () == glm::vec4 (0.0f, 1.0f, 0.0f, 1.0f));
 }
