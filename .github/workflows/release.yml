@@ -37,9 +37,16 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       name: ${{ steps.meta.outputs.name }}
+    env:
+      # pull requests reuse what earlier runs compiled; a release never does
+      CMAKE_C_COMPILER_LAUNCHER: ${{ github.event_name == 'pull_request' && 'ccache' || '' }}
+      CMAKE_CXX_COMPILER_LAUNCHER: ${{ github.event_name == 'pull_request' && 'ccache' || '' }}
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_MAXSIZE: 1G
+      CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - name: Install what checkout and the cache need
-        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd ccache
 
       - uses: actions/checkout@v7
 
@@ -69,6 +76,13 @@ jobs:
             build/cef/*.tar.bz2
             build/cef/*.tar.bz2.sha1
           key: cef-${{ steps.meta.outputs.cef }}-linux64_minimal
+
+      - uses: actions/cache@v6
+        if: github.event_name == 'pull_request'
+        with:
+          path: .cache/ccache
+          key: ccache-release-${{ github.sha }}
+          restore-keys: ccache-release-
 
       - name: Build, bundle and smoke-test the tarball
         run: bash packaging/release/build.sh

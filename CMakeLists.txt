@@ -11,6 +11,8 @@ set_property(GLOBAL PROPERTY OS_FOLDERS ON)
 # C++26 features that need a later compiler (contracts, reflection) can't be used yet
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# nothing here uses modules, and looking for them adds a step per file that ccache can't skip
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
     message(FATAL_ERROR "GCC 14 or newer is needed (found ${CMAKE_CXX_COMPILER_VERSION}); on Ubuntu 24.04 install g++-14 and set CC=gcc-14 CXX=g++-14")
 endif()
@@ -317,8 +319,7 @@ PRINT_CEF_CONFIG()
 
 # Embed scene-script builtins (builtins.js) into a generated header, so the JS can
 # live in its own file (lint/syntax-highlight friendly) instead of an inline literal.
-# Added to the global include_directories so both the library and the tests target
-# (which recompiles the common sources) can find the generated header.
+# Added to the global include_directories so the library can find the generated header.
 set(WPENGINE_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(WPENGINE_BUILTINS_JS "${CMAKE_CURRENT_SOURCE_DIR}/src/WallpaperEngine/Scripting/resources/builtins.js")
 file(READ "${WPENGINE_BUILTINS_JS}" WPENGINE_SCRIPT_BUILTINS)
@@ -659,8 +660,6 @@ if(BUILD_TESTING)
     add_executable(
         tests
 
-        ${COMMON_SOURCES}
-
         src/WallpaperEngine/Testing/Render/TestingOpenGLDriver.cpp
         src/WallpaperEngine/Testing/Render/TestingOpenGLDriver.h
         src/WallpaperEngine/Testing/Input/TestingMouseInput.cpp
@@ -750,28 +749,8 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     qjs)
 
 if (BUILD_TESTING)
-    target_link_libraries (tests PRIVATE
-        Catch2::Catch2WithMain
-        ${OPENGL_LIBRARIES}
-        glm::glm
-        GLEW::GLEW
-        ${ZLIB_LIBRARIES}
-        ${LZ4_LIBRARY}
-        ${SDL2_LIBRARIES}
-        ${FFMPEG_LIBRARIES}
-        ${MPV_LIBRARY}
-        ${PULSEAUDIO_LIBRARY}
-        Freetype::Freetype
-        ${WAYLAND_LIBRARIES}
-        ${X11_LIBRARIES}
-        ${DBUS_LIBRARIES}
-        kissfft
-        glslang
-        spirv-cross-core
-        spirv-cross-glsl
-        glfw
-        argparse
-        qjs)
+    # the engine's own library, so the tests check what ships and nothing is compiled twice
+    target_link_libraries (tests PRIVATE Catch2::Catch2WithMain linux-wallpaperengine-lib)
 endif()
 
 target_compile_definitions(linux-wallpaperengine-lib PUBLIC ERRORONLY=${ERRORONLY})
@@ -779,10 +758,6 @@ target_compile_definitions(linux-wallpaperengine-lib PUBLIC DEMOMODE=${DEMOMODE}
 target_compile_definitions(linux-wallpaperengine-lib PUBLIC LWE_VERSION="${LWE_VERSION}")
 
 if (BUILD_TESTING)
-    # tests should give as much output as possible
-    target_compile_definitions(tests PRIVATE ERRORONLY=0)
-    target_compile_definitions(tests PRIVATE DEMOMODE=0)
-    target_compile_definitions(tests PRIVATE LWE_VERSION="${LWE_VERSION}")
     target_compile_definitions(tests PRIVATE LWE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 endif()
 
