@@ -378,8 +378,6 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Application/BootGuard.cpp
     src/WallpaperEngine/Application/BootGuard.h
     src/WallpaperEngine/Application/Config.cpp
-    src/WallpaperEngine/Application/GpuRouting.cpp
-    src/WallpaperEngine/Application/GpuRouting.h
     src/WallpaperEngine/Application/DebugSwitches.cpp
     src/WallpaperEngine/Application/DebugSwitches.h
     src/WallpaperEngine/Application/FlagValues.cpp
@@ -686,7 +684,6 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/ClampOutput.cpp
         src/WallpaperEngine/Testing/Cases/LoadQuality.cpp
         src/WallpaperEngine/Testing/Cases/Config.cpp
-        src/WallpaperEngine/Testing/Cases/GpuRouting.cpp
         src/WallpaperEngine/Testing/Cases/Version.cpp
         src/WallpaperEngine/Testing/Cases/StatePaths.cpp
         src/WallpaperEngine/Testing/Cases/MirrorOwner.cpp

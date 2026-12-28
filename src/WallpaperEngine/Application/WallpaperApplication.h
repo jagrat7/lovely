@@ -338,6 +338,7 @@ private:
     ReleaseReason m_releaseReason = ReleaseReason::Live;
     int m_deadmanSeconds = 300;
     bool m_deadmanCannotReleaseLogged = false;
+    nlohmann::json m_graphics;
     std::unique_ptr<WallpaperEngine::Render::Drivers::VideoDriver> m_videoDriver = nullptr;
     std::unique_ptr<WallpaperEngine::Render::Drivers::Detectors::FullScreenDetector> m_fullScreenDetector = nullptr;
     std::unique_ptr<WallpaperEngine::WebHelper::HelperClient> m_webHelper = nullptr;

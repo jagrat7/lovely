@@ -9,6 +9,7 @@
 #include <GL/glew.h>
 #include <chrono>
 #include <cstdint>
+#include <mpv/render_gl.h>
 #include <vector>
 
 namespace WallpaperEngine::Render::Drivers {
@@ -46,6 +47,7 @@ public:
     [[nodiscard]] uint32_t getPassCounter () const override;
     void dispatchEventQueue () override;
     [[nodiscard]] void* getProcAddress (const char* name) const override;
+    [[nodiscard]] mpv_render_param mpvDisplay () const override;
 
 private:
     void initEGL ();
@@ -69,6 +71,7 @@ private:
     Input::Drivers::HeadlessMouseInput m_mouseInput;
     Output::Output* m_output = nullptr;
     glm::ivec2 m_size;
+    mutable mpv_opengl_drm_params_v2 m_drm { .fd = -1, .render_fd = -1 };
     EGLDisplay m_display = EGL_NO_DISPLAY;
     EGLContext m_eglContext = EGL_NO_CONTEXT;
     EGLSurface m_surface = EGL_NO_SURFACE;

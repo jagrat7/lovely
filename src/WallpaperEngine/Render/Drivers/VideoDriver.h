@@ -5,6 +5,7 @@
 #include "WallpaperEngine/Render/Drivers/Output/Output.h"
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
+#include <mpv/render.h>
 #include <string>
 
 namespace WallpaperEngine::Application {
@@ -75,9 +76,8 @@ public:
      * @return GetProcAddress for this video driver
      */
     [[nodiscard]] virtual void* getProcAddress (const char* name) const = 0;
-    /** Native display handle needed by mpv for direct hardware decode interop. */
-    [[nodiscard]] virtual const char* mpvDisplayType () const { return nullptr; }
-    [[nodiscard]] virtual void* mpvDisplay () const { return nullptr; }
+    /** Native display for direct hardware decoding, if supported. */
+    [[nodiscard]] virtual mpv_render_param mpvDisplay () const { return {}; }
     /**
      * Process events on the driver and renders a frame
      */

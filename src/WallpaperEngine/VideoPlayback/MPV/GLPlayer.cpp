@@ -9,7 +9,6 @@
 #include <mpv/render_gl.h>
 #include <mpv/stream_cb.h>
 #include <thread>
-#include <vector>
 
 using namespace WallpaperEngine::VideoPlayback::MPV;
 
@@ -234,7 +233,9 @@ std::optional<DecoderStatus> GLPlayer::decoderStatus () const {
     const bool software = this->m_decoder == "no";
     const bool fallback = software && hwdec.value != "no";
     return DecoderStatus { software ? "software" : this->m_decoder,
-			   fallback ? "fallback" : hwdec.source == "default" ? "auto" : "explicit" };
+			   fallback                        ? "fallback"
+			       : hwdec.source == "default" ? "auto"
+							   : "explicit" };
 }
 
 int GLPlayer::getWidth () const { return this->m_width; }
@@ -331,20 +332,15 @@ void GLPlayer::init () {
 
     // initialize gl context for mpv
     mpv_opengl_init_params gl_init_params { get_proc_address, this };
-    std::vector<mpv_render_param> params { { MPV_RENDER_PARAM_API_TYPE,
-					     const_cast<char*> (MPV_RENDER_API_TYPE_OPENGL) },
-					   { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params } };
-    const auto& driver = this->getContext ().getDriver ();
-    if (driver.mpvDisplayType () != nullptr && driver.mpvDisplay () != nullptr) {
-	if (strcmp (driver.mpvDisplayType (), "wayland") == 0) {
-	    params.push_back ({ MPV_RENDER_PARAM_WL_DISPLAY, driver.mpvDisplay () });
-	} else if (strcmp (driver.mpvDisplayType (), "x11") == 0) {
-	    params.push_back ({ MPV_RENDER_PARAM_X11_DISPLAY, driver.mpvDisplay () });
-	}
-    }
-    params.push_back ({ MPV_RENDER_PARAM_INVALID, nullptr });
+    const auto display = Application::Config::get ().hwdec.value == "no"
+	? mpv_render_param {}
+	: this->getContext ().getDriver ().mpvDisplay ();
+    mpv_render_param params[] = { { MPV_RENDER_PARAM_API_TYPE, const_cast<char*> (MPV_RENDER_API_TYPE_OPENGL) },
+				  { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params },
+				  display,
+				  { MPV_RENDER_PARAM_INVALID, nullptr } };
 
-    if (mpv_render_context_create (&this->m_renderContext, this->m_handle, params.data ()) < 0) {
+    if (mpv_render_context_create (&this->m_renderContext, this->m_handle, params) < 0) {
 	sLog.exception ("Failed to initialize MPV's GL context");
     }
 

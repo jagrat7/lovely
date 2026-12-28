@@ -1,9 +1,8 @@
+#include <algorithm>
 #include "GLFWOpenGLDriver.h"
 #include "VideoFactories.h"
-#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/Output/GLFWWindowOutput.h"
-#include <algorithm>
 #ifdef ENABLE_X11
 #include "WallpaperEngine/Render/Drivers/Output/X11Output.h"
 #endif
@@ -62,9 +61,6 @@ GLFWOpenGLDriver::GLFWOpenGLDriver (const char* windowTitle, ApplicationContext&
     if (const GLenum result = glewInit (); result != GLEW_OK) {
 	sLog.error ("Failed to initialize GLEW: ", glewGetErrorString (result));
     }
-
-    const char* renderer = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
-    Application::observeOpenGLRenderer (renderer != nullptr ? renderer : "unknown", context);
 
     // setup output
     if (context.settings.render.mode == ApplicationContext::EXPLICIT_WINDOW
@@ -175,7 +171,14 @@ void* GLFWOpenGLDriver::getProcAddress (const char* name) const {
     return reinterpret_cast<void*> (glfwGetProcAddress (name));
 }
 
-void* GLFWOpenGLDriver::mpvDisplay () const { return glfwGetX11Display (); }
+mpv_render_param GLFWOpenGLDriver::mpvDisplay () const {
+#ifdef GLFW_PLATFORM_X11
+    if (glfwGetPlatform () != GLFW_PLATFORM_X11) {
+	return {};
+    }
+#endif
+    return { MPV_RENDER_PARAM_X11_DISPLAY, glfwGetX11Display () };
+}
 
 GLFWwindow* GLFWOpenGLDriver::getWindow () const { return this->m_window; }
 

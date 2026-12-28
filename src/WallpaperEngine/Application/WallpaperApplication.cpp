@@ -7,7 +7,6 @@
 #include "WallpaperEngine/Application/ApplicationState.h"
 #include "WallpaperEngine/Application/Config.h"
 #include "WallpaperEngine/Application/FullscreenPolicy.h"
-#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Assets/AssetLoadException.h"
 #include "WallpaperEngine/Audio/Drivers/Detectors/PulseAudioPlayingDetector.h"
 #include "WallpaperEngine/Audio/Drivers/NullAudioDriver.h"
@@ -1188,6 +1187,16 @@ void WallpaperApplication::setupOpenGLDebugging () {
 
 void WallpaperApplication::setup () {
     this->setupOutput ();
+    const auto* name = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
+    const std::string_view renderer = name ? name : "unknown";
+    const bool software
+	= renderer.contains ("llvmpipe") || renderer.contains ("softpipe") || renderer.contains ("Software Rasterizer");
+    const char* why = software ? "fallback" : getenv ("DRI_PRIME") ? "DRI_PRIME" : "auto";
+    this->m_graphics = { { "using", software ? "software-gl" : "gpu" }, { "why", why }, { "renderer", renderer } };
+    if (software) {
+	sLog.out ("Using software GL (", renderer, ")");
+    }
+
     this->setupAudio ();
     this->prepareOutputs ();
     this->setupOpenGLDebugging ();
@@ -1415,13 +1424,20 @@ void WallpaperApplication::processApiRequests () {
 	}
 
 	// every verb that changes durable state re-persists it; readers/diagnostics do not
-	static const std::set<std::string> MUTATING_VERBS = { "show",           "pause",
-							      "resume",         "set-fps",
-							      "set-speed",      "set-volume",
-							      "set-mouse",      "set-audio",
-							      "set-parallax",   "set-particles",
-							      "set-fullscreen", "set-fullscreen-ignore",
-							      "set-tuning",     "set-app-conditions",
+	static const std::set<std::string> MUTATING_VERBS = { "show",
+							      "pause",
+							      "resume",
+							      "set-fps",
+							      "set-speed",
+							      "set-volume",
+							      "set-mouse",
+							      "set-audio",
+							      "set-parallax",
+							      "set-particles",
+							      "set-fullscreen",
+							      "set-fullscreen-ignore",
+							      "set-tuning",
+							      "set-app-conditions",
 							      "set-fit" };
 
 	if (MUTATING_VERBS.find (outcome.command->cmd) != MUTATING_VERBS.end ()) {
@@ -1909,18 +1925,16 @@ nlohmann::json WallpaperApplication::apiStatus () const {
     result["automute"] = this->m_context.settings.audio.automute;
     result["fps"] = this->m_context.settings.render.maximumFPS;
     result["frames"] = this->m_videoDriver != nullptr ? this->m_videoDriver->getFrameCounter () : 0;
-    const auto& routing = gpuRoutingState ();
-    result["graphics"]
-	= { { "using", routing.graphicsUsing }, { "why", routing.graphicsWhy }, { "renderer", routing.renderer } };
-    result["video_decoding"] = nullptr;
-    for (const auto& wallpaper : this->m_renderContext->getWallpapers () | std::views::values) {
-	if (const auto* video = dynamic_cast<const Render::Wallpapers::CVideo*> (wallpaper.get ()); video != nullptr) {
-	    if (const auto status = video->decoderStatus (); status.has_value ()) {
-		result["video_decoding"] = { { "using", status->usingDecoder }, { "why", status->why } };
+    result["graphics"] = this->m_graphics;
+    auto& decoders = result["video_decoding_by_screen"] = nlohmann::json::object ();
+    for (const auto& [screen, wallpaper] : this->m_renderContext->getWallpapers ()) {
+	if (const auto* video = dynamic_cast<const Render::Wallpapers::CVideo*> (wallpaper.get ())) {
+	    if (const auto status = video->decoderStatus ()) {
+		decoders[screen] = { { "using", status->usingDecoder }, { "why", status->why } };
 	    }
-	    break;
 	}
     }
+    result["video_decoding"] = decoders.size () == 1 ? decoders.front () : nlohmann::json (nullptr);
     result["parallax"] = !this->m_context.settings.mouse.disableparallax;
     result["particles"] = !this->m_context.settings.general.disableParticles;
     {

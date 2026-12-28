@@ -1,5 +1,4 @@
 #include "HeadlessOpenGLDriver.h"
-#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/Output/HeadlessOutput.h"
@@ -49,6 +48,15 @@ EGLDisplay openHeadlessDisplay () {
     const auto tryInitialize = [] (EGLDisplay display) -> bool {
 	return display != EGL_NO_DISPLAY && eglInitialize (display, nullptr, nullptr) == EGL_TRUE;
     };
+
+    // Device enumeration bypasses Mesa's GPU selection. Let Mesa honor explicit overrides.
+    if (getPlatformDisplay != nullptr && (getenv ("DRI_PRIME") || getenv ("LIBGL_ALWAYS_SOFTWARE"))
+	&& hasExtension (clientExtensions, "EGL_MESA_platform_surfaceless")) {
+	if (EGLDisplay display = getPlatformDisplay (EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
+	    tryInitialize (display)) {
+	    return display;
+	}
+    }
 
     if (getPlatformDisplay != nullptr && hasExtension (clientExtensions, "EGL_EXT_platform_device")) {
 	const auto queryDevices = reinterpret_cast<PFNEGLQUERYDEVICESEXTPROC> (eglGetProcAddress ("eglQueryDevicesEXT"));
@@ -120,8 +128,6 @@ HeadlessOpenGLDriver::HeadlessOpenGLDriver (ApplicationContext& context, Wallpap
 	sLog.exception ("Failed to initialize GLEW: ", error != nullptr ? error : "unknown error");
     }
 
-    const char* renderer = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
-    Application::observeOpenGLRenderer (renderer != nullptr ? renderer : "unknown", context);
     sLog.out (
 	"Rendering off screen at ", this->m_size.x, "x", this->m_size.y, " on ",
 	reinterpret_cast<const char*> (glGetString (GL_RENDERER))
@@ -146,6 +152,9 @@ HeadlessOpenGLDriver::HeadlessOpenGLDriver (ApplicationContext& context, Wallpap
 
 HeadlessOpenGLDriver::~HeadlessOpenGLDriver () {
     delete this->m_output;
+    if (m_drm.render_fd >= 0) {
+	close (m_drm.render_fd);
+    }
 
     if (this->m_timing) {
 	glDeleteQueries (2, this->m_timerQueries);
@@ -180,6 +189,28 @@ HeadlessOpenGLDriver::~HeadlessOpenGLDriver () {
     }
 
     eglReleaseThread ();
+}
+
+mpv_render_param HeadlessOpenGLDriver::mpvDisplay () const {
+    if (m_drm.render_fd < 0) {
+	const auto queryDisplay
+	    = reinterpret_cast<PFNEGLQUERYDISPLAYATTRIBEXTPROC> (eglGetProcAddress ("eglQueryDisplayAttribEXT"));
+	const auto queryDevice
+	    = reinterpret_cast<PFNEGLQUERYDEVICESTRINGEXTPROC> (eglGetProcAddress ("eglQueryDeviceStringEXT"));
+	EGLAttrib device;
+	if (!queryDisplay || !queryDevice || !queryDisplay (m_display, EGL_DEVICE_EXT, &device)) {
+	    return {};
+	}
+	const auto gpu = reinterpret_cast<EGLDeviceEXT> (device);
+	if (!hasExtension (queryDevice (gpu, EGL_EXTENSIONS), "EGL_EXT_device_drm_render_node")) {
+	    return {};
+	}
+	const char* node = queryDevice (gpu, EGL_DRM_RENDER_NODE_FILE_EXT);
+	if (!node || (m_drm.render_fd = open (node, O_RDWR | O_CLOEXEC)) < 0) {
+	    return {};
+	}
+    }
+    return { MPV_RENDER_PARAM_DRM_DISPLAY_V2, &m_drm };
 }
 
 void HeadlessOpenGLDriver::initEGL () {
