@@ -1,5 +1,5 @@
 import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
-import { Engine, type Reply, SCREENS, type ScreenName, type Status } from "./engine.ts";
+import { Engine, type Reply, SCREENS, type ScreenName, type ScreenStatus, type Status } from "./engine.ts";
 
 type Act = { screens?: ScreenName[] } & (
   | { op: "volume"; value: number }
@@ -82,10 +82,12 @@ const expected = (s: Status): Expected => {
   return { screens, first };
 };
 
-/** The screens whose wallpaper was loaded again or taken away by the command. */
 interface Outcome {
   ok: boolean;
+  /** The screens whose wallpaper was loaded again or taken away by the command */
   reloaded: ScreenName[];
+  /** Whether screens share one wallpaper that cannot play the way both ask */
+  torn: boolean;
 }
 
 const engine = host<Engine, Act, Outcome, Expected>({
@@ -94,7 +96,10 @@ const engine = host<Engine, Act, Outcome, Expected>({
     const before = await app.status();
     const { ok } = await perform(app, a);
     const after = await app.status();
-    return { ok, reloaded: SCREENS.filter((name) => before.screens[name].load !== after.screens[name].load) };
+    const [one, two] = SCREENS.map((name) => after.screens[name]) as [ScreenStatus, ScreenStatus];
+    const torn = one.load !== 0 && one.load === two.load
+      && (one.speed !== two.speed || one.mouse !== two.mouse || one.audio_processing !== two.audio_processing);
+    return { ok, reloaded: SCREENS.filter((name) => before.screens[name].load !== after.screens[name].load), torn };
   },
   observe: async (app) => expected(await app.status()),
   close: (app) => app.close(),
@@ -153,9 +158,10 @@ export default test<Act, Expected, { engine: typeof engine }>({
     w.hosts.engine.send(a);
   },
   reply(_w, sent, reply) {
-    const { ok, reloaded } = reply as Outcome;
+    const { ok, reloaded, torn } = reply as Outcome;
     const a = sent.action;
     expect(ok, "only-what-does-not-exist-is-refused").toEqual(!REFUSED.includes(a.op));
+    expect(torn, "screens-share-only-what-plays-the-same").toEqual(false);
     if (a.op === "restart") return;
     // a setting for one of two screens that share a wallpaper gives that screen its own; no other setting reloads
     const may: readonly ScreenName[] =

@@ -14,7 +14,7 @@ const ok = async (cmd: string, args: Record<string, unknown> = {}) => {
 };
 const screen = async (name: ScreenName) => (await engine.status()).screens[name];
 
-/** Waits until a screen drew this many more frames. */
+/** Waits until a screen showed this many new pictures; a frozen one never does. */
 const plays = async (name: ScreenName, frames = 10) => {
   const from = (await screen(name)).frames;
   await until(`${name} to draw`, async () => ((await screen(name)).frames >= from + frames ? true : undefined));

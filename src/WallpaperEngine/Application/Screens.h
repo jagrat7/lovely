@@ -111,8 +111,10 @@ public:
 	std::shared_ptr<LoadedWallpaper> loaded;
 	/** While paused, by output */
 	std::map<std::string, HeldFrame> held;
-	/** Frames drawn, over every wallpaper it showed */
+	/** New pictures it showed, over every wallpaper; a frame presented again does not count */
 	uint32_t frames = 0;
+	/** CWallpaper::getFramesDrawn at the last of them */
+	uint32_t lastFrame = 0;
     };
 
     using All = std::map<std::string, Screen>;
@@ -122,7 +124,6 @@ public:
     explicit Screens (ApplicationContext& context);
 
     [[nodiscard]] const All& all () const { return this->m_screens; }
-    [[nodiscard]] All& all () { return this->m_screens; }
     /** The screen the status fields that predate `screens` describe */
     [[nodiscard]] const Screen& first () const;
     /** The screens the args name: all of them without `screens`, an error when one is unknown */

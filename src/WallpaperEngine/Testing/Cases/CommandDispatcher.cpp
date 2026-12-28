@@ -463,8 +463,6 @@ TEST_CASE ("a command can name the screens it is for", "[dispatcher]") {
     // what belongs to the whole engine is refused rather than quietly applied to every screen
     CHECK_FALSE (parse ("set-fps", R"({"fps":30,"screens":["DP-1"]})").command.has_value ());
     CHECK_FALSE (parse ("show", R"({"id":"abc","automute":true,"screens":["DP-1"]})").command.has_value ());
-    CHECK_FALSE (
-	parse ("show", R"({"id":"abc","fullscreen_behavior":"off","screens":["DP-1"]})").command.has_value ()
-    );
+    CHECK_FALSE (parse ("show", R"({"id":"abc","fullscreen_behavior":"off","screens":["DP-1"]})").command.has_value ());
     CHECK (parse ("show", R"({"id":"abc","automute":true})").command.has_value ());
 }

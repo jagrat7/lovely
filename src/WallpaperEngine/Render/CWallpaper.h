@@ -70,6 +70,9 @@ public:
     virtual void setAudioVolume (int volume);
     [[nodiscard]] int getAudioVolume () const { return this->m_audioVolume; }
 
+    /** How many frames it drew, however many screens presented them */
+    [[nodiscard]] uint32_t getFramesDrawn () const { return this->m_framesDrawn; }
+
     /** Whether the last render drew the wallpaper itself rather than the blank before it is ready */
     [[nodiscard]] virtual bool hasPicture () const { return true; }
 
@@ -238,6 +241,7 @@ private:
     std::string m_mirrorOwner = "";
     /** Frame counter to avoid redundant renderFrame calls when shared across viewports */
     uint32_t m_lastRenderedFrame = UINT32_MAX;
+    uint32_t m_framesDrawn = 0;
     glm::vec4 m_colorCorrection = { 1.0f, 1.0f, 1.0f, 0.0f };
     bool m_paused = false;
     float m_playbackSpeed = 1.0f;

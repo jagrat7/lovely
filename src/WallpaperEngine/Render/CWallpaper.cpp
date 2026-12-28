@@ -261,6 +261,7 @@ void CWallpaper::render (
 	g_Time = this->m_timeDrawn = this->m_time;
 	this->renderFrame (sceneViewport);
 	this->m_lastRenderedFrame = currentFrame;
+	this->m_framesDrawn++;
     }
 #if !NDEBUG
     glPopDebugGroup ();

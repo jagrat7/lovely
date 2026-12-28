@@ -391,7 +391,11 @@ std::expected<void, std::string> Screens::change (const Looks& looks, const bool
 	    screen.title.clear ();
 	}
 
-	screen.loaded = std::move (wallpaper);
+	if (wallpaper != screen.loaded) {
+	    screen.loaded = std::move (wallpaper);
+	    screen.lastFrame = 0;
+	}
+
 	screen.look = look;
     }
 
@@ -549,7 +553,11 @@ void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const
 	wallpaper.setColorCorrection (look.cc);
 	wallpaper.setDestinationFramebuffer (framebuffer);
 	wallpaper.render (output.viewport, vflip, output.globalPosition, output.logicalSize, output.name);
-	screen->frames++;
+
+	if (const auto drawn = wallpaper.getFramesDrawn (); drawn != screen->lastFrame) {
+	    screen->lastFrame = drawn;
+	    screen->frames++;
+	}
     } else {
 	glBindFramebuffer (GL_FRAMEBUFFER, framebuffer);
 	glColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
