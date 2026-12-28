@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/mascot.svg" width="220" alt="The Lovely mascot">
+  <img src="docs/images/mascot.svg" width="220" alt="Rover, the Lovely mascot: a floppy-eared blue puppy with a starry night coat, carrying the crescent moon in its mouth.">
 </p>
 
 <h1 align="center">Lovely</h1>
