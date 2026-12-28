@@ -36,6 +36,9 @@ public:
     void setSize (int width, int height);
     [[nodiscard]] bool hasPicture () const override { return this->m_frameGeneration != 0 && this->m_painted; }
     void notifyPropertyChanged (const std::string& key);
+    [[nodiscard]] const char* helperState () const { return this->m_helper.stateName (); }
+    [[nodiscard]] const std::string& helperLastExit () const { return this->m_helper.lastExitDescription (); }
+    [[nodiscard]] uint64_t helperDeaths () const { return this->m_helper.unexpectedDeaths (); }
 
 protected:
     void renderFrame (const glm::ivec4& viewport) override;

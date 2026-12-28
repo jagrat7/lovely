@@ -167,7 +167,10 @@ The `status` answer has, among other things:
 - `screens`: for each screen, what it shows (`id`, `path`, `color`, `title`), its settings
   (`paused`, `volume`, `speed`, `scaling`, `clamp`, `filter`, `padding_color`, `fit`, `cc`,
   `mouse`, `parallax`, `particles`, `audio_processing`), whether it is `connected`,
-  `transition`, and `video_decoding`. Screens joined with `--span` are not listed.
+  `transition`, `video_decoding`, and `web_helper`. Screens joined with `--span` are not listed.
+- `web_helper` is `null` for non-web wallpapers. For a web wallpaper it reports the helper
+  lifecycle `state`, unexpected `deaths`, and the last helper exit description. `Cooldown`
+  means the crash guard has given up for now, so the page remains dark until another attempt.
 - `outputs`: whether the wallpaper is on the screens (`live` or `released`), and why not
   - `video_decoding` is `null` unless a video plays, else for example
     `{"using": "vaapi", "why": "auto"}`. `using` is `software` when the processor decodes it, or

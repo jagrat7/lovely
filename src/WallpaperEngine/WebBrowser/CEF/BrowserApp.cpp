@@ -79,6 +79,13 @@ void BrowserApp::OnContextInitialized () {
 }
 
 void BrowserApp::OnBeforeCommandLineProcessing (const CefString& process_type, CefRefPtr<CefCommandLine> command_line) {
+    // Windowless CEF still defaults to the X11 Ozone backend on Linux.  Chromium's
+    // headless Ozone backend provides the same offscreen compositor without an X
+    // server, while retaining GPU compositing and input/audio support.
+    if (std::getenv ("DISPLAY") == nullptr) {
+        command_line->AppendSwitchWithValue ("ozone-platform", "headless");
+    }
+
     // If Mesa was told to use software, start CEF with software compositing too.
     // Falling back while the first windowless page loads can leave it painting only transparent frames.
     const char* software = std::getenv ("LIBGL_ALWAYS_SOFTWARE");
