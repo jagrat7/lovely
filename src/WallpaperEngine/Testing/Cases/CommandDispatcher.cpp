@@ -487,3 +487,49 @@ TEST_CASE ("a command can name the screens it is for", "[dispatcher]") {
     CHECK_FALSE (parse ("show", R"({"id":"abc","fullscreen_behavior":"off","screens":["DP-1"]})").command.has_value ());
     CHECK (parse ("show", R"({"id":"abc","automute":true})").command.has_value ());
 }
+
+TEST_CASE ("a show can say how it comes on, and a bad transition is refused by name", "[dispatcher]") {
+    const auto show = [] (const std::string& transition) {
+	return CommandDispatcher::parse (
+	    R"({"id":1,"cmd":"show","args":{"id":"abc","transition":)" + transition + "}}"
+	);
+    };
+
+    for (const auto* good : {
+	     R"({"type":"fade","duration_ms":600,"angle":30,"position":[0.5,0.5]})",
+	     R"({"type":"none"})",
+	     R"({"type":"wipe","angle":-360})",
+	     R"({"type":"wave","angle":360,"duration_ms":0})",
+	     R"({"type":"grow","position":[0,1],"duration_ms":60000})",
+	 }) {
+	CAPTURE (good);
+	CHECK (show (good).command.has_value ());
+    }
+
+    const std::pair<const char*, const char*> bad[] = {
+	{ R"("fade")", "args.transition must" },
+	{ "null", "args.transition must" },
+	{ "{}", "transition.type" },
+	{ R"({"type":"outer"})", "transition.type" },
+	{ R"({"type":1})", "transition.type" },
+	{ R"({"type":"fade","duration_ms":-1})", "transition.duration_ms" },
+	{ R"({"type":"fade","duration_ms":60001})", "transition.duration_ms" },
+	{ R"({"type":"fade","duration_ms":"600"})", "transition.duration_ms" },
+	{ R"({"type":"wipe","angle":361})", "transition.angle" },
+	{ R"({"type":"wipe","angle":null})", "transition.angle" },
+	{ R"({"type":"grow","position":0.5})", "transition.position" },
+	{ R"({"type":"grow","position":[0.5]})", "transition.position" },
+	{ R"({"type":"grow","position":[0.5,0.5,0.5]})", "transition.position" },
+	{ R"({"type":"grow","position":[1.1,0.5]})", "transition.position" },
+	{ R"({"type":"grow","position":[0.5,"top"]})", "transition.position" },
+	// a value the type has no use for is still checked
+	{ R"({"type":"none","duration_ms":-1})", "transition.duration_ms" },
+    };
+
+    for (const auto& [transition, name] : bad) {
+	CAPTURE (transition);
+	const auto outcome = show (transition);
+	REQUIRE_FALSE (outcome.command.has_value ());
+	CHECK (json::parse (outcome.errorResponse)["error"].get<std::string> ().contains (name));
+    }
+}

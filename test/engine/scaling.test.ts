@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
+import { strays } from "./approved.ts";
 import { Engine, SCREENS, type ScreenName, until } from "./engine.ts";
 
 const [ONE, TWO] = SCREENS;
@@ -133,3 +134,29 @@ test("a photo is as sharp, drawn without OpenGL", () =>
     await arrives(engine, "photo-beside-a-change", 180, 360, undefined, TWO);
     expect(engine.hasLoadedOpenGL()).toBe(false);
   }, "resolution 180x360 position 360 0 scale 1.5", true));
+
+test("a transition is as sharp, from its first frame to its last", () =>
+  showing("scale 1.25", async (engine) => {
+    await arrives(engine, "before-a-transition", 360, 180);
+    // the scene and the photo are the same picture, so nothing may ever change
+    const want = expected(360, 180);
+    const screen = async () => (await engine.status()).screens[ONE];
+    for (const [type, show] of [
+      ["fade", { path: engine.file("pixels.png") }],
+      ["fade", { id: "pixels" }],
+      ["wipe", { path: engine.file("pixels.png") }],
+      ["grow", { path: engine.file("pixels.png") }],
+    ] as const) {
+      const change = async () => {
+        expect(await engine.send("show", { ...show, transition: { type, duration_ms: 400 } })).toMatchObject({ ok: true });
+        expect((await screen()).transition).toBe(true);
+        await until("the end", async () => ((await screen()).transition ? undefined : true));
+      };
+      for (const shot of await engine.watch(ONE, change())) {
+        const seen = PNG.sync.read(shot);
+        expect([seen.width, seen.height]).toEqual([360, 180]);
+        expect(strays(seen.data, want, want), `other pixels in a ${type}`).toBe(0);
+      }
+      await arrives(engine, `after-a-${type}`, 360, 180);
+    }
+  }));

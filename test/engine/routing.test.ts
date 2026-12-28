@@ -23,7 +23,7 @@ for (const [mode, flags, why] of [
   ["a software flag overriding the environment", ["--videodecode", "software"], "explicit"],
 ] as const) {
   test(`H.264 plays with ${mode}`, async () => {
-    const engine = await Engine.open(undefined, { LWE_HWDEC: "vaapi", LIBVA_DRIVER_NAME: "missing" }, [...flags]);
+    const engine = await Engine.open(undefined, { LWE_HWDEC: "vaapi", LIBVA_DRIVER_NAME: "missing" }, undefined, [...flags]);
     try {
       expect((await engine.send("show", { id: "mp4", screens: [ONE] })).ok).toBe(true);
       await expectPlayback(engine);
@@ -40,7 +40,7 @@ for (const [mode, flags, why] of [
 
 test("software GL preserves the requested and saved frame rates", async () => {
   let path = "";
-  const engine = await Engine.open((dir) => { path = join(dir, "state/lwe/engine/engine-state.json"); }, {}, ["--fps", "60"]);
+  const engine = await Engine.open((dir) => { path = join(dir, "state/lwe/engine/engine-state.json"); }, {}, undefined, ["--fps", "60"]);
   try {
     expect((await engine.send("show", { id: "pixels" })).ok).toBe(true);
     const status = await engine.status();
