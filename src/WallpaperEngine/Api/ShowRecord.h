@@ -8,11 +8,15 @@ namespace WallpaperEngine::Api {
 // What the daemon remembers about the wallpaper on screen, as plain data with no application
 // or GL dependency so a unit test can build it.
 
-/** The show on screen: the wallpaper id, the client's UI id, and the args it was shown with. */
+/** The show on screen: the wallpaper id or the path of a file, the client's UI id, and the args it was shown with. */
 struct ShowRecord {
     std::string id;
+    /** set instead of the id for a `show` by path */
+    std::string path;
     std::string uiId;
     nlohmann::json args = nlohmann::json::object ();
+
+    [[nodiscard]] bool shown () const { return !this->id.empty () || !this->path.empty (); }
 };
 
 /** The wallpaper layer of the fit window, from the show's fit arg or set-fit. */
@@ -23,7 +27,7 @@ struct Fit {
 };
 
 nlohmann::json toJson (const ShowRecord& record);
-/** A record from a state file: {id, ui_id, args}, or a bare show-args object; an old res word
+/** A record from a state file: {id, path, ui_id, args}, or a bare show-args object; an old res word
  *  in the args loads as the two clamp numbers. */
 ShowRecord showRecordFromJson (const nlohmann::json& j);
 /** a fit from a state-file or show-arg object: missing keys default, bad types default, values clamp */

@@ -21,6 +21,17 @@ TEST_CASE ("a show record round-trips through json", "[show]") {
     CHECK (back.args == record.args);
 }
 
+TEST_CASE ("a show of a file round-trips through json", "[show]") {
+    const ShowRecord record { .path = "/a.jpg", .args = { { "path", "/a.jpg" } } };
+    const auto back = showRecordFromJson (toJson (record));
+
+    CHECK (back.shown ());
+    CHECK (back.id.empty ());
+    CHECK (back.path == "/a.jpg");
+    CHECK (back.args == record.args);
+    CHECK_FALSE (showRecordFromJson (nlohmann::json::object ()).shown ());
+}
+
 TEST_CASE ("the show on screen loads from a state file that still carries lane fields", "[show]") {
     const auto state = parse (
 	R"({"version":2,"current":{"id":"222","ui_id":"222","args":{"id":"222","speed":1.5}},)"

@@ -177,6 +177,7 @@ void WallpaperApplication::loadBackgrounds () {
 	}
 
 	this->m_backgrounds["default"] = this->loadBackground (path);
+	this->m_openedFile.reset ();
 	return;
     }
 
@@ -211,9 +212,15 @@ void WallpaperApplication::loadBackgrounds () {
 	const std::string groupKey = "span:" + spanGroup.screens.front ();
 	this->m_backgrounds[groupKey] = this->loadBackground (bgPath);
     }
+
+    this->m_openedFile.reset ();
 }
 
 ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
+    if (!std::filesystem::is_directory (bg)) {
+	return this->loadFile (bg);
+    }
+
     auto container = this->setupAssetLocator (bg);
     auto json = WallpaperEngine::Data::JSON::parseLenient (container->readString ("project.json"));
 
@@ -251,6 +258,49 @@ ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
 	return project;
     }
 
+    this->scheduleScreenshot ();
+
+    auto project = WallpaperEngine::Data::Parsers::ProjectParser::parse (json, std::move (container));
+    project->fromPackage = std::filesystem::exists (std::filesystem::path (bg) / "scene.pkg");
+    return project;
+}
+
+ProjectUniquePtr WallpaperApplication::loadFile (const std::filesystem::path& path) {
+    if (this->m_openedFile == nullptr || this->m_openedFile->path () != path) {
+	auto opened = PictureFile::open (path);
+
+	if (!opened.has_value ()) {
+	    sLog.exception ("Cannot show ", path.string (), ": ", opened.error ());
+	}
+
+	this->m_openedFile = std::move (*opened);
+    }
+
+    this->scheduleScreenshot ();
+
+    // a video is played by its real path, so a link to it has to be followed here
+    const auto picture = this->m_openedFile;
+    const auto file = picture != nullptr ? path : std::filesystem::canonical (path);
+    auto project = std::make_unique<Project> (Project {
+	.title = path.filename ().string (),
+	.type = picture != nullptr ? Project::Type_Picture : Project::Type_Video,
+	.workshopId = "",
+	.supportsAudioProcessing = false,
+	.properties = {},
+	.assetLocator = WallpaperEngine::Assets::setupFileAssetLocator (file),
+    });
+    WallpaperData data { .filename = file.filename ().string (), .project = *project };
+
+    if (picture != nullptr) {
+	project->wallpaper = std::make_unique<PictureWallpaper> (std::move (data), picture);
+    } else {
+	project->wallpaper = std::make_unique<Video> (std::move (data));
+    }
+
+    return project;
+}
+
+void WallpaperApplication::scheduleScreenshot () {
     // when a background is loaded, reset the screenshot variables
     // this allows taking screenshots after a background changes
     // useful for playlists
@@ -263,10 +313,6 @@ ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
 
 	this->m_screenShotTaken = false;
     }
-
-    auto project = WallpaperEngine::Data::Parsers::ProjectParser::parse (json, std::move (container));
-    project->fromPackage = std::filesystem::exists (std::filesystem::path (bg) / "scene.pkg");
-    return project;
 }
 
 std::vector<std::size_t>
@@ -1451,7 +1497,7 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
     }
 
     if (command.cmd == "show") {
-	this->apiShow (client, command.id, command.args["id"].get<std::string> (), command.args);
+	this->apiShow (client, command.id, command.args.value ("id", ""), command.args);
 	return;
     }
 
@@ -1823,7 +1869,7 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 }
 
 std::string WallpaperApplication::statusCurrentId () const {
-    if (!this->m_current.id.empty ()) {
+    if (this->m_current.shown ()) {
 	return this->m_current.id;
     }
 
@@ -1893,6 +1939,7 @@ nlohmann::json WallpaperApplication::apiStatus () const {
     const auto& kept = this->m_releaseReason == ReleaseReason::Live ? none : this->m_shownTitle;
 
     result["current"] = { { "id", currentId },
+			  { "path", this->m_current.path },
 			  { "ui_id", this->m_current.uiId },
 			  { "title", Api::statusTitle (kept, currentId, this->loadedTitle ()) } };
     result["outputs"] = { { "state", this->m_releaseReason == ReleaseReason::Live ? "live" : "released" },
@@ -2059,12 +2106,14 @@ void WallpaperApplication::rebuildForCurrentBackgrounds () {
 void WallpaperApplication::apiShow (
     int client, int64_t requestId, const std::string& backgroundId, const nlohmann::json& args
 ) {
+    const bool file = args.contains ("path");
+
     if (this->m_bootGuard.holdsShow (args)) {
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "held", true } }));
 	return;
     }
 
-    const auto path = resolveLibraryBackground (backgroundId);
+    const auto path = file ? args["path"].get<std::string> () : resolveLibraryBackground (backgroundId);
 
     if (!path.has_value ()) {
 	this->m_commandServer->respond (
@@ -2073,7 +2122,19 @@ void WallpaperApplication::apiShow (
 	return;
     }
 
-    if (!this->preflightWallpaper (path->string ())) {
+    if (file) {
+	auto opened = PictureFile::open (*path);
+
+	if (!opened.has_value ()) {
+	    this->m_commandServer->respond (
+		client,
+		Api::CommandDispatcher::failure (requestId, "cannot show " + path->string () + ": " + opened.error ())
+	    );
+	    return;
+	}
+
+	this->m_openedFile = std::move (*opened);
+    } else if (!this->preflightWallpaper (path->string ())) {
 	this->m_commandServer->respond (
 	    client, Api::CommandDispatcher::failure (requestId, "background failed preflight: " + backgroundId)
 	);
@@ -2315,7 +2376,9 @@ WallpaperApplication::applyShowCore (const std::filesystem::path& path, const nl
 
     // the swap is live: record the FULL show (args included) so a restart restores the
     // wallpaper's look, not just its id
-    this->m_current = { .id = path.filename ().string (),
+    const bool file = args.contains ("path");
+    this->m_current = { .id = file ? "" : path.filename ().string (),
+			.path = file ? path.string () : "",
 			.uiId = args.contains ("ui_id") ? args["ui_id"].get<std::string> () : "",
 			.args = args };
     return {};
@@ -2355,7 +2418,7 @@ void WallpaperApplication::apiSetFit (int client, int64_t requestId, const nlohm
     fit.panX = std::clamp (args.value ("pan_x", fit.panX), -1.0f, 1.0f);
     fit.panY = std::clamp (args.value ("pan_y", fit.panY), -1.0f, 1.0f);
 
-    if (!this->m_current.id.empty ()) {
+    if (this->m_current.shown ()) {
 	this->m_current.args["fit"] = { { "zoom", fit.zoom }, { "pan_x", fit.panX }, { "pan_y", fit.panY } };
     }
 
@@ -2639,9 +2702,11 @@ void WallpaperApplication::restoreRuntimeState () {
 	// lanes, playlists, groups and schedule older engines wrote beside it are ignored
 	const auto current = Api::showRecordFromJson (state.value ("current", nlohmann::json::object ()));
 
-	if (!current.id.empty ()) {
+	if (current.shown ()) {
 	    // same recipe as the show verb: resolve, preflight, current viewport, core
-	    const auto path = resolveLibraryBackground (current.id);
+	    const bool file = !current.path.empty ();
+	    const auto& name = file ? current.path : current.id;
+	    const auto path = file ? current.path : resolveLibraryBackground (current.id);
 	    // a set-* command after the show is newer than the show's own arguments
 	    auto args = current.args;
 
@@ -2652,15 +2717,15 @@ void WallpaperApplication::restoreRuntimeState () {
 		}
 	    }
 
-	    if (!path.has_value () || !this->preflightWallpaper (path->string ())) {
-		sLog.error ("state restore: persisted background no longer resolves: ", current.id);
-	    } else if (!this->makeAnyViewportCurrent ()) {
+	    if (!path.has_value () || (!file && !this->preflightWallpaper (path->string ()))) {
+		sLog.error ("state restore: persisted background no longer resolves: ", name);
+	    } else if (this->m_renderContext->getOutput ().getViewports ().empty ()) {
 		sLog.error ("state restore: no active viewport to restore onto");
 	    } else if (const auto shown = this->applyShowCore (*path, args); !shown) {
 		sLog.error ("state restore: show failed: ", shown.error ());
 	    } else {
 		this->m_current = current;
-		sLog.out ("state restore: showing ", current.id);
+		sLog.out ("state restore: showing ", name);
 	    }
 	}
 

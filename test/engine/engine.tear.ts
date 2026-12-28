@@ -7,6 +7,8 @@ type Act =
   | { op: "mouse" | "audio" | "pause"; on: boolean }
   | { op: "show"; id: string; volume?: number }
   | { op: "show-missing" }
+  | { op: "show-file"; name: string; volume?: number }
+  | { op: "refused-file"; name: string }
   | { op: "restart" };
 
 /** What a client that sent these commands expects `status` to say. */
@@ -21,6 +23,10 @@ interface Expected {
 
 // what the engine starts with, and what a `show` that leaves a setting out goes back to
 const LAUNCH = { volume: 15, speed: 1, mouse: true, audio: true };
+
+// "" is the folder the files are in
+const REFUSED = ["gone.jpg", "", "./photo.jpg", "text.jpg", "empty.png", "huge.png", "broken-large.png",
+  "broken-photo.webp", "broken-video.jpg"];
 
 const perform = (engine: Engine, a: Act): Promise<Reply> => {
   switch (a.op) {
@@ -38,6 +44,10 @@ const perform = (engine: Engine, a: Act): Promise<Reply> => {
       return engine.send("show", { id: a.id, ...(a.volume === undefined ? {} : { volume: a.volume }) });
     case "show-missing":
       return engine.send("show", { id: "not-installed" });
+    case "show-file":
+      return engine.send("show", { path: engine.file(a.name), ...(a.volume === undefined ? {} : { volume: a.volume }) });
+    case "refused-file":
+      return engine.send("show", { path: a.name.startsWith("./") ? a.name : engine.file(a.name) });
     case "restart":
       return engine.restart();
   }
@@ -54,7 +64,8 @@ const engine = host<Engine, Act, { ok: boolean }, Expected>({
       mouse: s.mouse,
       audio: s.audio_processing,
       paused: s.manual_pause,
-      shown: s.current.id,
+      // the title of a file is its name
+      shown: s.current.path === "" ? s.current.id : s.current.title,
     };
   },
   close: (app) => app.close(),
@@ -62,7 +73,7 @@ const engine = host<Engine, Act, { ok: boolean }, Expected>({
 
 export default test<Act, Expected, { engine: typeof engine }>({
   id: "engine-keeps-its-settings",
-  maxSteps: 8,
+  maxSteps: 10,
   hosts: { engine },
   state: () => ({ ...LAUNCH, paused: false, shown: "" }),
   choices: (): Choice<Act>[] => [
@@ -77,6 +88,11 @@ export default test<Act, Expected, { engine: typeof engine }>({
     choice<Act>({ op: "show", id: "gif" }, 2),
     choice<Act>({ op: "show", id: "mp4", volume: 40 }, 2),
     choice<Act>({ op: "show-missing" }),
+    choice<Act>({ op: "show-file", name: "rotated.jpg" }, 2),
+    choice<Act>({ op: "show-file", name: "moving.webp", volume: 40 }),
+    // the content decides: this one is a video
+    choice<Act>({ op: "show-file", name: "video.jpg" }),
+    ...REFUSED.map((name) => choice<Act>({ op: "refused-file", name })),
     choice<Act>({ op: "restart" }, 3),
   ],
   act(w, a) {
@@ -85,11 +101,15 @@ export default test<Act, Expected, { engine: typeof engine }>({
     else if (a.op === "mouse") w.state.mouse = a.on;
     else if (a.op === "audio") w.state.audio = a.on;
     else if (a.op === "pause") w.state.paused = a.on;
-    else if (a.op === "show") Object.assign(w.state, LAUNCH, { shown: a.id }, a.volume === undefined ? {} : { volume: a.volume });
+    else if (a.op === "show" || a.op === "show-file") {
+      const shown = a.op === "show" ? a.id : a.name;
+      Object.assign(w.state, LAUNCH, { shown }, a.volume === undefined ? {} : { volume: a.volume });
+    }
     w.hosts.engine.send(a);
   },
   reply(_w, sent, reply) {
-    expect((reply as { ok: boolean }).ok, "only-a-missing-wallpaper-is-refused").toEqual(sent.action.op !== "show-missing");
+    const refused = sent.action.op === "show-missing" || sent.action.op === "refused-file";
+    expect((reply as { ok: boolean }).ok, "only-a-missing-or-broken-wallpaper-is-refused").toEqual(!refused);
   },
   check(w) {
     expect(w.snapshots.engine, "status-matches-the-commands").toEqual(w.state);

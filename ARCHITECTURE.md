@@ -150,7 +150,8 @@ New directory `src/WallpaperEngine/Api/`, two classes:
   `{"id": int, "cmd": verb, "args": {...}}`. Every verb and argument is validated
   before any handler runs (`Api/CommandDispatcher.cpp::parse`); nesting depth is pre-capped
   to stop parser stack exhaustion (Api/CommandDispatcher.cpp::parse); wallpaper ids must match
-  `[A-Za-z0-9_-]{1,64}`, so no wire input can be path-shaped (Api/CommandDispatcher.cpp::validBackgroundId). The 24 verbs
+  `[A-Za-z0-9_-]{1,64}`, so no id can be path-shaped (Api/CommandDispatcher.cpp::validBackgroundId);
+  a `show` of a file names its absolute path in `path` instead. The 24 verbs
   and their argument contracts are tabulated in docs/FORK-MAP.md chapters 1 and 8.
 
 Replies follow an **accepted-then-done** pattern: a long command (`show`) acks immediately and send `done`/`failure` with the same id when the
@@ -194,8 +195,9 @@ systemd starts the engine at graphical-session; no client needs to exist.
 project first, then invokes `applyShowCore`
 (`WallpaperApplication.cpp::applyShowCore`):
 
-1. Resolve the id against the lwe library roots, then the Steam workshop - never a raw
-   path (`resolveLibraryBackground`, WallpaperApplication.cpp::resolveLibraryBackground). Preflight-parse the project.
+1. Resolve the id against the lwe library roots, then the Steam workshop
+   (`resolveLibraryBackground`, WallpaperApplication.cpp::resolveLibraryBackground). Preflight-parse the project.
+   A `show` with `path` decodes that file instead (`Data/Assets/PictureFile.cpp::open`).
 2. Apply per-show args (color correction, speed, properties, volume, scaling, clamp,
    skip sets, fullscreen policy) - scaling/clamp are written **before** the rebuild
    because they key the mirror groups (WallpaperApplication.cpp::applyShowCore).

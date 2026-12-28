@@ -25,6 +25,7 @@
 #include "WallpaperEngine/Api/CommandDispatcher.h"
 #include "WallpaperEngine/Api/CommandServer.h"
 #include "WallpaperEngine/Api/ShowRecord.h"
+#include "WallpaperEngine/Data/Assets/PictureFile.h"
 #include "WallpaperEngine/Data/Model/Types.h"
 #include "WallpaperEngine/Media/MediaSource.h"
 
@@ -150,6 +151,9 @@ private:
      * @return
      */
     [[nodiscard]] ProjectUniquePtr loadBackground (const std::string& bg);
+    /** a picture or video file as a wallpaper of its own; throws why it can't be shown */
+    [[nodiscard]] ProjectUniquePtr loadFile (const std::filesystem::path& path);
+    void scheduleScreenshot ();
     /**
      * Prepares all background's values and updates their properties if required
      */
@@ -293,6 +297,8 @@ private:
     ApplicationContext& m_context;
     /** Maps screens to backgrounds */
     std::map<std::string, ProjectUniquePtr> m_backgrounds {};
+    /** The file being shown while its projects load, so each screen doesn't decode it again; null for a video */
+    std::shared_ptr<Data::Assets::PictureFile> m_openedFile = nullptr;
     /** The title status reports while the outputs are released and no project is loaded */
     Api::ShownTitle m_shownTitle {};
     /** The show on screen: id, UI id and args, persisted and reported by status */

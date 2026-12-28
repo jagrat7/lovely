@@ -1,6 +1,7 @@
 #include "CWallpaper.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/OverlayLabel.h"
+#include "WallpaperEngine/Render/Wallpapers/CPicture.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 #include "WallpaperEngine/Render/Wallpapers/CVideo.h"
 #include "WallpaperEngine/Render/Wallpapers/CWeb.h"
@@ -440,6 +441,12 @@ std::unique_ptr<CWallpaper> CWallpaper::fromWallpaper (
 
     if (wallpaper.is<Video> ()) {
 	return std::make_unique<WallpaperEngine::Render::Wallpapers::CVideo> (
+	    wallpaper, context, audioContext, scalingMode, clampMode
+	);
+    }
+
+    if (wallpaper.is<PictureWallpaper> ()) {
+	return std::make_unique<WallpaperEngine::Render::Wallpapers::CPicture> (
 	    wallpaper, context, audioContext, scalingMode, clampMode
 	);
     }

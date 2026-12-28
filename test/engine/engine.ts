@@ -1,11 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
+const FILES = fileURLToPath(new URL("./files", import.meta.url));
 const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/linux-wallpaperengine", import.meta.url)));
 
 /** The parts of the engine's `status` reply the tests read. */
@@ -16,7 +17,7 @@ export interface Status {
   speed: number;
   fps: number;
   manual_pause: boolean;
-  current: { id: string };
+  current: { id: string; path: string; title: string };
 }
 
 export interface Reply {
@@ -56,6 +57,11 @@ export class Engine {
     private readonly sway: ChildProcess,
   ) {}
 
+  /** Where a file of `files/`, or a broken one made in `open`, is on disk. */
+  file(name: string): string {
+    return join(this.dir, "files", name);
+  }
+
   static async open(): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
@@ -63,6 +69,18 @@ export class Engine {
     for (const name of ["config", "state", "cache", "data/lwe", "assets"]) mkdirSync(at(name), { recursive: true });
     mkdirSync(at("runtime"), { mode: 0o700 });
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
+    cpSync(FILES, at("files"), { recursive: true });
+    for (const name of ["large.png", "photo.webp", "video.jpg"]) {
+      cpSync(join(FILES, name), at(`files/broken-${name}`));
+      truncateSync(at(`files/broken-${name}`), 100);
+    }
+    writeFileSync(at("files/text.jpg"), "not a picture");
+    writeFileSync(at("files/empty.png"), "");
+    // a header that promises more pixels than fit in memory
+    const huge = readFileSync(join(FILES, "large.png"));
+    huge.writeUInt32BE(2_000_000, 16);
+    huge.writeUInt32BE(2_000_000, 20);
+    writeFileSync(at("files/huge.png"), huge);
     writeFileSync(at("sway.conf"), "output HEADLESS-1 resolution 320x180\nxwayland disable\n");
 
     const env: Record<string, string> = {

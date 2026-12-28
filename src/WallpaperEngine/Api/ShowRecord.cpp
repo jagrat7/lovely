@@ -24,7 +24,7 @@ Fit WallpaperEngine::Api::fitFromJson (const nlohmann::json& j) {
 }
 
 nlohmann::json WallpaperEngine::Api::toJson (const ShowRecord& record) {
-    return { { "id", record.id }, { "ui_id", record.uiId }, { "args", record.args } };
+    return { { "id", record.id }, { "path", record.path }, { "ui_id", record.uiId }, { "args", record.args } };
 }
 
 namespace {
@@ -58,11 +58,12 @@ ShowRecord WallpaperEngine::Api::showRecordFromJson (const nlohmann::json& j) {
     }
 
     record.id = j.value ("id", "");
+    record.path = j.value ("path", "");
     record.uiId = j.value ("ui_id", "");
     record.args = j.contains ("args") && j["args"].is_object () ? j["args"] : nlohmann::json::object ();
 
     // a bare show-args object carries its identity inline
-    if (record.id.empty () && record.args.empty () && j.contains ("id")) {
+    if (!record.shown () && record.args.empty () && j.contains ("id")) {
 	record.args = j;
     } else if (record.args.empty () && !j.contains ("args")) {
 	record.args = j;

@@ -23,8 +23,9 @@ namespace WallpaperEngine::Api {
  * or an engine. Everything arriving here is treated as hostile even though the
  * transport only admits same-uid peers: unknown verbs are rejected, `args` must be an
  * object, and a background id must match [A-Za-z0-9_-]{1,64} - no separators, no dots,
- * so no wire input can ever traverse a path. Resolution against the library roots
- * happens in the engine handler; REJECTION of anything path-shaped happens here.
+ * so no id can ever traverse a path. Resolution against the library roots
+ * happens in the engine handler; REJECTION of anything path-shaped happens here. A `show`
+ * that names a file says so with `path` instead of `id`, and only an absolute one is taken.
  */
 struct Command {
     int64_t id = -1;
