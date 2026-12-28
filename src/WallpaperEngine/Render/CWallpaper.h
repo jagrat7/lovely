@@ -54,16 +54,24 @@ public:
 	const glm::ivec2& logicalSize = { 0, 0 }, const std::string& screenName = ""
     );
 
+    /** Moves this wallpaper's own clock on; g_Time reads it while the wallpaper draws */
+    void tick (float seconds);
+
     /**
      * Pause the renderer
      */
     virtual void setPause (bool newState);
+    [[nodiscard]] bool isPaused () const { return this->m_paused; }
 
-    /** mpv-backed wallpapers override: drive live playback speed (scenes no-op, g_Time owns them) */
     virtual void setPlaybackSpeed (float speed);
+    [[nodiscard]] float getPlaybackSpeed () const { return this->m_playbackSpeed; }
 
-    /** mpv-backed wallpapers override: drive the live audio volume (0..128 scale) */
+    /** The live audio volume (0..128 scale) */
     virtual void setAudioVolume (int volume);
+    [[nodiscard]] int getAudioVolume () const { return this->m_audioVolume; }
+
+    /** Whether the last render drew the wallpaper itself rather than the blank before it is ready */
+    [[nodiscard]] virtual bool hasPicture () const { return true; }
 
     /**
      * @return The container to resolve files for this wallpaper
@@ -84,6 +92,9 @@ public:
      * Sets the composed fit window; the next present pass recomputes the UVs
      */
     void setFit (const WallpaperState::Fit& fit);
+
+    /** Brightness, contrast, saturation and hue (radians) of the next present pass */
+    void setColorCorrection (const glm::vec4& cc);
 
     /**
      * @return The scene's framebuffer
@@ -227,5 +238,12 @@ private:
     std::string m_mirrorOwner = "";
     /** Frame counter to avoid redundant renderFrame calls when shared across viewports */
     uint32_t m_lastRenderedFrame = UINT32_MAX;
+    glm::vec4 m_colorCorrection = { 1.0f, 1.0f, 1.0f, 0.0f };
+    bool m_paused = false;
+    float m_playbackSpeed = 1.0f;
+    int m_audioVolume;
+    /** Seconds this wallpaper has played for, and where it was when it last drew */
+    float m_time = 0.0f;
+    float m_timeDrawn = 0.0f;
 };
 } // namespace WallpaperEngine::Render
