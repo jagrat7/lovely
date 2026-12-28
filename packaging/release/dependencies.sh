@@ -16,10 +16,10 @@ apt-get install -y -qq --no-install-recommends \
     libxkbcommon0 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 libdrm2 libxshmfence1
 
 # Ubuntu's CMake 3.28 doesn't know GCC's C++26 flag
-version=4.5.2
+tag=v4.5.2
 sha256=0a00a79ae6bf9f829d9b88a9b1a770db7a5d6fc188cc18cdec698916ec9c257a
 archive="$(mktemp)"
-curl -fsSL -o "$archive" "https://github.com/Kitware/CMake/releases/download/v$version/cmake-$version-linux-x86_64.tar.gz"
+curl -fsSL -o "$archive" "https://github.com/Kitware/CMake/releases/download/$tag/cmake-${tag#v}-linux-x86_64.tar.gz"
 echo "$sha256  $archive" | sha256sum --check --quiet
 tar -xzf "$archive" -C /usr/local --strip-components=1
 rm "$archive"
