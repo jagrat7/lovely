@@ -190,6 +190,7 @@ void GLPlayer::render () const {
 
 	this->m_width = width;
 	this->m_height = height;
+	this->m_hasPicture = width > 0 && height > 0;
 	// reconfigure the texture
 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
 	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);

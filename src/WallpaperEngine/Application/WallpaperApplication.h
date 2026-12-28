@@ -9,6 +9,7 @@
 
 #include "WallpaperEngine/Application/ApplicationContext.h"
 #include "WallpaperEngine/Application/BootGuard.h"
+#include "WallpaperEngine/Application/Screens.h"
 #include "WallpaperEngine/Assets/AssetLocator.h"
 
 #include "WallpaperEngine/Render/CWallpaper.h"
@@ -24,7 +25,6 @@
 
 #include "WallpaperEngine/Api/CommandDispatcher.h"
 #include "WallpaperEngine/Api/CommandServer.h"
-#include "WallpaperEngine/Api/ShowRecord.h"
 #include "WallpaperEngine/Data/Model/Types.h"
 #include "WallpaperEngine/Media/MediaSource.h"
 
@@ -75,11 +75,11 @@ public:
     /** Whether a stop signal is waiting for dispatchSignals or was already handled */
     [[nodiscard]] bool stopRequested () const;
     void checkPropertyReload ();
-    [[nodiscard]] std::string resolveWallpaperLookupKey (const std::string& backgroundKey) const;
     /**
-     * @return Maps screens to loaded backgrounds
+     * @return What every screen shows and how it plays
      */
-    [[nodiscard]] const std::map<std::string, ProjectUniquePtr>& getBackgrounds () const;
+    [[nodiscard]] Screens& getScreens () { return this->m_screens; }
+    [[nodiscard]] const Screens& getScreens () const { return this->m_screens; }
     /**
      * @return The current application context
      */
@@ -91,16 +91,12 @@ public:
     [[nodiscard]] bool willRenderScene (const Render::Drivers::Output::OutputViewport* viewport) const;
     [[nodiscard]] double secondsSinceLastRender () const;
 
-    [[nodiscard]] glm::vec4 getColorCorrection () const { return this->m_colorCorrection; }
-    void setColorCorrection (const glm::vec4& cc);
-    [[nodiscard]] float getTimescale () const { return this->m_timescale; }
-    void setTimescale (float timescale);
     /**
      * Gets the output
      */
     [[nodiscard]] const WallpaperEngine::Render::Drivers::Output::Output& getOutput () const;
-    /** a screen left: any shared wallpaper it owned is handed to a remaining member */
-    void screenRemoved (const std::string& name);
+    /** A screen was plugged in or left */
+    void screensChanged ();
     /**
      * Sets the destination framebuffer for rendering. If not called, the default framebuffer will be used.
      */
@@ -139,10 +135,16 @@ private:
      */
     void initializeSubsystems ();
 
-    /**
-     * Loads projects based off the settings
-     */
-    void loadBackgrounds ();
+    /** Reads a wallpaper from disk and, once there is an output, builds it */
+    [[nodiscard]] Screens::Loader loader ();
+    /** Builds the wallpaper of a project already read; the caller holds the Screens::Scope of its look */
+    void buildWallpaper (LoadedWallpaper& loaded, const Look& look, const Screens::Screen& screen);
+    /** Screens::change with a GL context, and the memory the old wallpapers used given back */
+    std::expected<void, std::string> changeScreens (const Screens::Looks& looks, bool reload);
+    /** Changes the named screens, wallpapers kept where they can be; the refusal when select gave one */
+    std::expected<void, std::string> editScreens (
+	const std::expected<std::vector<std::string>, std::string>& names, const std::function<void (Look&)>& edit
+    );
     /**
      * Loads the given project
      *
@@ -150,16 +152,8 @@ private:
      * @return
      */
     [[nodiscard]] ProjectUniquePtr loadBackground (const std::string& bg);
-    /**
-     * Prepares all background's values and updates their properties if required
-     */
-    void setupProperties ();
-    /**
-     * Updates the properties for the given background based on the current context
-     *
-     * @param project
-     */
-    void setupPropertiesForProject (const Project& project);
+    /** Gives the project's properties the values this look overrides */
+    void setupPropertiesForProject (const Project& project, const std::map<std::string, std::string>& overrides);
     void setupBrowser ();
     /**
      * Construct the helper CLIENT if it does not exist yet. Costs a socket path and a
@@ -190,29 +184,15 @@ private:
     /** execute one validated command; may respond more than once (accepted, then done) */
     void handleApiCommand (int client, const Api::Command& command);
     [[nodiscard]] nlohmann::json apiStatus () const;
-    /** The id status reports as current: the shown one, else the first screen's background folder name. */
-    [[nodiscard]] std::string statusCurrentId () const;
-    /** The title of the first screen's loaded project, or of the default one; none while nothing is loaded. */
-    [[nodiscard]] std::optional<std::string> loadedTitle () const;
     /**
-     * The `show` verb: all-outputs hot swap. Resolves the id against the library roots,
-     * preflights it, acks, then rebuilds every screen through buildWallpapers so mirror
-     * groups stay shared (rebuilding per-screen by hand would silently clone the
-     * wallpaper per monitor). Evicts sole-owner texture cache entries between teardown
-     * and rebuild. On failure attempts to roll the previous background back.
+     * The `show` verb. Resolves the id against the library roots, preflights it, acks, then loads it for the
+     * screens the args name. On failure every screen keeps what it had.
      */
     void apiShow (int client, int64_t requestId, const std::string& backgroundId, const nlohmann::json& args);
-    /**
-     * The shared core of every wallpaper swap (apiShow, state restore): applies the
-     * per-show vocabulary from args, rebuilds all screens, rolls back on failure.
-     * The path must already be resolved+preflighted and a viewport made current.
-     * Returns why it failed instead of throwing.
-     */
-    std::expected<void, std::string> applyShowCore (const std::filesystem::path& path, const nlohmann::json& args);
-    /** the set-fit verb: writes the fit window of the wallpaper on screen and applies it live */
+    /** The args of a show that are for the whole engine: automute and the fullscreen policy */
+    void applyShowPolicy (const nlohmann::json& args);
+    /** the set-fit verb: moves the fit window of the wallpapers on screen, live */
     void apiSetFit (int client, int64_t requestId, const nlohmann::json& args);
-    /** hands the fit window to every wallpaper on screen; no rebuild */
-    void applyFitWindow ();
     /**
      * Runtime state persistence: in daemon mode the engine writes its own durable state (current show,
      * playback/audio/policy toggles) after every mutating verb and restores it on an idle daemon boot, so a service
@@ -256,7 +236,6 @@ private:
     /** id -> wallpaper directory, searching the lwe library then the Steam workshop; nullopt if absent */
     [[nodiscard]] static std::optional<std::filesystem::path>
     resolveLibraryBackground (const std::string& backgroundId);
-    void rebuildForCurrentBackgrounds ();
     /**
      * Takes an screenshot of the background and saves it to the specified path
      *
@@ -284,21 +263,12 @@ private:
     std::vector<std::size_t> buildPlaylistOrder (const ApplicationContext::PlaylistDefinition& definition);
     void ensureBrowserForProject (const Project& project);
     void ensureAudioForProject (const Project& project);
-    void buildWallpapers ();
-    /** SIGUSR2 toggle: pause on demand (test hook, also usable by a companion control surface) */
-    std::atomic<bool> m_manualPauseRequested = false;
+    /** Whether the loop should rest: something is fullscreen, or every screen is paused and shows its last frame */
+    [[nodiscard]] bool pauseWanted () const;
     bool makeAnyViewportCurrent () const;
 
     /** The application context that contains the current app settings */
     ApplicationContext& m_context;
-    /** Maps screens to backgrounds */
-    std::map<std::string, ProjectUniquePtr> m_backgrounds {};
-    /** The title status reports while the outputs are released and no project is loaded */
-    Api::ShownTitle m_shownTitle {};
-    /** The show on screen: id, UI id and args, persisted and reported by status */
-    Api::ShowRecord m_current {};
-    /** The fit window of the wallpaper on screen, from the show's fit arg or set-fit */
-    Api::Fit m_fit {};
     /** The --playlist rotations running, keyed by screen ("default" for the window) */
     std::map<std::string, ActivePlaylist> m_activePlaylists {};
 
@@ -306,33 +276,25 @@ private:
     std::unique_ptr<WallpaperEngine::Audio::AudioContext> m_audioContext = nullptr;
     std::unique_ptr<WallpaperEngine::Audio::Drivers::AudioDriver> m_audioDriver = nullptr;
     std::unique_ptr<WallpaperEngine::Audio::Drivers::Recorders::PlaybackRecorder> m_audioRecorder = nullptr;
+    /** The recorder in use before a wallpaper first asked to hear what is playing */
+    std::unique_ptr<WallpaperEngine::Audio::Drivers::Recorders::PlaybackRecorder> m_silentRecorder = nullptr;
     std::unique_ptr<WallpaperEngine::Render::RenderContext> m_renderContext = nullptr;
+    Screens m_screens;
     std::unique_ptr<WallpaperEngine::Api::CommandServer> m_commandServer = nullptr;
     const std::chrono::steady_clock::time_point m_startTime = std::chrono::steady_clock::now ();
     /** steady_clock tick count of the last serviced render, 0 until the first frame */
     std::atomic<int64_t> m_lastRender { 0 };
-    /** present-pass color correction (brightness, contrast, saturation, hue radians) */
-    glm::vec4 m_colorCorrection = { 1.0f, 1.0f, 1.0f, 0.0f };
-    /** animation speed factor applied to g_Time accumulation */
-    float m_timescale = 1.0f;
+    /** What a show that leaves these args out goes back to */
     struct {
-	int volume;
-	bool audioProcessing;
-	bool mouseEnabled;
 	bool automute;
 	FullscreenBehavior fullscreenBehavior;
-	std::map<std::string, WallpaperEngine::Render::WallpaperState::TextureUVsScaling> screenScalings;
-	std::map<std::string, TextureFlags> screenClamps;
-	glm::vec4 cc;
-	float timescale;
-    } m_showDefaults {};
+    } m_launchPolicy;
     std::chrono::steady_clock::time_point m_lastPing {};
     bool m_pingSeen = false;
     struct {
 	std::vector<std::string> names;
 	std::string behavior = "off"; /**< off | pause | stop */
 	bool pauseEngaged = false;
-	float prevTimescale = 1.0f;
 	std::chrono::steady_clock::time_point lastPoll {};
     } m_appCondition {};
     ReleaseReason m_releaseReason = ReleaseReason::Live;

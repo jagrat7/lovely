@@ -282,8 +282,6 @@ void WaylandOpenGLDriver::onLayerClose (Output::WaylandOutputViewport* viewport)
 	this->viewportInFocus = nullptr;
     }
 
-    this->getApp ().screenRemoved (viewport->name);
-
     // the same teardown the bench release path uses, so a pending frame callback and
     // the cursor objects go with the surfaces here too
     viewport->teardownSurfaces ();
@@ -303,6 +301,8 @@ void WaylandOpenGLDriver::onLayerClose (Output::WaylandOutputViewport* viewport)
 
     // reset the viewports
     this->getOutput ().reset ();
+
+    this->getApp ().screensChanged ();
 
     // finally free memory used by the viewport
     delete viewport;
@@ -418,6 +418,7 @@ void WaylandOpenGLDriver::onOutputAnnounced (Output::WaylandOutputViewport* view
 
     viewport->setupLS ();
     this->getOutput ().reset ();
+    this->getApp ().screensChanged ();
     // prime the frame-callback chain for the new surface; the keepalive is the backstop
     this->getApp ().update (viewport);
 }
@@ -573,12 +574,16 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
     }
 
     bool sceneRendered = false;
+    // a paused screen's surface keeps its last frame, unless the surface is new or was resized since
+    const auto needsFrame = [this] (const Output::WaylandOutputViewport& viewport) -> bool {
+	return !viewport.callbackInitialized || this->getApp ().getScreens ().needsFrame (viewport.name);
+    };
 
     if (!m_requestedExit) {
 	for (const auto& viewport : this->getOutput ().getViewports () | std::views::values) {
 	    auto* wlViewport = dynamic_cast<Output::WaylandOutputViewport*> (viewport);
 
-	    if (wlViewport == nullptr || !wlViewport->framePending) {
+	    if (wlViewport == nullptr || !wlViewport->framePending || !needsFrame (*wlViewport)) {
 		continue;
 	    }
 
@@ -598,6 +603,11 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
 
     if (!m_requestedExit && this->getApp ().secondsSinceLastRender () > 2.0) {
 	for (const auto& viewport : this->getOutput ().getViewports () | std::views::values) {
+	    if (const auto* wlViewport = dynamic_cast<Output::WaylandOutputViewport*> (viewport);
+		wlViewport != nullptr && !needsFrame (*wlViewport)) {
+		continue;
+	    }
+
 	    const bool scene = this->getApp ().willRenderScene (viewport);
 
 	    if (scene && !sceneRendered) {

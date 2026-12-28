@@ -12,12 +12,18 @@
 
 using namespace WallpaperEngine::Render;
 
+extern float g_Time;
+extern float g_TimeLast;
+
 CWallpaper::CWallpaper (
     const Wallpaper& wallpaperData, RenderContext& context, AudioContext& audioContext,
     const WallpaperState::TextureUVsScaling& scalingMode, const uint32_t& clampMode
 ) :
     ContextAware (context), FBOProvider (nullptr), m_wallpaperData (wallpaperData), m_audioContext (audioContext),
-    m_state (scalingMode, clampMode) {
+    m_state (scalingMode, clampMode), m_audioVolume (context.getApp ().getContext ().settings.audio.volume) {
+    // the parts built next may read the clock
+    g_Time = g_TimeLast = 0.0f;
+
     // generate the VAO to stop opengl from complaining
     glGenVertexArrays (1, &this->m_vaoBuffer);
     glBindVertexArray (this->m_vaoBuffer);
@@ -251,8 +257,11 @@ void CWallpaper::render (
     if (needsSceneRender) {
 	// Screen-anchored text reads the crop while the scene renders
 	this->updateUVs (this->m_spanInfo.has_value () ? this->m_spanInfo->totalBounds : viewport, vflip);
+	g_TimeLast = this->m_timeDrawn;
+	g_Time = this->m_timeDrawn = this->m_time;
 	this->renderFrame (sceneViewport);
 	this->m_lastRenderedFrame = currentFrame;
+	this->m_framesDrawn++;
     }
 #if !NDEBUG
     glPopDebugGroup ();
@@ -349,7 +358,7 @@ void CWallpaper::render (
 
     glUniform1i (this->g_Texture0, 0);
     {
-	const auto cc = this->getContext ().getApp ().getColorCorrection ();
+	const auto& cc = this->m_colorCorrection;
 	glUniform4f (this->g_CC, cc.x, cc.y, cc.z, cc.w);
 	static const float srgbOut
 	    = (getenv ("LWE_SRGBALBEDO") != nullptr || getenv ("LWE_SRGBALL") != nullptr) ? 1.0f : 0.0f;
@@ -387,11 +396,19 @@ void CWallpaper::render (
 #endif /* !NDEBUG */
 }
 
-void CWallpaper::setPause (bool newState) { }
+void CWallpaper::tick (const float seconds) {
+    if (!this->m_paused) {
+	this->m_time += seconds * this->m_playbackSpeed;
+    }
+}
 
-void CWallpaper::setPlaybackSpeed (float speed) { }
+void CWallpaper::setPause (bool newState) { this->m_paused = newState; }
 
-void CWallpaper::setAudioVolume (int volume) { }
+void CWallpaper::setPlaybackSpeed (float speed) { this->m_playbackSpeed = speed; }
+
+void CWallpaper::setAudioVolume (int volume) { this->m_audioVolume = volume; }
+
+void CWallpaper::setColorCorrection (const glm::vec4& cc) { this->m_colorCorrection = cc; }
 
 void CWallpaper::setupFramebuffers () {
     const glm::vec2 capped

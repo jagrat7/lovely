@@ -33,6 +33,7 @@ public:
     [[nodiscard]] int getHeight () const override { return this->m_height; }
 
     void setSize (int width, int height);
+    [[nodiscard]] bool hasPicture () const override { return this->m_frameGeneration != 0; }
     void notifyPropertyChanged (const std::string& key);
 
 protected:

@@ -92,7 +92,7 @@ public:
      */
     [[nodiscard]] bool isRepeat () const;
     /**
-     * @param volume Per-object linear playback gain 0..1
+     * @param volume Linear playback gain 0..1: the object's own and its wallpaper's
      */
     void setVolume (float volume);
     [[nodiscard]] float getVolume () const;
@@ -183,7 +183,7 @@ private:
     SDL_mutex* m_codecMutex = nullptr;
     /** Repeat enabled? */
     bool m_repeat = false;
-    /** Per-object linear playback gain 0..1 (authored sound.volume) */
+    /** Linear playback gain 0..1 */
     std::atomic<float> m_volume = 1.0f;
     /** The codec context that contains the original audio format information */
     AVCodecContext* m_context = nullptr;

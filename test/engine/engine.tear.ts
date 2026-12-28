@@ -1,95 +1,174 @@
 import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
-import { Engine, type Reply } from "./engine.ts";
+import { Engine, type Reply, SCREENS, type ScreenName, type ScreenStatus, type Status } from "./engine.ts";
 
-type Act =
+type Act = { screens?: ScreenName[] } & (
   | { op: "volume"; value: number }
   | { op: "speed"; value: number }
   | { op: "mouse" | "audio" | "pause"; on: boolean }
+  | { op: "zoom"; value: number }
   | { op: "show"; id: string; volume?: number }
   | { op: "show-missing" }
-  | { op: "restart" };
+  | { op: "clear" }
+  | { op: "unknown-screen" }
+  | { op: "restart" }
+);
 
-/** What a client that sent these commands expects `status` to say. */
-interface Expected {
+/** What a client that sent these commands expects `status` to say about a screen. */
+interface Screen {
   volume: number;
   speed: number;
   mouse: boolean;
   audio: boolean;
+  zoom: number;
   paused: boolean;
   shown: string;
 }
 
+interface Expected {
+  screens: Record<ScreenName, Screen>;
+  /** The fields from before `screens`: the first screen's, and paused only when all are */
+  first: Screen;
+}
+
 // what the engine starts with, and what a `show` that leaves a setting out goes back to
-const LAUNCH = { volume: 15, speed: 1, mouse: true, audio: true };
+const LAUNCH = { volume: 15, speed: 1, mouse: true, audio: true, zoom: 1 };
+
+const REFUSED = ["show-missing", "unknown-screen"];
 
 const perform = (engine: Engine, a: Act): Promise<Reply> => {
+  const send = (cmd: string, args: Record<string, unknown> = {}) =>
+    engine.send(cmd, a.screens ? { ...args, screens: a.screens } : args);
   switch (a.op) {
     case "volume":
-      return engine.send("set-volume", { volume: a.value });
+      return send("set-volume", { volume: a.value });
     case "speed":
-      return engine.send("set-speed", { speed: a.value });
+      return send("set-speed", { speed: a.value });
     case "mouse":
-      return engine.send("set-mouse", { enabled: a.on });
+      return send("set-mouse", { enabled: a.on });
     case "audio":
-      return engine.send("set-audio", { enabled: a.on });
+      return send("set-audio", { enabled: a.on });
+    case "zoom":
+      return send("set-fit", { zoom: a.value });
     case "pause":
-      return engine.send(a.on ? "pause" : "resume");
+      return send(a.on ? "pause" : "resume");
     case "show":
-      return engine.send("show", { id: a.id, ...(a.volume === undefined ? {} : { volume: a.volume }) });
+      return send("show", { id: a.id, ...(a.volume === undefined ? {} : { volume: a.volume }) });
     case "show-missing":
-      return engine.send("show", { id: "not-installed" });
+      return send("show", { id: "not-installed" });
+    case "clear":
+      return send("clear");
+    case "unknown-screen":
+      return engine.send("clear", { screens: [SCREENS[0], "DP-9"] });
     case "restart":
       return engine.restart();
   }
 };
 
-const engine = host<Engine, Act, { ok: boolean }, Expected>({
+const expected = (s: Status): Expected => {
+  const screens = {} as Record<ScreenName, Screen>;
+  for (const name of SCREENS) {
+    const { volume, speed, mouse, audio_processing, fit, paused, id } = s.screens[name];
+    screens[name] = { volume, speed, mouse, audio: audio_processing, zoom: fit.zoom, paused, shown: id };
+  }
+  const first = {
+    volume: s.volume,
+    speed: s.speed,
+    mouse: s.mouse,
+    audio: s.audio_processing,
+    zoom: s.fit.zoom,
+    paused: s.manual_pause,
+    shown: s.current.id,
+  };
+  return { screens, first };
+};
+
+interface Outcome {
+  ok: boolean;
+  /** The screens whose wallpaper was loaded again or taken away by the command */
+  reloaded: ScreenName[];
+  /** Whether screens share one wallpaper that cannot play the way both ask */
+  torn: boolean;
+}
+
+const engine = host<Engine, Act, Outcome, Expected>({
   open: () => Engine.open(),
-  act: async (app, a) => ({ ok: (await perform(app, a)).ok }),
-  observe: async (app) => {
-    const s = await app.status();
-    return {
-      volume: s.volume,
-      speed: s.speed,
-      mouse: s.mouse,
-      audio: s.audio_processing,
-      paused: s.manual_pause,
-      shown: s.current.id,
-    };
+  act: async (app, a) => {
+    const before = await app.status();
+    const { ok } = await perform(app, a);
+    const after = await app.status();
+    const [one, two] = SCREENS.map((name) => after.screens[name]) as [ScreenStatus, ScreenStatus];
+    const torn = one.load !== 0 && one.load === two.load
+      && (one.speed !== two.speed || one.mouse !== two.mouse || one.audio_processing !== two.audio_processing);
+    return { ok, reloaded: SCREENS.filter((name) => before.screens[name].load !== after.screens[name].load), torn };
   },
+  observe: async (app) => expected(await app.status()),
   close: (app) => app.close(),
 });
 
+const SETTINGS: Act[] = [
+  { op: "volume", value: 0 },
+  { op: "volume", value: 64 },
+  { op: "speed", value: 0.5 },
+  { op: "mouse", on: false },
+  { op: "mouse", on: true },
+  { op: "audio", on: false },
+  { op: "zoom", value: 1.5 },
+  { op: "pause", on: true },
+  { op: "pause", on: false },
+];
+const WALLPAPERS: Act[] = [
+  { op: "show", id: "gif" },
+  { op: "show", id: "mp4", volume: 40 },
+  { op: "clear" },
+];
+
 export default test<Act, Expected, { engine: typeof engine }>({
   id: "engine-keeps-its-settings",
-  maxSteps: 8,
+  maxSteps: 10,
   hosts: { engine },
-  state: () => ({ ...LAUNCH, paused: false, shown: "" }),
-  choices: (): Choice<Act>[] => [
-    choice<Act>({ op: "volume", value: 0 }),
-    choice<Act>({ op: "volume", value: 64 }),
-    choice<Act>({ op: "speed", value: 0.5 }),
-    choice<Act>({ op: "mouse", on: false }),
-    choice<Act>({ op: "mouse", on: true }),
-    choice<Act>({ op: "audio", on: false }),
-    choice<Act>({ op: "pause", on: true }),
-    choice<Act>({ op: "pause", on: false }),
-    choice<Act>({ op: "show", id: "gif" }, 2),
-    choice<Act>({ op: "show", id: "mp4", volume: 40 }, 2),
-    choice<Act>({ op: "show-missing" }),
-    choice<Act>({ op: "restart" }, 3),
-  ],
+  state: () => {
+    const idle = { ...LAUNCH, paused: false, shown: "" };
+    return { screens: { "HEADLESS-1": { ...idle }, "HEADLESS-2": { ...idle } }, first: { ...idle } };
+  },
+  choices: (): Choice<Act>[] => {
+    const everywhere = [undefined, ...SCREENS.map((name) => [name])];
+    const each = (acts: Act[], weight: number) =>
+      acts.flatMap((a) => everywhere.map((screens) => choice<Act>(screens ? { ...a, screens } : a, weight)));
+    return [
+      ...each(SETTINGS, 1),
+      ...each(WALLPAPERS, 2),
+      ...each([{ op: "show-missing" }], 1),
+      choice<Act>({ op: "unknown-screen" }),
+      choice<Act>({ op: "restart" }, 8),
+    ];
+  },
   act(w, a) {
-    if (a.op === "volume") w.state.volume = a.value;
-    else if (a.op === "speed") w.state.speed = a.value;
-    else if (a.op === "mouse") w.state.mouse = a.on;
-    else if (a.op === "audio") w.state.audio = a.on;
-    else if (a.op === "pause") w.state.paused = a.on;
-    else if (a.op === "show") Object.assign(w.state, LAUNCH, { shown: a.id }, a.volume === undefined ? {} : { volume: a.volume });
+    for (const name of a.screens ?? SCREENS) {
+      const s = w.state.screens[name];
+      if (a.op === "volume") s.volume = a.value;
+      else if (a.op === "speed") s.speed = a.value;
+      else if (a.op === "mouse") s.mouse = a.on;
+      else if (a.op === "audio") s.audio = a.on;
+      else if (a.op === "zoom") s.zoom = a.value;
+      else if (a.op === "pause") s.paused = a.on;
+      else if (a.op === "clear") s.shown = "";
+      else if (a.op === "show") Object.assign(s, LAUNCH, { shown: a.id }, a.volume === undefined ? {} : { volume: a.volume });
+    }
+    w.state.first = { ...w.state.screens[SCREENS[0]], paused: SCREENS.every((name) => w.state.screens[name].paused) };
     w.hosts.engine.send(a);
   },
   reply(_w, sent, reply) {
-    expect((reply as { ok: boolean }).ok, "only-a-missing-wallpaper-is-refused").toEqual(sent.action.op !== "show-missing");
+    const { ok, reloaded, torn } = reply as Outcome;
+    const a = sent.action;
+    expect(ok, "only-what-does-not-exist-is-refused").toEqual(!REFUSED.includes(a.op));
+    expect(torn, "screens-share-only-what-plays-the-same").toEqual(false);
+    if (a.op === "restart") return;
+    // a setting for one of two screens that share a wallpaper gives that screen its own; no other setting reloads
+    const may: readonly ScreenName[] =
+      a.op === "show" || a.op === "clear" ? (a.screens ?? SCREENS)
+      : a.op === "speed" || a.op === "mouse" || a.op === "audio" ? (a.screens ?? [])
+      : [];
+    expect(reloaded.filter((name) => !may.includes(name)), "no-other-screen-reloads").toEqual([]);
   },
   check(w) {
     expect(w.snapshots.engine, "status-matches-the-commands").toEqual(w.state);
