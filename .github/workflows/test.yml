@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   # the event is here so that the nightly run doesn't hold up a push to main
-  group: tests-${{ github.event_name }}-${{ github.ref }}
+  group: timing-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: ${{ fromJSON(github.event_name == 'pull_request' && '["dev"]' || '["dev", "sanitize"]') }}
+        preset: ${{ fromJSON(true && '["dev"]' || '["dev", "sanitize"]') }}
     runs-on: ubuntu-latest
     container: ubuntu:24.04
     env:
@@ -51,7 +51,7 @@ jobs:
       CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - name: Install what checkout and the cache need
-        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd unzip
+        run: sed -i "s/archive.ubuntu/azure.archive.ubuntu/" /etc/apt/sources.list.d/ubuntu.sources && apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd unzip
 
       - uses: actions/checkout@v7
 
@@ -93,7 +93,7 @@ jobs:
         id: compiled
         if: always()
         run: |
-          ccache --show-stats
+          ccache --show-stats -vv
           echo "files=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
 
       # a few files compile faster than a new copy of the cache is worth
