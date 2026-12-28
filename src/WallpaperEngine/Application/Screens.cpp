@@ -88,10 +88,15 @@ void applyPlayback (Look& look, const nlohmann::json& saved) {
 
 bool Look::Build::operator== (const Build& other) const {
     return this->path == other.path && this->scaling == other.scaling && this->clamp == other.clamp
-	&& this->properties == other.properties && this->quality.ssfactor == other.quality.ssfactor
+	&& this->nearest == other.nearest && this->properties == other.properties
+	&& this->quality.ssfactor == other.quality.ssfactor
 	&& this->quality.clampComposites == other.quality.clampComposites
 	&& this->quality.texcomp == other.quality.texcomp && this->quality.texdetail == other.quality.texdetail
 	&& this->skipEffects == other.skipEffects && this->particles == other.particles;
+}
+
+uint32_t Look::Build::textureFlags () const {
+    return this->clamp | (this->nearest ? TextureFlags_NoInterpolation : TextureFlags_NoFlags);
 }
 
 void Look::setSpeed (const float speed) { this->run.speed = std::clamp (speed, 0.0f, 20.0f); }
@@ -141,6 +146,10 @@ Look Look::shown (const Look& launch, const std::filesystem::path& path, const n
 
     if (args.contains ("clamp")) {
 	next.build.clamp = clampFromName (args["clamp"].get<std::string> ());
+    }
+
+    if (args.contains ("filter")) {
+	next.build.nearest = args["filter"] == "nearest";
     }
 
     next.color = args.contains ("color") ? Api::colorFromHex (args["color"].get<std::string> ()) : std::nullopt;
@@ -215,6 +224,7 @@ Screens::Screens (ApplicationContext& context) : m_context (context) {
     Look launch;
     launch.build.scaling = settings.render.window.scalingMode;
     launch.build.clamp = settings.render.window.clamp;
+    launch.build.nearest = settings.render.window.nearest;
     launch.padding = settings.render.window.padding;
     launch.build.properties = general.properties;
     launch.build.quality = settings.render.quality;
@@ -264,6 +274,10 @@ Screens::Screens (ApplicationContext& context) : m_context (context) {
 		build.clamp = it->second;
 	    }
 
+	    if (const auto it = general.screenNearest.find (name); it != general.screenNearest.end ()) {
+		build.nearest = it->second;
+	    }
+
 	    if (const auto it = general.screenPaddings.find (name); it != general.screenPaddings.end ()) {
 		launched.padding = it->second;
 	    }
@@ -277,6 +291,7 @@ Screens::Screens (ApplicationContext& context) : m_context (context) {
 	    auto& launched = add (SPAN_PREFIX + group.screens.front (), group.screens, true, group.background).launch;
 	    launched.build.scaling = group.scaling;
 	    launched.build.clamp = group.clamp;
+	    launched.build.nearest = group.nearest;
 	    launched.padding = group.padding;
 	}
     }
@@ -642,6 +657,7 @@ nlohmann::json Screens::status () const {
 	entry["paused"] = screen.paused;
 	entry["scaling"] = scalingName (look.build.scaling);
 	entry["clamp"] = clampName (look.build.clamp);
+	entry["filter"] = look.build.nearest ? "nearest" : "linear";
 	entry["padding_color"] = Api::colorToHex (look.padding);
 	entry["color"] = look.color.has_value () ? Api::colorToHex (*look.color) : "";
 	entry["connected"] = this->m_outputs.contains (name);

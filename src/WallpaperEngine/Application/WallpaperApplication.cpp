@@ -1101,7 +1101,7 @@ void WallpaperApplication::buildWallpaper (LoadedWallpaper& loaded, const Look& 
 
     loaded.wallpaper = WallpaperEngine::Render::CWallpaper::fromWallpaper (
 	*loaded.project->wallpaper, *this->m_renderContext, *this->m_audioContext, this->m_webHelper.get (),
-	look.build.scaling, look.build.clamp
+	look.build.scaling, look.build.textureFlags ()
     );
 
     if (const auto bounds = this->spanBounds (screen); bounds.has_value ()) {
@@ -1176,7 +1176,9 @@ void WallpaperApplication::drawStill (Render::Drivers::Output::OutputViewport* v
 	    const auto uvs = bounds.has_value ()
 		? state.getSpanUVs (*bounds, viewport->globalPosition, viewport->logicalSize)
 		: state.getTextureUVs ();
-	    Render::drawStillPicture (picture, uvs, look.build.clamp, look.padding, look.cc, pixels, width, height);
+	    Render::drawStillPicture (
+		picture, uvs, look.build.textureFlags (), look.padding, look.cc, pixels, width, height
+	    );
 	    screen->frames++;
 	});
     } catch (const std::exception& e) {

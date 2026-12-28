@@ -11,7 +11,8 @@ namespace WallpaperEngine::Render {
 /**
  * Draws the picture on the CPU as CWallpaper's present pass draws one on the GPU: `window` is the
  * part of the picture on screen, `clamp` fills what lies outside it, with the color `padding` where
- * that is a border, and `colorCorrection` comes last.
+ * that is a border, and `colorCorrection` comes last. With TextureFlags_NoInterpolation in `clamp`
+ * the picture's pixels stay sharp.
  *
  * @param out width x height pixels, one 0xFFRRGGBB each
  */

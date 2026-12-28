@@ -229,6 +229,7 @@ private:
     GLint g_CC = GL_NONE;
     GLint g_SrgbOut = GL_NONE;
     GLint g_Border = GL_NONE;
+    GLint g_Nearest = GL_NONE;
     GLint g_Padding = GL_NONE;
     /** The framebuffer to draw the background to */
     GLuint m_destFramebuffer = GL_NONE;

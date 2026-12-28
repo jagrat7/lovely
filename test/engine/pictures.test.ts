@@ -85,6 +85,7 @@ const corner = (picture: Buffer) => PNG.sync.read(picture).data.toString("hex", 
 test("the command line takes a plain color and a padding color", async () => {
   expect(corner(await draw("#c04020"))).toBe("c04020");
   const photo = join(HERE, "files", "photo.jpg");
+  await expect(draw(photo, ["--filter", "cubic"])).rejects.toThrow("cubic");
   expect(corner(await draw(photo, ["--scaling", "fit", "--padding-color", "#1e2a3b"]))).toBe("1e2a3b");
   expect(corner(await draw(photo, ["--scaling", "fit", "--padding-color", "#1e2a3b", "--edge", "extend"]))).not.toBe("1e2a3b");
   for (const flags of [["#c0402"], ["--padding-color", "blue", photo]]) {
@@ -136,6 +137,45 @@ describe("a still picture on a screen", () => {
       }, 60_000);
     }
   }
+
+  const colors = ({ data }: PNG) =>
+    new Set(Array.from({ length: data.length / 4 }, (_, i) => data.toString("hex", 4 * i, 4 * i + 3)));
+
+  // the file is six by five pixels, so every one of them is large on the screen
+  for (const [name, args] of Object.entries({
+    filled: { scaling: "fill" },
+    zoomed: { scaling: "fit", clamp: "border", fit: { zoom: 1.3, pan_x: 0.4, pan_y: -0.3 } },
+    tiled: { scaling: "fit", clamp: "repeat", fit: { zoom: 1, pan_x: 0.3, pan_y: 0 } },
+  })) {
+    test.skipIf(!Bun.which("grim"))(`keeps sharp pixels where OpenGL has them, ${name}`, async () => {
+      const show = { ...args, path: engine.file("pixels.png") };
+      await drawn("show", { ...show, filter: "nearest" });
+      const still = look();
+      await drawn("set-overlay", { text: " " });
+      const opengl = look();
+      await drawn("set-overlay", { text: "" });
+      for (const i of SCREENS.keys()) {
+        expect(difference(opengl[i]!, still[i]!).changed).toBe(0);
+        expect(colors(still[i]!).size).toBeLessThanOrEqual(6);
+      }
+      expect((await engine.status()).screens[ONE].filter).toBe("nearest");
+      await drawn("show", show);
+      for (const screen of look()) expect(colors(screen).size).toBeGreaterThan(6);
+    }, 60_000);
+  }
+
+  test.skipIf(!Bun.which("grim"))("a large photo and an animated picture take sharp pixels too", async () => {
+    await send("show", { path: engine.file("large.png"), filter: "nearest", scaling: "stretch" });
+    const still = await until("the photo", () => (share(look()[0]!, "#000000") === 0 && look()) || undefined);
+    await drawn("set-overlay", { text: " " });
+    await looksLike("the same photo", (screens) => screens.every((screen, i) => difference(still[i]!, screen).changed === 0));
+    await send("set-overlay", { text: "" });
+    for (const [filter, blended] of [["nearest", false], ["linear", true]] as const) {
+      await send("show", { path: engine.file("moving.gif"), filter });
+      await looksLike(`${filter} pixels`, (screens) =>
+        screens.every((screen) => share(screen, "#000000") < 0.5 && colors(screen).size > 6 === blended));
+    }
+  }, 60_000);
 
   /** How many pixels are this color, as part of the whole screen */
   const share = ({ data, width, height }: PNG, color: string) => {

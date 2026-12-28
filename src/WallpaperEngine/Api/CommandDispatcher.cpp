@@ -173,6 +173,10 @@ std::string validateShowArgs (const json& args) {
 	}
     }
 
+    if (args.contains ("filter") && args["filter"] != "linear" && args["filter"] != "nearest") {
+	return "args.filter must be one of linear/nearest";
+    }
+
     for (const auto* key : { "color", "padding_color" }) {
 	if (args.contains (key)
 	    && (!args[key].is_string () || !colorFromHex (args[key].get<std::string> ()).has_value ())) {

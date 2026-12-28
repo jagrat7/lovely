@@ -355,6 +355,7 @@ void ApplicationContext::loadSettingsFromArgv () {
 	    this->settings.general.screenScalings[lastScreen] = this->settings.render.window.scalingMode;
 	    this->settings.general.screenClamps[lastScreen] = this->settings.render.window.clamp;
 	    this->settings.general.screenPaddings[lastScreen] = this->settings.render.window.padding;
+	    this->settings.general.screenNearest[lastScreen] = this->settings.render.window.nearest;
 	})
 	.append ();
     backgroundGroup.add_argument ("--screen-span", "--span")
@@ -399,6 +400,7 @@ void ApplicationContext::loadSettingsFromArgv () {
 	    group.scaling = this->settings.render.window.scalingMode;
 	    group.clamp = this->settings.render.window.clamp;
 	    group.padding = this->settings.render.window.padding;
+	    group.nearest = this->settings.render.window.nearest;
 	    this->settings.general.spanGroups.push_back (std::move (group));
 	    // set lastScreen to a synthetic name so --bg/--scaling/--clamp can target this group
 	    lastScreen = "span:" + value;
@@ -505,6 +507,16 @@ void ApplicationContext::loadSettingsFromArgv () {
 	    }
 
 	    place (this->settings.general.screenClamps, &SpanGroup::clamp, this->settings.render.window.clamp, flags);
+	})
+	.append ();
+    backgroundGroup.add_argument ("--filter")
+	.help ("How the wallpaper's pixels are enlarged, blended or sharp; placed like --scaling")
+	.choices ("linear", "nearest")
+	.action ([this, place] (const std::string& value) -> void {
+	    place (
+		this->settings.general.screenNearest, &SpanGroup::nearest, this->settings.render.window.nearest,
+		value == "nearest"
+	    );
 	})
 	.append ();
     backgroundGroup.add_argument ("--padding-color")

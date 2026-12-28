@@ -13,7 +13,7 @@ public:
 
     [[nodiscard]] int getWidth () const override;
     [[nodiscard]] int getHeight () const override;
-    /** no larger than it takes to fill the largest screen */
+    /** no larger than it takes to fill the largest screen, unless its own pixels are to be seen */
     [[nodiscard]] glm::vec2 clampToCap (glm::vec2 size) const override;
 
 protected:

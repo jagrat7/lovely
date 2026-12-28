@@ -388,7 +388,8 @@ starting value for the screens named after it.
 
 `--padding-color "#1e2a3b"` colors what the wallpaper leaves empty, as with
 `--scaling fit`. It is placed like `--edge` and sets `--edge blank`. A color can
-also be the wallpaper itself: `--wallpaper "#1e2a3b"`.
+also be the wallpaper itself: `--wallpaper "#1e2a3b"`. `--filter nearest`, placed
+the same way, keeps the pixels of pixel art sharp.
 
 `--fullscreen keep`, `pause` or `stop` sets what happens while a game or app is
 fullscreen: keep playing, pause, or stop and free the screens (stop frees the

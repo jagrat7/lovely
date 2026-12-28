@@ -91,6 +91,7 @@ public:
 	    = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::DefaultUVs;
 	TextureFlags clamp = TextureFlags_ClampUVs;
 	uint32_t padding = 0;
+	bool nearest = false;
     };
 
     struct {
@@ -122,6 +123,8 @@ public:
 	    std::map<std::string, TextureFlags> screenClamps;
 	    /** The color around the wallpaper on different screens, 0xRRGGBB */
 	    std::map<std::string, uint32_t> screenPaddings;
+	    /** Which screens keep the wallpaper's pixels sharp instead of blending them */
+	    std::map<std::string, bool> screenNearest;
 	    /** Playlists selected per screen */
 	    std::map<std::string, PlaylistDefinition> screenPlaylists;
 	    /** Playlist used in window mode */
@@ -172,6 +175,7 @@ public:
 		glm::ivec4 geometry;
 		TextureFlags clamp;
 		uint32_t padding;
+		bool nearest;
 		WallpaperEngine::Render::WallpaperState::TextureUVsScaling scalingMode;
 	    } window;
 
@@ -244,6 +248,7 @@ public:
             .screenScalings = {},
             .screenClamps = {},
             .screenPaddings = {},
+            .screenNearest = {},
             .screenPlaylists = {},
             .defaultPlaylist = std::nullopt,
             .spanGroups = {},
@@ -267,6 +272,7 @@ public:
                 .geometry = {},
                 .clamp = TextureFlags_ClampUVs,
                 .padding = 0,
+                .nearest = false,
                 .scalingMode = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::DefaultUVs,
             },
             .wayland = {

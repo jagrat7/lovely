@@ -205,6 +205,25 @@ TEST_CASE ("a picture whose pixels were dropped reads its file again", "[picture
     CHECK_THROWS (look (*picture));
 }
 
+TEST_CASE ("sharp pixels are copied, never blended", "[picture]") {
+    const auto picture = open (file ("pixels.png"));
+    std::vector<uint32_t> pixels (60 * 50);
+    const auto draw = [&] (const WallpaperEngine::Render::WallpaperState::TextureUVs& window, const uint32_t clamp) {
+	drawStillPicture (
+	    *picture, window, clamp | TextureFlags_NoInterpolation, 0, { 1.0f, 1.0f, 1.0f, 0.0f }, pixels, 60, 50
+	);
+	return sample (pixels, 60);
+    };
+
+    // six by five pixels, on ten times as many
+    CHECK (draw ({ 0.0f, 1.0f, 0.0f, 1.0f }, TextureFlags_ClampUVs) == "rgbyrgybw.wbrw.g.wg.r.b.bw.g.w");
+    CHECK (pixels[9] == RED);
+    CHECK (pixels[10] == GREEN);
+    // one pixel to the right, and what fills the column that leaves
+    CHECK (draw ({ -1.0f / 6, 5.0f / 6, 0.0f, 1.0f }, TextureFlags_ClampUVsBorder) == ".rgbyr.ybw.w.rw.g..g.r.b.bw.g.");
+    CHECK (draw ({ -1.0f / 6, 5.0f / 6, 0.0f, 1.0f }, TextureFlags_NoFlags) == "grgbyrbybw.wwrw.g..g.r.bwbw.g.");
+}
+
 TEST_CASE ("a still picture is placed and corrected like one OpenGL draws", "[picture]") {
     const auto picture = open (file ("photo.bmp"));
     std::vector<uint32_t> pixels (80 * 20);

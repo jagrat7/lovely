@@ -46,7 +46,8 @@ glm::vec2 CPicture::clampToCap (const glm::vec2 size) const {
     const glm::vec2 screen (this->getContext ().getOutput ().largestScreenSize ());
     GLint largest = 0;
     glGetIntegerv (GL_MAX_TEXTURE_SIZE, &largest);
-    const float fill = std::min (1.0f, std::max (screen.x / size.x, screen.y / size.y));
+    const bool sharp = (this->getState ().getClampingMode () & TextureFlags_NoInterpolation) != 0;
+    const float fill = sharp ? 1.0f : std::min (1.0f, std::max (screen.x / size.x, screen.y / size.y));
     return glm::clamp (glm::ceil (size * fill), 1.0f, static_cast<float> (largest));
 }
 

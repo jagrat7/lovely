@@ -35,6 +35,10 @@ const char* engineHelpText () {
                                         inherited the same way as --scaling. Default extend. Takes
                                         extend | blank | tile; the old values clamp | border |
                                         repeat still work.
+  --filter <linear|nearest>             How a wallpaper smaller than the screen is enlarged: linear
+                                        blends its pixels, nearest keeps them sharp, for pixel art.
+                                        Placed and inherited the same way as --scaling. Default
+                                        linear.
   --padding-color <"#rrggbb">           The color of what the wallpaper leaves empty on the screen,
                                         as with --scaling fit; placed and inherited the same way as
                                         --scaling. Sets --edge blank, the only one that leaves

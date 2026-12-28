@@ -32,12 +32,16 @@ struct Look {
 	std::filesystem::path path;
 	Render::WallpaperState::TextureUVsScaling scaling = Render::WallpaperState::TextureUVsScaling::DefaultUVs;
 	TextureFlags clamp = TextureFlags_ClampUVs;
+	/** Keeps the pixels of the wallpaper sharp on a larger screen instead of blending them */
+	bool nearest = false;
 	std::map<std::string, std::string> properties;
 	decltype (ApplicationContext::settings.render.quality) quality;
 	std::vector<int> skipEffects;
 	bool particles = true;
 
 	bool operator== (const Build& other) const;
+	/** The clamp and the filter in one value */
+	[[nodiscard]] uint32_t textureFlags () const;
     } build;
 
     /** The settings a wallpaper reads while it runs, so screens can only share one that agree on them */

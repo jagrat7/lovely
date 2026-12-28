@@ -124,38 +124,42 @@ void CWallpaper::setupShaders () {
     const GLuint fragmentShaderID = glCreateShader (GL_FRAGMENT_SHADER);
 
     // give shader's source code to OpenGL to be compiled
-    sourcePointer = "#version 330\n"
-		    "precision highp float;\n"
-		    "uniform sampler2D g_Texture0;\n"
-		    "uniform vec4 g_CC;\n" // x=brightness y=contrast z=saturation w=hue(radians)
-		    "uniform float g_SrgbOut;\n"
-		    "uniform bool g_Border;\n"
-		    "uniform vec3 g_Padding;\n"
-		    "in vec2 v_TexCoord;\n"
-		    "out vec4 out_FragColor;\n"
-		    "void main () {\n"
-		    "vec2 uv = v_TexCoord;\n"
-		    // the smooth filter would mix the border into the edge of the wallpaper
-		    "vec2 edge = 0.5 / vec2 (textureSize (g_Texture0, 0));\n"
-		    "if (g_Border) { uv = clamp (uv, edge, 1.0 - edge); }\n"
-		    "vec4 src = texture (g_Texture0, uv);\n"
-		    "if (g_Border && (any (lessThan (v_TexCoord, vec2 (0.0)))\n"
-		    "    || any (greaterThan (v_TexCoord, vec2 (1.0))))) { src = vec4 (g_Padding, 1.0); }\n"
-		    "vec3 c = src.rgb;\n"
-		    "c *= g_CC.x;\n" // brightness
-		    "c = (c - 0.5) * g_CC.y + 0.5;\n" // contrast around mid-grey
-		    "if (g_CC.w != 0.0) {\n" // hue rotation
-		    "  float s = sin(g_CC.w), co = cos(g_CC.w);\n"
-		    "  mat3 hue = mat3(0.299,0.587,0.114, 0.299,0.587,0.114, 0.299,0.587,0.114)\n"
-		    "           + co * mat3(0.701,-0.587,-0.114, -0.299,0.413,-0.114, -0.299,-0.587,0.886)\n"
-		    "           + s  * mat3(0.168,0.330,-0.497, -0.328,0.035,0.292, 1.250,-1.050,-0.203);\n"
-		    "  c = c * hue;\n"
-		    "}\n"
-		    "float l = dot(c, vec3(0.299,0.587,0.114));\n" // saturation
-		    "c = mix(vec3(l), c, g_CC.z);\n"
-		    "if (g_SrgbOut > 0.5) { c = pow(max(c, vec3(0.0)), vec3(1.0/2.2)); }\n"
-		    "out_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);\n"
-		    "}";
+    sourcePointer
+	= "#version 330\n"
+	  "precision highp float;\n"
+	  "uniform sampler2D g_Texture0;\n"
+	  "uniform vec4 g_CC;\n" // x=brightness y=contrast z=saturation w=hue(radians)
+	  "uniform float g_SrgbOut;\n"
+	  "uniform bool g_Border;\n"
+	  "uniform bool g_Nearest;\n"
+	  "uniform vec3 g_Padding;\n"
+	  "in vec2 v_TexCoord;\n"
+	  "out vec4 out_FragColor;\n"
+	  "void main () {\n"
+	  "vec2 uv = v_TexCoord;\n"
+	  // the smooth filter would mix the border into the edge of the wallpaper
+	  "vec2 size = vec2 (textureSize (g_Texture0, 0));\n"
+	  "if (g_Border) { uv = clamp (uv, 0.5 / size, 1.0 - 0.5 / size); }\n"
+	  // the middle of a pixel is not blended with its neighbours; StillPicture's nearestAxis picks the same one
+	  "if (g_Nearest) { uv = (floor (uv * size + 1.0 / 512.0) + 0.5) / size; }\n"
+	  "vec4 src = g_Nearest ? textureLod (g_Texture0, uv, 0.0) : texture (g_Texture0, uv);\n"
+	  "if (g_Border && (any (lessThan (v_TexCoord, vec2 (0.0)))\n"
+	  "    || any (greaterThan (v_TexCoord, vec2 (1.0))))) { src = vec4 (g_Padding, 1.0); }\n"
+	  "vec3 c = src.rgb;\n"
+	  "c *= g_CC.x;\n" // brightness
+	  "c = (c - 0.5) * g_CC.y + 0.5;\n" // contrast around mid-grey
+	  "if (g_CC.w != 0.0) {\n" // hue rotation
+	  "  float s = sin(g_CC.w), co = cos(g_CC.w);\n"
+	  "  mat3 hue = mat3(0.299,0.587,0.114, 0.299,0.587,0.114, 0.299,0.587,0.114)\n"
+	  "           + co * mat3(0.701,-0.587,-0.114, -0.299,0.413,-0.114, -0.299,-0.587,0.886)\n"
+	  "           + s  * mat3(0.168,0.330,-0.497, -0.328,0.035,0.292, 1.250,-1.050,-0.203);\n"
+	  "  c = c * hue;\n"
+	  "}\n"
+	  "float l = dot(c, vec3(0.299,0.587,0.114));\n" // saturation
+	  "c = mix(vec3(l), c, g_CC.z);\n"
+	  "if (g_SrgbOut > 0.5) { c = pow(max(c, vec3(0.0)), vec3(1.0/2.2)); }\n"
+	  "out_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);\n"
+	  "}";
 
     glShaderSource (fragmentShaderID, 1, &sourcePointer, nullptr);
     glCompileShader (fragmentShaderID);
@@ -222,6 +226,7 @@ void CWallpaper::setupShaders () {
     this->g_CC = glGetUniformLocation (this->m_shader, "g_CC");
     this->g_SrgbOut = glGetUniformLocation (this->m_shader, "g_SrgbOut");
     this->g_Border = glGetUniformLocation (this->m_shader, "g_Border");
+    this->g_Nearest = glGetUniformLocation (this->m_shader, "g_Nearest");
     this->g_Padding = glGetUniformLocation (this->m_shader, "g_Padding");
 }
 
@@ -357,6 +362,7 @@ void CWallpaper::render (
 	glUniform1f (this->g_SrgbOut, srgbOut);
     }
     glUniform1i (this->g_Border, (this->m_state.getClampingMode () & TextureFlags_ClampUVsBorder) != 0);
+    glUniform1i (this->g_Nearest, (this->m_state.getClampingMode () & TextureFlags_NoInterpolation) != 0);
     glUniform3f (
 	this->g_Padding, static_cast<float> (this->m_padding >> 16 & 0xFF) / 255.0f,
 	static_cast<float> (this->m_padding >> 8 & 0xFF) / 255.0f, static_cast<float> (this->m_padding & 0xFF) / 255.0f
@@ -414,7 +420,8 @@ void CWallpaper::setupFramebuffers () {
 	= this->clampToCap ({ static_cast<float> (this->getWidth ()), static_cast<float> (this->getHeight ()) });
     const auto width = static_cast<uint32_t> (capped.x);
     const auto height = static_cast<uint32_t> (capped.y);
-    const uint32_t clamp = this->m_state.getClampingMode ();
+    // a sharp filter is for the screen; a scene's own effects read this texture too
+    const uint32_t clamp = this->m_state.getClampingMode () & ~TextureFlags_NoInterpolation;
 
     // create framebuffer for the scene
     this->m_sceneFBO

@@ -297,7 +297,7 @@ TEST_CASE ("diagnostic verbs validate their shapes", "[dispatcher]") {
 TEST_CASE ("show vocabulary args are validated", "[dispatcher]") {
     const std::string good[] = {
 	R"({"id":1,"cmd":"show","args":{"id":"1","scaling":"fill","clamp":"border"}})",
-	R"({"id":1,"cmd":"show","args":{"id":"1","scaling":"default","clamp":"repeat"}})",
+	R"({"id":1,"cmd":"show","args":{"id":"1","scaling":"default","clamp":"repeat","filter":"nearest"}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","volume":0}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","volume":128}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","audio_processing":true,"mouse":false}})",
@@ -314,6 +314,8 @@ TEST_CASE ("show vocabulary args are validated", "[dispatcher]") {
     const std::string bad[] = {
 	R"({"id":1,"cmd":"show","args":{"id":"1","scaling":"cover"}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","scaling":1}})",
+	R"({"id":1,"cmd":"show","args":{"id":"1","filter":"cubic"}})",
+	R"({"id":1,"cmd":"show","args":{"id":"1","filter":1}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","clamp":"mirror"}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","volume":129}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","volume":-1}})",

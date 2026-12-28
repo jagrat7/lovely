@@ -29,6 +29,7 @@ export interface ScreenStatus {
   color: string;
   padding_color: string;
   clamp: string;
+  filter: string;
   connected: boolean;
   /** Which loaded wallpaper it shows; 0 for none, equal on screens that share one, new after a rebuild */
   load: number;
