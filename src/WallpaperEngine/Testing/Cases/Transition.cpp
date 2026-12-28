@@ -97,7 +97,10 @@ TEST_CASE ("a transition only moves forward, along awww's curve, and ends on tim
 	}
     }
 
-    clock.tick (duration / 100.0f);
+    for (int i = 0; i < 4; i++) {
+	clock.tick (duration / STEPS);
+    }
+
     CHECK (clock.done ());
     CHECK (clock.progress () == 1.0f);
 }

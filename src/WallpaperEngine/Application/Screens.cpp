@@ -150,7 +150,11 @@ Look Look::shown (const Look& launch, const std::filesystem::path& path, const n
     next.build.quality.texcomp = args.contains ("texcomp") ? (args["texcomp"].get<bool> () ? "1" : "0") : "";
     next.build.quality.texdetail = args.value ("texdetail", "");
 
-    next.show = { .id = path.filename ().string (), .uiId = args.value ("ui_id", ""), .args = args };
+    const bool file = args.contains ("path");
+    next.show = { .id = file ? "" : path.filename ().string (),
+		  .path = file ? path.string () : "",
+		  .uiId = args.value ("ui_id", ""),
+		  .args = args };
     next.show.args.erase ("screens");
     // how it came on is over by the time it is saved
     next.show.args.erase ("transition");
@@ -160,7 +164,7 @@ Look Look::shown (const Look& launch, const std::filesystem::path& path, const n
 LoadedWallpaper::LoadedWallpaper () = default;
 LoadedWallpaper::~LoadedWallpaper () = default;
 
-HeldFrame::HeldFrame (const glm::ivec4& viewport, const GLuint framebuffer) : m_size (viewport.z, viewport.w) {
+HeldFrame::HeldFrame (const glm::ivec2& size) : m_size (size) {
     glGenTextures (1, &this->m_texture);
     glBindTexture (GL_TEXTURE_2D, this->m_texture);
     glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_size.x, this->m_size.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -170,6 +174,10 @@ HeldFrame::HeldFrame (const glm::ivec4& viewport, const GLuint framebuffer) : m_
     glGenFramebuffers (1, &this->m_framebuffer);
     glBindFramebuffer (GL_DRAW_FRAMEBUFFER, this->m_framebuffer);
     glFramebufferTexture2D (GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, this->m_texture, 0);
+}
+
+HeldFrame::HeldFrame (const glm::ivec4& viewport, const GLuint framebuffer) :
+    HeldFrame (glm::ivec2 { viewport.z, viewport.w }) {
     glBindFramebuffer (GL_READ_FRAMEBUFFER, framebuffer);
     glDisable (GL_SCISSOR_TEST);
     glBlitFramebuffer (
@@ -177,6 +185,20 @@ HeldFrame::HeldFrame (const glm::ivec4& viewport, const GLuint framebuffer) : m_
 	GL_COLOR_BUFFER_BIT, GL_NEAREST
     );
     glBindFramebuffer (GL_FRAMEBUFFER, framebuffer);
+}
+
+HeldFrame::HeldFrame (const glm::ivec2& size, const std::span<const uint32_t> pixels) : HeldFrame (size) {
+    // OpenGL's first row is the bottom one
+    std::vector<uint32_t> rows;
+    rows.reserve (pixels.size ());
+
+    for (int y = size.y - 1; y >= 0; y--) {
+	const auto row = pixels.subspan (static_cast<size_t> (y) * size.x, size.x);
+	rows.insert (rows.end (), row.begin (), row.end ());
+    }
+
+    glBindTexture (GL_TEXTURE_2D, this->m_texture);
+    glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, size.x, size.y, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, rows.data ());
 }
 
 HeldFrame::~HeldFrame () {
@@ -191,7 +213,7 @@ void HeldFrame::draw (const glm::ivec4& viewport, const GLuint framebuffer) cons
     glColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glBlitFramebuffer (
 	0, 0, this->m_size.x, this->m_size.y, viewport.x, viewport.y, viewport.x + viewport.z, viewport.y + viewport.w,
-	GL_COLOR_BUFFER_BIT, GL_LINEAR
+	GL_COLOR_BUFFER_BIT, this->m_size == glm::ivec2 { viewport.z, viewport.w } ? GL_NEAREST : GL_LINEAR
     );
     glBindFramebuffer (GL_FRAMEBUFFER, framebuffer);
 }
@@ -388,6 +410,10 @@ std::expected<void, std::string> Screens::change (const Looks& looks, const bool
 	if (wallpaper != screen.loaded || look.build.path.empty () || look.fit != screen.look.fit
 	    || look.cc != screen.look.cc) {
 	    screen.held.clear ();
+
+	    if (screen.change != nullptr) {
+		screen.change->to.clear ();
+	    }
 	}
 
 	if (wallpaper != nullptr) {
@@ -426,8 +452,15 @@ Screens::Changes Screens::prepare (
 		continue;
 	    }
 
-	    // once more into a buffer that is not shown before the next frame overwrites it
 	    viewport->makeCurrent ();
+
+	    // one that can't be drawn again has nothing to go on from, and the show is a cut
+	    if (this->m_stills.has && this->m_stills.has (outputName)) {
+		(void)this->still (change.from, *viewport);
+		continue;
+	    }
+
+	    // once more into a buffer that is not shown before the next frame overwrites it
 	    this->draw (*viewport, output.renderVFlip (), framebuffer);
 	    change.from.try_emplace (outputName, viewport->viewport, framebuffer);
 	}
@@ -436,9 +469,24 @@ Screens::Changes Screens::prepare (
     return result;
 }
 
+const HeldFrame*
+Screens::still (std::map<std::string, HeldFrame>& frames, const Render::Drivers::Output::OutputViewport& output) const {
+    if (const auto it = frames.find (output.name); it != frames.end ()) {
+	return &it->second;
+    }
+
+    try {
+	const glm::ivec2 size { output.viewport.z, output.viewport.w };
+	return &frames.try_emplace (output.name, size, this->m_stills.draw (output)).first->second;
+    } catch (const std::exception& e) {
+	sLog.error ("No transition on ", output.name, ": ", e.what ());
+	return nullptr;
+    }
+}
+
 void Screens::begin (Changes changes) {
     for (auto& [name, change] : changes) {
-	// an unplugged screen has nothing to go on from
+	// such as an unplugged screen
 	if (change->from.empty ()) {
 	    continue;
 	}
@@ -506,9 +554,9 @@ void Screens::setOutputs (std::set<std::string> outputs) {
 	    continue;
 	}
 
-	std::erase_if (screen.change->from, [this] (const auto& from) {
-	    return !this->m_outputs.contains (from.first);
-	});
+	for (auto* frames : { &screen.change->from, &screen.change->to }) {
+	    std::erase_if (*frames, [this] (const auto& frame) { return !this->m_outputs.contains (frame.first); });
+	}
 
 	if (screen.change->from.empty ()) {
 	    screen.change.reset ();
@@ -594,7 +642,9 @@ void Screens::tick (const float renderTime) {
     this->m_lastTick = renderTime;
 
     for (const auto* loaded : this->loaded ()) {
-	loaded->wallpaper->tick (seconds);
+	if (loaded->wallpaper != nullptr) {
+	    loaded->wallpaper->tick (seconds);
+	}
     }
 
     // nothing is drawn while suspended, so a transition waits too
@@ -615,7 +665,9 @@ void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const
 	}
     }
 
-    if (screen != nullptr && screen->loaded != nullptr) {
+    bool picture = true;
+
+    if (screen != nullptr && screen->loaded != nullptr && screen->loaded->wallpaper != nullptr) {
 	auto& wallpaper = *screen->loaded->wallpaper;
 	const auto& look = screen->look;
 	const Scope scope (this->m_context, look, this->m_recorder);
@@ -623,27 +675,19 @@ void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const
 	wallpaper.setColorCorrection (look.cc);
 	wallpaper.setDestinationFramebuffer (framebuffer);
 	wallpaper.render (output.viewport, vflip, output.globalPosition, output.logicalSize, output.name);
+	// one that only presents a shared wallpaper can come before the screen that draws it
+	picture = wallpaper.getFramesDrawn () > 0 && wallpaper.hasPicture ();
 
 	if (const auto drawn = wallpaper.getFramesDrawn (); drawn != screen->lastFrame) {
 	    screen->lastFrame = drawn;
 	    screen->frames++;
 	}
-
-	if (screen->change != nullptr) {
-	    auto& [clock, pass, from] = *screen->change;
-	    // one that only presents a shared wallpaper can come before the screen that draws it
-	    clock.drawn (wallpaper.getFramesDrawn () > 0 && wallpaper.hasPicture ());
-
-	    if (clock.done ()) {
-		from.erase (output.name);
-	    } else if (const auto old = from.find (output.name); old != from.end ()) {
-		pass.draw (old->second.texture (), output.viewport, vflip, framebuffer, clock.progress ());
-	    }
-
-	    if (from.empty ()) {
-		screen->change.reset ();
-	    }
-	}
+    } else if (
+	const auto* to
+	= screen != nullptr && screen->change != nullptr ? this->still (screen->change->to, output) : nullptr;
+	to != nullptr
+    ) {
+	to->draw (output.viewport, framebuffer);
     } else {
 	glBindFramebuffer (GL_FRAMEBUFFER, framebuffer);
 	glColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -657,8 +701,25 @@ void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const
 	glClearColor (previousClearColor[0], previousClearColor[1], previousClearColor[2], previousClearColor[3]);
     }
 
-    if (screen != nullptr && screen->paused && screen->change == nullptr
-	&& (screen->loaded == nullptr || screen->loaded->wallpaper->hasPicture ())) {
+    if (screen != nullptr && screen->change != nullptr) {
+	auto& change = *screen->change;
+	change.clock.drawn (picture);
+
+	if (change.clock.done ()) {
+	    change.from.erase (output.name);
+	} else if (const auto from = change.from.find (output.name); from != change.from.end ()) {
+	    change.pass.draw (from->second.texture (), output.viewport, vflip, framebuffer, change.clock.progress ());
+	}
+
+	if (change.from.empty ()) {
+	    screen->change.reset ();
+	}
+
+	// what comes after the last frame may not need OpenGL, and then none of it may be left
+	return;
+    }
+
+    if (screen != nullptr && screen->paused && picture) {
 	screen->held.try_emplace (output.name, output.viewport, framebuffer);
     }
 }
@@ -670,8 +731,19 @@ bool Screens::needsFrame (const std::string& output) const {
 
 bool Screens::willRender (const std::string& output) const {
     const auto* screen = this->onOutput (output);
-    return screen != nullptr && screen->loaded != nullptr && this->needsFrame (output)
-	&& screen->loaded->wallpaper->sceneRenderPending (output);
+
+    if (screen == nullptr || screen->loaded == nullptr || !this->needsFrame (output)) {
+	return false;
+    }
+
+    return screen->loaded->wallpaper != nullptr ? screen->loaded->wallpaper->sceneRenderPending (output)
+						: screen->change != nullptr;
+}
+
+bool Screens::anyTransition () const {
+    return std::ranges::any_of (this->m_screens | std::views::values, [] (const Screen& screen) -> bool {
+	return screen.change != nullptr;
+    });
 }
 
 bool Screens::allHeld () const {
@@ -748,7 +820,9 @@ std::map<std::string, Screens::Saved> Screens::restore (
 	try {
 	    const auto& entry = screens.contains (name) ? screens[name] : state;
 	    const auto show = Api::showRecordFromJson (entry.value ("current", nlohmann::json::object ()));
-	    const auto path = show.id.empty () ? std::nullopt : resolve (show.id);
+	    const auto path = !show.path.empty () ? std::optional<std::filesystem::path> (show.path)
+		: show.id.empty ()                ? std::nullopt
+						  : resolve (show.id);
 	    Saved saved { .look = screen.look, .paused = entry.value ("paused", false) };
 
 	    if (path.has_value ()) {

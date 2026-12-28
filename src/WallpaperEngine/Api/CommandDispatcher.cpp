@@ -1,6 +1,7 @@
 #include "CommandDispatcher.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <set>
 
@@ -61,6 +62,16 @@ std::string validateFit (const json& fit, const std::string& prefix) {
     }
 
     return "";
+}
+
+bool validFilePath (const json& path) {
+    if (!path.is_string ()) {
+	return false;
+    }
+
+    // a zero byte would end the path early for the system
+    const auto& text = path.get_ref<const std::string&> ();
+    return text.starts_with ('/') && text.size () < PATH_MAX && !text.contains ('\0');
 }
 
 // Which screens a command is for. Only the names' shape is checked here; the engine knows which exist.
@@ -379,11 +390,19 @@ CommandDispatcher::ParseOutcome CommandDispatcher::parse (const std::string& lin
     }
 
     if (cmd == "show") {
-	if (!args.contains ("id") || !args["id"].is_string ()) {
-	    return { .command = std::nullopt, .errorResponse = failure (id, "show requires a string args.id") };
-	}
+	if (args.contains ("path")) {
+	    if (args.contains ("id")) {
+		return { .command = std::nullopt,
+			 .errorResponse = failure (id, "show takes args.id or args.path, not both") };
+	    }
 
-	if (!validBackgroundId (args["id"].get<std::string> ())) {
+	    if (!validFilePath (args["path"])) {
+		return { .command = std::nullopt,
+			 .errorResponse = failure (id, "args.path must be the absolute path of a file") };
+	    }
+	} else if (!args.contains ("id") || !args["id"].is_string ()) {
+	    return { .command = std::nullopt, .errorResponse = failure (id, "show requires a string args.id") };
+	} else if (!validBackgroundId (args["id"].get<std::string> ())) {
 	    // deliberately does not echo the offending value back into a JSON string
 	    return { .command = std::nullopt, .errorResponse = failure (id, "args.id must match [A-Za-z0-9_-]{1,64}") };
 	}

@@ -2,8 +2,8 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
-import { expectApproved } from "./approved.ts";
-import { ENGINE } from "./engine.ts";
+import { expectApproved, strays } from "./approved.ts";
+import { ENGINE, until } from "./engine.ts";
 import { type Frame, HEIGHT, Stage, WIDTH } from "./stage.ts";
 
 // Every frame of a transition, on a clock that moves 0.1 s a frame: a second takes ten frames, however fast they come.
@@ -29,18 +29,6 @@ const apart = (a: Frame, b: Frame) => {
   for (let i = 0; i < a.length; i++) if (i % 4 !== 3) most = Math.max(most, Math.abs(a[i]! - b[i]!));
   return most;
 };
-/** How many colors lie outside what the old and the new picture have there, give or take rounding */
-const strays = (frame: Frame, from: Frame, to: Frame) => {
-  let count = 0;
-  for (let i = 0; i < frame.length; i++) {
-    if (i % 4 === 3) continue;
-    const low = Math.min(from[i]!, to[i]!) - 2;
-    const high = Math.max(from[i]!, to[i]!) + 2;
-    if (frame[i]! < low || frame[i]! > high) count++;
-  }
-  return count;
-};
-
 /** Shows a wallpaper and returns its frames, from the last one before anything changed */
 const shown = async (args: Record<string, unknown>, frames: number) => {
   await stage.more(2);
@@ -117,15 +105,19 @@ const GIF: Color[] = [[198, 0, 0], [189, 198, 0]];
 const MP4: Color[] = [[0, 161, 0], [0, 200, 200]];
 const WEB: Color[] = [[0, 0, 200]];
 
+const middle = (frame: Frame) => {
+  const at = (HEIGHT / 2) * WIDTH * 4 + (WIDTH / 2) * 4;
+  return [...frame.subarray(at, at + 3)];
+};
+
 /** Checks every frame of a fade between plain colors, on the real clock, because these load in the background */
 const fades = async (id: string, from: Color[], to: Color[]) => {
   const start = stage.frames.length;
   await stage.send("show", { id, transition: { type: "fade", duration_ms: 300 } });
-  const middle = (HEIGHT / 2) * WIDTH * 4 + (WIDTH / 2) * 4;
   const near = (a: number[], b: number[]) => a.every((value, i) => Math.abs(value - b[i]!) <= 8);
   let part = 0;
   await stage.find(id, start, (frame) => {
-    const now = [...frame.subarray(middle, middle + 3)];
+    const now = middle(frame);
     // how far it is, from the red, for each pair of colors it may be between
     const parts = from.flatMap((a) => to.map((b) => {
       const share = (now[0]! - a[0]) / (b[0] - a[0]);
@@ -150,7 +142,16 @@ test("videos come on without a black frame", async () => {
 const BROWSER = existsSync(join(ENGINE, "../lwe-web-helper")) && Bun.which("Xwayland") !== null;
 test.skipIf(!BROWSER)("a web page comes on once it has loaded", async () => {
   stage = await Stage.open("gif", { x11: true });
-  await stage.find("the gif", 0, (frame) => frame[0]! > 150);
-  await fades("web", GIF, WEB);
-  await fades("gif", WEB, GIF);
+  // without a GPU the browser restarts its drawing process at first, and never paints a page opened meanwhile
+  const isPage = (frame: Frame | undefined) => frame !== undefined && WEB[0]!.every((value, i) => Math.abs(value - middle(frame)[i]!) <= 8);
+  await until("a page to be painted", async () => {
+    await stage.send("show", { id: "web" });
+    await stage.more(60);
+    return isPage(stage.frames.at(-1)) || undefined;
+  });
+
+  for (let i = 0; i < 2; i++) {
+    await fades("gif", WEB, GIF);
+    await fades("web", GIF, WEB);
+  }
 }, 40_000);

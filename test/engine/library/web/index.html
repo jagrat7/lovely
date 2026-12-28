@@ -1,6 +1,15 @@
 <!doctype html>
 <title>web</title>
 <body style="margin:0;height:100vh;background:rgb(0,0,200)">
-<!-- slow to load, so the browser has time to paint its blank page first -->
-<script>for (const until = Date.now() + 60; Date.now() < until;);</script>
+<!-- it moves, in a corner no test looks at, because the browser can lose the only paint of a page that does not -->
+<div id="dot" style="width:4px;height:4px;background:#fff"></div>
+<script>
+  // slow to load, so the browser has time to send its empty page first
+  for (const until = Date.now() + 60; Date.now() < until;);
+  const move = (time) => {
+    dot.style.marginLeft = `${(time / 20) % 40}px`;
+    requestAnimationFrame(move);
+  };
+  requestAnimationFrame(move);
+</script>
 </body>

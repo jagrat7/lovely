@@ -60,6 +60,8 @@ export class Stage {
       XDG_CACHE_HOME: at("cache"),
       XDG_DATA_HOME: at("data"),
       LIBGL_ALWAYS_SOFTWARE: "1",
+      // one browser for the whole test
+      LWE_WEB_IDLE_EXIT_MS: "60000",
       ...(step ? { LWE_FIXEDSTEP: `${step}` } : {}),
       ...(existsSync(MESA) ? { __EGL_VENDOR_LIBRARY_FILENAMES: MESA } : {}),
     };

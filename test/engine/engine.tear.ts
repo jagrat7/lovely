@@ -8,6 +8,8 @@ type Act = { screens?: ScreenName[] } & (
   | { op: "zoom"; value: number }
   | { op: "show"; id: string; volume?: number; transition?: string }
   | { op: "show-missing" }
+  | { op: "show-file"; name: string; volume?: number; transition?: string }
+  | { op: "refused-file"; name: string }
   | { op: "clear" }
   | { op: "unknown-screen" }
   | { op: "restart" }
@@ -44,7 +46,10 @@ interface Expected {
 // what the engine starts with, and what a `show` that leaves a setting out goes back to
 const LAUNCH = { volume: 15, speed: 1, mouse: true, audio: true, zoom: 1 };
 
-const REFUSED = ["show-missing", "unknown-screen"];
+const REFUSED = ["show-missing", "unknown-screen", "refused-file"];
+// "" is the folder the files are in
+const NOT_SHOWABLE = ["gone.jpg", "", "./photo.jpg", "text.jpg", "empty.png", "huge.png", "broken-large.png",
+  "broken-photo.webp", "broken-video.jpg"];
 
 // the one that is unplugged; the engine needs one to be left
 const LOOSE = SCREENS[1];
@@ -74,13 +79,16 @@ const perform = (engine: Engine, a: Act): Promise<Reply> => {
     case "pause":
       return send(a.on ? "pause" : "resume");
     case "show":
+    case "show-file":
       return send("show", {
-        id: a.id,
+        ...(a.op === "show" ? { id: a.id } : { path: engine.file(a.name) }),
         ...(a.volume === undefined ? {} : { volume: a.volume }),
         ...(a.transition === undefined ? {} : { transition: { type: a.transition, duration_ms: FOREVER } }),
       });
     case "show-missing":
       return send("show", { id: "not-installed" });
+    case "refused-file":
+      return send("show", { path: a.name.startsWith("./") ? a.name : engine.file(a.name) });
     case "clear":
       return send("clear");
     case "unknown-screen":
@@ -161,6 +169,11 @@ const WALLPAPERS: Act[] = [
   { op: "show", id: "mp4", volume: 40 },
   { op: "show", id: "mp4", transition: "fade" },
   { op: "show", id: "gif", transition: "wave" },
+  { op: "show-file", name: "rotated.jpg", transition: "grow" },
+  { op: "show-file", name: "rotated.jpg" },
+  { op: "show-file", name: "moving.webp", volume: 40 },
+  // the content decides: this one is a video
+  { op: "show-file", name: "video.jpg" },
   { op: "clear" },
 ];
 
@@ -185,6 +198,7 @@ export default test<Act, Expected, { engine: typeof engine }>({
       ...each(WALLPAPERS, 2),
       ...each([{ op: "show-missing" }], 1),
       choice<Act>({ op: "unknown-screen" }),
+      ...NOT_SHOWABLE.map((name) => choice<Act>({ op: "refused-file", name })),
       choice<Act>({ op: "restart" }, 8),
       choice<Act>({ op: "outputs", on: !w.state.outputs.live }, w.state.outputs.live ? 4 : 12),
       // while it is released or stands still, the engine only looks at the cables later
@@ -203,18 +217,22 @@ export default test<Act, Expected, { engine: typeof engine }>({
       else if (a.op === "zoom") s.zoom = a.value;
       else if (a.op === "pause") s.paused = a.on;
       else if (a.op === "clear") s.shown = "";
-      else if (a.op === "show") Object.assign(s, LAUNCH, { shown: a.id }, a.volume === undefined ? {} : { volume: a.volume });
+      else if (a.op === "show" || a.op === "show-file") {
+        const shown = a.op === "show" ? a.id : a.name;
+        Object.assign(s, LAUNCH, { shown }, a.volume === undefined ? {} : { volume: a.volume });
+      }
     }
     const { outputs } = w.state;
-    if (a.op === "restart" || a.op === "show") outputs.live = true;
+    const shows = a.op === "show" || a.op === "show-file";
+    if (a.op === "restart" || shows) outputs.live = true;
     else if (a.op === "plug") outputs.plugged = a.on;
     else if (a.op === "outputs") outputs.live = a.on;
     for (const name of SCREENS) {
       const named = (a.screens ?? SCREENS).includes(name);
       const connected = outputs.live && (name !== LOOSE || outputs.plugged);
       outputs.connected[name] = connected;
-      if (!connected || a.op === "restart" || (named && (a.op === "show" || a.op === "clear"))) {
-        outputs.moving[name] = connected && a.op === "show" && a.transition !== undefined;
+      if (!connected || a.op === "restart" || (named && (shows || a.op === "clear"))) {
+        outputs.moving[name] = connected && shows && a.transition !== undefined;
       }
     }
     w.state.first = { ...w.state.screens[SCREENS[0]], paused: SCREENS.every((name) => w.state.screens[name].paused) };
@@ -228,12 +246,12 @@ export default test<Act, Expected, { engine: typeof engine }>({
     if (a.op === "restart" || switched) return;
     // a setting for one of two screens that share a wallpaper gives that screen its own; no other setting reloads
     const may: readonly ScreenName[] =
-      a.op === "show" || a.op === "clear" ? (a.screens ?? SCREENS)
+      a.op === "show" || a.op === "show-file" || a.op === "clear" ? (a.screens ?? SCREENS)
       : a.op === "speed" || a.op === "mouse" || a.op === "audio" ? (a.screens ?? [])
       : [];
     expect(reloaded.filter((name) => !may.includes(name)), "no-other-screen-reloads").toEqual([]);
     // a wallpaper that a setting loads again just appears
-    if (a.op !== "show") for (const name of reloaded) w.state.outputs.moving[name] = false;
+    if (a.op !== "show" && a.op !== "show-file") for (const name of reloaded) w.state.outputs.moving[name] = false;
   },
   check(w) {
     expect(w.snapshots.engine, "status-matches-the-commands").toEqual(w.state);

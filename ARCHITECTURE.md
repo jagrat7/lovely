@@ -99,7 +99,7 @@ Three properties matter:
 - **The poll set is the Wayland fd plus every command-API fd**
   (`getApiWakeFds`, WaylandOpenGLDriver.cpp::dispatchEventQueue). A socket command wakes the loop even when the compositor
   is completely silent.
-- **The timeout is always bounded**: 100 ms with the API up, 2000 ms without (WaylandOpenGLDriver.cpp::dispatchEventQueue).
+- **The timeout is always bounded**: 100 ms with the API up, 2000 ms without or while only still pictures are on screen (WaylandOpenGLDriver.cpp::dispatchEventQueue).
   Nothing ever sleeps forever.
 - **`POLLERR|POLLHUP|POLLNVAL` on the display fd requests exit** (WaylandOpenGLDriver.cpp::dispatchEventQueue) instead of
   spinning on a dead compositor.
@@ -150,7 +150,8 @@ New directory `src/WallpaperEngine/Api/`, two classes:
   `{"id": int, "cmd": verb, "args": {...}}`. Every verb and argument is validated
   before any handler runs (`Api/CommandDispatcher.cpp::parse`); nesting depth is pre-capped
   to stop parser stack exhaustion (Api/CommandDispatcher.cpp::parse); wallpaper ids must match
-  `[A-Za-z0-9_-]{1,64}`, so no wire input can be path-shaped (Api/CommandDispatcher.cpp::validBackgroundId). The 25 verbs
+  `[A-Za-z0-9_-]{1,64}`, so no id can be path-shaped (Api/CommandDispatcher.cpp::validBackgroundId);
+  a `show` of a file names its absolute path in `path` instead. The 25 verbs
   and their argument contracts are tabulated in docs/FORK-MAP.md chapters 1 and 8.
 
 Replies follow an **accepted-then-done** pattern: a long command (`show`) acks immediately and send `done`/`failure` with the same id when the
@@ -193,8 +194,9 @@ systemd starts the engine at graphical-session; no client needs to exist.
 `show` is the heart of the system (`WallpaperApplication.cpp::apiShow`):
 
 1. Find the screens the args name (`Screens.cpp::select`; all of them without `screens`), then resolve
-   the id against the lwe library roots, then the Steam workshop - never a raw path
+   the id against the lwe library roots, then the Steam workshop
    (`resolveLibraryBackground`, WallpaperApplication.cpp::resolveLibraryBackground). Preflight-parse the project.
+   A `show` with `path` decodes that file instead (`Data/Assets/PictureFile.cpp::open`).
 2. Work out each screen's next `Look` from the args (`Screens.cpp::shown`): color correction, speed,
    properties, volume, scaling, clamp, skip sets, quality. What the args leave out is as launched.
 3. Load the wallpaper once, and only then swap it in and let the old one go (`Screens.cpp::change`).
@@ -299,6 +301,18 @@ it is `stop` - on the Wayland desktop the fullscreen/app-condition policies rele
 outputs (section 2.6; elsewhere stop pauses),
 and a client can stop the engine process outright.
 
+### 2.8 Still pictures: no GPU at all
+
+What moves is drawn with OpenGL; what doesn't is drawn once on the CPU. One function
+decides, `WallpaperApplication.cpp::needsGpu`. A still picture, or an empty screen, on
+Wayland goes through shared memory: decode, scale to the screen's pixels, commit, and free
+everything as soon as the compositor has its copy (`drawStill`, `settleStills`,
+`WaylandOutputViewport.cpp::showPixels`). OpenGL starts when an output is first made
+current and is torn down whole, driver memory included, when the last wallpaper that needs
+it goes; a daemon that boots to a photo never loads it. The file is read again when the fit,
+size or screens change. A transition starts OpenGL for as long as it runs, also between two
+photos. Everywhere else `CPicture` draws the same picture with OpenGL.
+
 ---
 
 ## 3. The web stack: CEF out of the engine
@@ -397,7 +411,7 @@ the engine entirely.) Anchors in section 2.6.
 | `src/WallpaperEngine/Api/` | **new** - command socket transport + validation |
 | `src/WallpaperEngine/WebHelper/` | **new** - protocol, shm frames, spawn gate, client/server |
 | `src/WallpaperEngine/Application/` | app context (flags/settings), WallpaperApplication: all daemon handlers, lifecycle |
-| `src/WallpaperEngine/Render/` | scenes, textures, FBOs, camera, drivers; **new**: MipResidency, OverlayLabel |
+| `src/WallpaperEngine/Render/` | scenes, textures, FBOs, camera, drivers; **new**: MipResidency, OverlayLabel, StillPicture |
 | `src/WallpaperEngine/Render/Objects/` | renderables; **new**: CModel, CLight, PuppetModel |
 | `src/WallpaperEngine/Render/Shaders/` | GLSL assembly incl. the generated LightingV1 module |
 | `src/WallpaperEngine/Data/` | parsers, models, BinaryReader/MemoryStream; **new**: AnimationTimeline, Sha256 |

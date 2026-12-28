@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -31,7 +32,7 @@ namespace WallpaperEngine::Application {
 struct Look {
     /** The settings a wallpaper is built with; changing one means building it again */
     struct Build {
-	/** The wallpaper's folder; empty shows nothing */
+	/** The wallpaper's folder, or a picture or video file; empty shows nothing */
 	std::filesystem::path path;
 	Render::WallpaperState::TextureUVsScaling scaling = Render::WallpaperState::TextureUVsScaling::DefaultUVs;
 	TextureFlags clamp = TextureFlags_ClampUVs;
@@ -76,6 +77,7 @@ struct LoadedWallpaper {
     /** Never reused, so a client can tell that a screen kept its wallpaper */
     uint32_t id = 0;
     Data::Model::ProjectUniquePtr project;
+    /** Null for a still picture that is drawn without OpenGL, see WallpaperApplication::needsGpu */
     std::unique_ptr<Render::CWallpaper> wallpaper;
 };
 
@@ -83,6 +85,8 @@ struct LoadedWallpaper {
 class HeldFrame {
 public:
     HeldFrame (const glm::ivec4& viewport, GLuint framebuffer);
+    /** From pixels drawn on the CPU, as OutputViewport::showPixels takes them */
+    HeldFrame (const glm::ivec2& size, std::span<const uint32_t> pixels);
     ~HeldFrame ();
     HeldFrame (const HeldFrame&) = delete;
     HeldFrame& operator= (const HeldFrame&) = delete;
@@ -92,6 +96,8 @@ public:
     [[nodiscard]] GLuint texture () const { return this->m_texture; }
 
 private:
+    explicit HeldFrame (const glm::ivec2& size);
+
     glm::ivec2 m_size;
     GLuint m_framebuffer = GL_NONE;
     GLuint m_texture = GL_NONE;
@@ -113,6 +119,16 @@ public:
 	Render::TransitionPass pass;
 	/** By output; an output without one just shows the wallpaper */
 	std::map<std::string, HeldFrame> from;
+	/** By output, the still picture it goes to; empty when a wallpaper draws itself */
+	std::map<std::string, HeldFrame> to;
+    };
+
+    /** How the outputs are drawn that need no OpenGL; a transition needs their pictures as textures */
+    struct Stills {
+	/** Whether the CPU draws what is on this output */
+	std::function<bool (const std::string& output)> has;
+	/** The pixels of the still picture on it, or of nothing; throws when its file can't be read any more */
+	std::function<std::vector<uint32_t> (const Render::Drivers::Output::OutputViewport& output)> draw;
     };
 
     using Changes = std::map<std::string, std::unique_ptr<Change>>;
@@ -179,6 +195,8 @@ public:
     void setSuspended (bool suspended);
     void setFrozen (bool frozen);
     [[nodiscard]] bool frozen () const { return this->m_frozen; }
+    void setStills (Stills stills) { this->m_stills = std::move (stills); }
+    [[nodiscard]] bool anyTransition () const;
     /** Which outputs are plugged in; a shared wallpaper is drawn at the pace of one of them */
     void setOutputs (std::set<std::string> outputs);
 
@@ -231,7 +249,12 @@ private:
     /** Tells every wallpaper what its screens now ask for */
     void sync ();
 
+    /** The still picture on an output as a texture, made the first time; null when it can't be drawn */
+    const HeldFrame*
+    still (std::map<std::string, HeldFrame>& frames, const Render::Drivers::Output::OutputViewport& output) const;
+
     ApplicationContext& m_context;
+    Stills m_stills;
     All m_screens;
     /** Saved screens this run was not started with, written back as they were */
     nlohmann::json m_absent = nlohmann::json::object ();

@@ -25,6 +25,7 @@
 
 #include "WallpaperEngine/Api/CommandDispatcher.h"
 #include "WallpaperEngine/Api/CommandServer.h"
+#include "WallpaperEngine/Data/Assets/PictureFile.h"
 #include "WallpaperEngine/Data/Model/Types.h"
 #include "WallpaperEngine/Media/MediaSource.h"
 
@@ -90,6 +91,18 @@ public:
     void update (Render::Drivers::Output::OutputViewport* viewport);
     [[nodiscard]] bool willRenderScene (const Render::Drivers::Output::OutputViewport* viewport) const;
     [[nodiscard]] double secondsSinceLastRender () const;
+    /**
+     * The one rule for what draws a wallpaper. Without anything that moves, or a feature only OpenGL
+     * has, the CPU draws it once, the driver shows the pixels and no GPU memory is held. A transition
+     * needs OpenGL for as long as it runs, whatever it goes from and to.
+     *
+     * @param project The wallpaper, null for an empty screen
+     */
+    [[nodiscard]] bool needsGpu (const Project* project) const;
+    /** needsGpu for what is on this output */
+    [[nodiscard]] bool needsGpu (const std::string& output) const;
+    /** needsGpu for any wallpaper loaded */
+    [[nodiscard]] bool needsGpu () const;
 
     /**
      * Gets the output
@@ -154,6 +167,21 @@ private:
      * @return
      */
     [[nodiscard]] ProjectUniquePtr loadBackground (const std::string& bg);
+    /** a picture or video file as a wallpaper of its own; throws why it can't be shown */
+    [[nodiscard]] ProjectUniquePtr loadFile (const std::filesystem::path& path);
+    void scheduleScreenshot ();
+    /** x, y, width and height around the plugged in outputs of a span, none for any other screen */
+    [[nodiscard]] std::optional<glm::ivec4> spanBounds (const Screens::Screen& screen) const;
+    /** fills the pixels with the still picture on this output, or with black */
+    void paintStill (
+	const Render::Drivers::Output::OutputViewport& viewport, std::span<uint32_t> pixels, int width, int height
+    ) const;
+    /** draws the still picture on this output, or black, without OpenGL */
+    void drawStill (Render::Drivers::Output::OutputViewport* viewport);
+    /** asks the driver to draw the outputs that show something else than when they were last drawn */
+    void redrawChanged ();
+    /** frees what drawing the stills took, OpenGL too when nothing on screen needs it */
+    void settleStills ();
     /** Gives the project's properties the values this look overrides */
     void setupPropertiesForProject (const Project& project, const std::map<std::string, std::string>& overrides);
     void setupBrowser ();
@@ -267,7 +295,12 @@ private:
     void ensureAudioForProject (const Project& project);
     /** Whether the loop should rest: something is fullscreen, or every screen is paused and shows its last frame */
     [[nodiscard]] bool pauseWanted () const;
+    /** Makes OpenGL current if it is in use; false without any output */
     bool makeAnyViewportCurrent () const;
+    /** Starts OpenGL on one of the outputs, or makes it current when it is running */
+    void startGL () const;
+    /** Starts OpenGL if it is not running, for something that is about to need it */
+    void ensureGL ();
 
     /** The application context that contains the current app settings */
     ApplicationContext& m_context;
@@ -282,6 +315,21 @@ private:
     std::unique_ptr<WallpaperEngine::Audio::Drivers::Recorders::PlaybackRecorder> m_silentRecorder = nullptr;
     std::unique_ptr<WallpaperEngine::Render::RenderContext> m_renderContext = nullptr;
     Screens m_screens;
+    /** The file being shown while its projects load, so it isn't decoded twice; null for a video */
+    std::shared_ptr<Data::Assets::PictureFile> m_openedFile = nullptr;
+    /** What an output was last asked to draw: the wallpaper by its id, and what it reads when it is drawn */
+    struct Drawn {
+	uint32_t load = 0;
+	Api::Fit fit;
+	glm::vec4 cc = { 1.0f, 1.0f, 1.0f, 0.0f };
+	bool transition = false;
+
+	bool operator== (const Drawn&) const = default;
+    };
+    [[nodiscard]] Drawn toDraw (const std::string& output) const;
+    std::map<std::string, Drawn> m_drawn {};
+    /** something happened since the last settleStills that may have left it something to free */
+    bool m_stillsDrawn = false;
     std::unique_ptr<WallpaperEngine::Api::CommandServer> m_commandServer = nullptr;
     const std::chrono::steady_clock::time_point m_startTime = std::chrono::steady_clock::now ();
     /** steady_clock tick count of the last serviced render, 0 until the first frame */
