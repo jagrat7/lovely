@@ -5,7 +5,9 @@
 #include "DynamicValue.h"
 #include "WallpaperEngine/Logging/Log.h"
 
+#include <cmath>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -47,7 +49,14 @@ public:
     using Property::update;
     void update (const std::string& value, UpdateSource source) override {
 	try {
-	    this->update (std::stof (value), source);
+	    const float number = std::stof (value);
+
+	    // "nan" and "inf" are numbers to stof
+	    if (!std::isfinite (number)) {
+		throw std::invalid_argument (value);
+	    }
+
+	    this->update (number, source);
 	} catch (const std::exception&) {
 	    sLog.error ("Setting '", this->name, "' stays as it is, because this is not a number: ", value);
 	}

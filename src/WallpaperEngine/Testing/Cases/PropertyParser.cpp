@@ -84,8 +84,11 @@ TEST_CASE ("A combo without a value uses its first option") {
 
 TEST_CASE ("A setting keeps its value when it is given a bad one") {
     const auto slider = PropertyParser::parse ({ { "type", "slider" }, { "value", 5 } }, "slider");
-    CHECK_NOTHROW (slider->update (std::string ("wide"), DynamicValue::User));
-    CHECK (slider->getFloat () == 5.0f);
+    for (const std::string bad : { "wide", "", "nan", "-nan", "inf", "-inf", "infinity", "1e999" }) {
+	CAPTURE (bad);
+	CHECK_NOTHROW (slider->update (bad, DynamicValue::User));
+	CHECK (slider->getFloat () == 5.0f);
+    }
 
     const auto color = PropertyParser::parse ({ { "type", "color" }, { "value", "0 1 0" } }, "color");
     CHECK_NOTHROW (color->update (std::string ("greenish"), DynamicValue::User));
