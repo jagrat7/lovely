@@ -292,7 +292,7 @@ std::shared_ptr<const TextureProvider> CPass::resolveTexture0 () {
 	return texture0;
     }
 
-    auto& chain = it->second;
+    auto chain = it->second;
 
     do {
 	texture0 = chain->texture;
