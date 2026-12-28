@@ -7,7 +7,8 @@ import { Engine, until } from "./engine.ts";
 // Shows library/pixels, where every pixel has its own colour, and reads the screen back: a
 // wallpaper drawn at any other size than the screen's real pixels comes out blurred or shifted.
 
-const CANVAS = 320;
+// Every scale divides the screen evenly, because grim blurs what it reads from one it doesn't.
+const CANVAS = 360;
 
 /** The middle of the wallpaper, uncropped along the screen's longer side. */
 function expected(width: number, height: number, pointer?: [number, number]): Buffer {
@@ -45,7 +46,7 @@ async function arrives(engine: Engine, name: string, width: number, height: numb
 
 async function showing(output: string, check: (engine: Engine) => Promise<void>) {
   // the usual software renderer, llvmpipe, softens textures even when it draws them at their own size
-  const engine = await Engine.open(output, { GALLIUM_DRIVER: "softpipe" });
+  const engine = await Engine.open(`resolution 360x180 ${output}`, { GALLIUM_DRIVER: "softpipe" });
   try {
     expect((await engine.send("show", { id: "pixels" })).ok).toBe(true);
     await check(engine);
@@ -56,40 +57,40 @@ async function showing(output: string, check: (engine: Engine) => Promise<void>)
 
 for (const scale of [1, 1.25, 1.5, 2]) {
   test(`a wallpaper is sharp at scale ${scale}`, () =>
-    showing(`scale ${scale}`, (engine) => arrives(engine, `scale-${scale}`, 320, 180)), 60_000);
+    showing(`scale ${scale}`, (engine) => arrives(engine, `scale-${scale}`, 360, 180)), 60_000);
 }
 
 test("a wallpaper stays sharp while the screen changes", () =>
   showing("scale 1", async (engine) => {
-    await arrives(engine, "at-first", 320, 180);
+    await arrives(engine, "at-first", 360, 180);
     for (const scale of [1.25, 2, 1.5, 1, 1.5]) {
       engine.changeOutput(`scale ${scale}`);
-      await arrives(engine, `changed-to-${scale}`, 320, 180);
+      await arrives(engine, `changed-to-${scale}`, 360, 180);
     }
     engine.changeOutput("transform 90");
-    await arrives(engine, "turned", 180, 320);
+    await arrives(engine, "turned", 180, 360);
     engine.changeOutput("transform normal");
-    engine.changeOutput("resolution 320x240");
-    await arrives(engine, "resized", 320, 240);
+    engine.changeOutput("resolution 360x240");
+    await arrives(engine, "resized", 360, 240);
     engine.changeOutput("disable");
     engine.changeOutput("enable");
-    await arrives(engine, "plugged-back-in", 320, 240);
+    await arrives(engine, "plugged-back-in", 360, 240);
   }), 60_000);
 
 test("the pointer is where the wallpaper thinks it is", () =>
   showing("scale 1.25", async (engine) => {
     const pointer = await engine.pointer();
     try {
-      pointer.move(100.5 / 320, 60.5 / 180);
-      await arrives(engine, "pointer", 320, 180, [100, 60]);
-      pointer.move(319.5 / 320, 179.5 / 180);
-      await arrives(engine, "pointer-in-the-corner", 320, 180, [319, 179]);
+      pointer.move(100.5 / 360, 60.5 / 180);
+      await arrives(engine, "pointer", 360, 180, [100, 60]);
+      pointer.move(359.5 / 360, 179.5 / 180);
+      await arrives(engine, "pointer-in-the-corner", 360, 180, [359, 179]);
       // the pointer keeps its place in sway's units, so it moves in real pixels
       engine.changeOutput("scale 1");
-      pointer.move(40.4 / 320, 20.4 / 180);
-      await arrives(engine, "pointer-before-the-change", 320, 180, [40, 20]);
+      pointer.move(40.4 / 360, 20.4 / 180);
+      await arrives(engine, "pointer-before-the-change", 360, 180, [40, 20]);
       engine.changeOutput("scale 1.5");
-      await arrives(engine, "pointer-after-the-change", 320, 180, [60, 30]);
+      await arrives(engine, "pointer-after-the-change", 360, 180, [60, 30]);
     } finally {
       pointer.close();
     }

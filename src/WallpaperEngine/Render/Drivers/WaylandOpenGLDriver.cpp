@@ -42,6 +42,9 @@ static void handlePointerEnter (
     if (mouseDbg ()) {
 	sLog.out ("LWE-MOUSEDBG enter viewport=", viewport ? viewport->name : "?");
     }
+    if (viewport != nullptr) {
+	viewport->mousePos = { wl_fixed_to_double (surface_x), wl_fixed_to_double (surface_y) };
+    }
     if (viewport == nullptr || viewport->cursorSurface == nullptr || viewport->pointer == nullptr
 	|| viewport->pointer->image_count < 1) {
 	return;

@@ -7,8 +7,8 @@
   "general": {
     "clearcolor": "0 0 0",
     "orthogonalprojection": {
-      "width": 320,
-      "height": 320
+      "width": 360,
+      "height": 360
     }
   },
   "objects": [
@@ -16,8 +16,8 @@
       "id": 1,
       "name": "pixels",
       "image": "models/pixels.json",
-      "origin": "160 160 0",
-      "size": "320 320",
+      "origin": "180 180 0",
+      "size": "360 360",
       "scale": "1 1 1",
       "angles": "0 0 0",
       "color": "1 1 1",

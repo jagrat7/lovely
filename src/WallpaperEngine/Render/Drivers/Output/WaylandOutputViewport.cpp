@@ -403,8 +403,11 @@ void WaylandOutputViewport::swapOutput () {
 double WaylandOutputViewport::pixelScale () const { return fractionalScale > 0 ? fractionalScale / 120.0 : scale; }
 
 glm::ivec2 WaylandOutputViewport::pixelSize () const {
-    // fractional-scale-v1 rounds halves away from zero
-    return fractionalScale > 0 ? (size * fractionalScale + 60) / 120 : size * scale;
+    return fractionalScale > 0 ? scaledSize (size, fractionalScale) : size * scale;
+}
+
+glm::ivec2 WaylandOutputViewport::scaledSize (const glm::ivec2 size, const int scale120) {
+    return (size * scale120 + 60) / 120;
 }
 
 void WaylandOutputViewport::resize () {

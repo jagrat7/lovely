@@ -96,6 +96,11 @@ namespace Output {
 	[[nodiscard]] glm::ivec2 pixelSize () const;
 
 	/**
+	 * @return The size at a scale in 120ths, with halves rounded away from zero as fractional-scale-v1 asks
+	 */
+	[[nodiscard]] static glm::ivec2 scaledSize (glm::ivec2 size, int scale120);
+
+	/**
 	 * Fits the drawn buffer to the current size and scale
 	 */
 	void resize ();
