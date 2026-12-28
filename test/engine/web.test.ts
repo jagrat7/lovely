@@ -72,13 +72,15 @@ const expectDrawn = async (folder: string, color: number[], next?: (drawn: (colo
     { env, stdio: ["ignore", output("engine.log"), output("engine.err")], ...USER },
   );
   try {
+    const said = () => ["engine.err", "state/lwe/logs/cef/cef-window.log"].filter((name) => existsSync(at(name)))
+      .map((name) => `${name}:\n${readFileSync(at(name), "utf8").slice(-3000)}`).join("\n");
     const drawn = (color: number[]) => until(`${color} on screen`, () => {
-      if (engine.exitCode !== null || engine.signalCode !== null) {
-        throw new Error(`the engine ended (${engine.signalCode ?? engine.exitCode}):\n${readFileSync(at("engine.err"), "utf8").slice(-3000)}`);
-      }
+      if (engine.exitCode !== null || engine.signalCode !== null) throw new Error(`the engine ended (${engine.signalCode ?? engine.exitCode})`);
       const bytes = existsSync(at("frames")) ? readFileSync(at("frames")) : Buffer.alloc(0);
       const end = Math.floor(bytes.length / FRAME) * FRAME;
       return bytes.subarray(end - 4, end - 1).equals(Buffer.from(color)) || undefined;
+    }).catch((error: Error) => {
+      throw new Error(`${error.message}\n${said()}`);
     });
     await drawn(color);
     await next?.(drawn);
