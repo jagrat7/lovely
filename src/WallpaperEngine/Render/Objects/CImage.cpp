@@ -1,7 +1,7 @@
 #include "CImage.h"
 #include "Effects/EngineUniforms.h"
 
-#include "WallpaperEngine/Render/MipResidency.h"
+#include "WallpaperEngine/Render/CTexture.h"
 
 #include "CRenderable.h"
 
@@ -27,6 +27,7 @@
 #include "WallpaperEngine/Data/Utils/BinaryReader.h"
 #include "WallpaperEngine/Data/Utils/MemoryStream.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Profiling.h"
 
 using namespace WallpaperEngine;
 using namespace WallpaperEngine::Render::Objects;
@@ -1059,6 +1060,7 @@ void CImage::pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::share
 }
 
 void CImage::render () {
+    ZoneScopedN ("layer");
     // Pass inputs, ping-pong targets and the final blend all depend on which effects are visible.
     // Passes set up while the layer was hidden never reach the scene, so showing it rebuilds them.
     bool changed = !m_builtVisible && m_image.visible->value->getBool ();
@@ -1102,18 +1104,13 @@ void CImage::render () {
     // Always update screen transform (handles rotation + parallax dynamically)
     this->updateScreenSpacePosition ();
 
-    if (this->m_texture != nullptr) {
-	const auto animScale = this->getImage ().scale->value->getVec3 ();
-	const auto fbo = this->getScene ().getFBO ();
-	const float projW = static_cast<float> (this->getScene ().getWidth ());
-	const float pxPerUnit
-	    = (fbo != nullptr && projW > 0.0f) ? static_cast<float> (fbo->getRealWidth ()) / projW : 1.0f;
-	MipResidency::maybeExpand (
-	    this->m_texture.get (), std::abs (this->getSize ().x * animScale.x) * pxPerUnit,
-	    std::abs (this->getSize ().y * animScale.y) * pxPerUnit,
-	    MipResidency::largestOutputDimension (this->getScene ().getContext ())
-	);
-    }
+    const float pxPerUnit = static_cast<float> (this->getScene ().getFBO ()->getRealWidth ())
+	/ this->getScene ().getCamera ().getWidth ();
+    // a layer with effects, or a hidden one other layers read, draws its texture into the composite only
+    const glm::vec2 drawnSize = this->m_passes.size () > 1 || !imgVisible
+	? glm::vec2 (this->m_mainFBO->getRealWidth (), this->m_mainFBO->getRealHeight ())
+	: glm::abs (glm::vec2 (this->m_pos.z - this->m_pos.x, this->m_pos.w - this->m_pos.y)) * pxPerUnit;
+    expandCappedTexture (this->m_texture.get (), drawnSize.x, drawnSize.y);
 
     this->updatePuppetAnimation ();
 
@@ -1223,7 +1220,7 @@ void CImage::updateScenePosition (
 }
 
 void CImage::uploadGeometryBuffers (const glm::vec2& size, const GLfloat z) {
-    GLfloat sceneSpacePosition[]
+    const std::array<GLfloat, 18> sceneSpacePosition
 	= { this->m_pos.x, this->m_pos.y, z, this->m_pos.x, this->m_pos.w, z, this->m_pos.z, this->m_pos.y, z,
 	    this->m_pos.z, this->m_pos.y, z, this->m_pos.x, this->m_pos.w, z, this->m_pos.z, this->m_pos.w, z };
 
@@ -1261,16 +1258,28 @@ void CImage::uploadGeometryBuffers (const glm::vec2& size, const GLfloat z) {
 	}
     }
 
-    GLfloat texcoordCopy[] = { x, height, x, y, width, height, width, height, x, y, width, y };
-    GLfloat copySpacePosition[] = { realX,     realHeight, 0.0f, realX, realY, 0.0f, realWidth, realHeight, 0.0f,
-				    realWidth, realHeight, 0.0f, realX, realY, 0.0f, realWidth, realY,      0.0f };
+    const std::array<GLfloat, 12> texcoordCopy = { x, height, x, y, width, height, width, height, x, y, width, y };
+    const std::array<GLfloat, 18> copySpacePosition
+	= { realX,     realHeight, 0.0f, realX, realY, 0.0f, realWidth, realHeight, 0.0f,
+	    realWidth, realHeight, 0.0f, realX, realY, 0.0f, realWidth, realY,      0.0f };
 
-    glBindBuffer (GL_ARRAY_BUFFER, this->m_sceneSpacePosition);
-    glBufferData (GL_ARRAY_BUFFER, sizeof (sceneSpacePosition), sceneSpacePosition, GL_DYNAMIC_DRAW);
-    glBindBuffer (GL_ARRAY_BUFFER, this->m_copySpacePosition);
-    glBufferData (GL_ARRAY_BUFFER, sizeof (copySpacePosition), copySpacePosition, GL_DYNAMIC_DRAW);
-    glBindBuffer (GL_ARRAY_BUFFER, this->m_texcoordCopy);
-    glBufferData (GL_ARRAY_BUFFER, sizeof (texcoordCopy), texcoordCopy, GL_DYNAMIC_DRAW);
+    // most layers keep their shape from one frame to the next, so upload only what changed
+    const auto upload = [] (const GLuint buffer, const auto& data, auto& uploaded) {
+	if (uploaded != data) {
+	    glBindBuffer (GL_ARRAY_BUFFER, buffer);
+	    glBufferData (GL_ARRAY_BUFFER, sizeof (data), data.data (), GL_DYNAMIC_DRAW);
+	    uploaded = data;
+	}
+    };
+
+    if (this->m_isShape) {
+	// applyShapeGeometry writes its own corners over these every frame
+	this->m_uploadedScenePosition.reset ();
+    }
+
+    upload (this->m_sceneSpacePosition, sceneSpacePosition, this->m_uploadedScenePosition);
+    upload (this->m_copySpacePosition, copySpacePosition, this->m_uploadedCopyPosition);
+    upload (this->m_texcoordCopy, texcoordCopy, this->m_uploadedCopyTexcoord);
 
     this->m_sceneCenter
 	= glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, z);

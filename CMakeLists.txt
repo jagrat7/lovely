@@ -227,6 +227,14 @@ if(WAYLAND_SUPPORT_FOUND)
         COMMAND ${WaylandScanner} client-header ${WAYLAND_PROTOCOLS_DIR}/unstable/xdg-output/xdg-output-unstable-v1.xml ${WAYLAND_OUTPUT_DIR}/xdg-output-unstable-v1-protocol.h)
     add_custom_command(OUTPUT ${WAYLAND_OUTPUT_DIR}/xdg-output-unstable-v1-protocol.c
         COMMAND ${WaylandScanner} private-code ${WAYLAND_PROTOCOLS_DIR}/unstable/xdg-output/xdg-output-unstable-v1.xml ${WAYLAND_OUTPUT_DIR}/xdg-output-unstable-v1-protocol.c)
+    add_custom_command(OUTPUT ${WAYLAND_OUTPUT_DIR}/viewporter-protocol.h
+        COMMAND ${WaylandScanner} client-header ${WAYLAND_PROTOCOLS_DIR}/stable/viewporter/viewporter.xml ${WAYLAND_OUTPUT_DIR}/viewporter-protocol.h)
+    add_custom_command(OUTPUT ${WAYLAND_OUTPUT_DIR}/viewporter-protocol.c
+        COMMAND ${WaylandScanner} private-code ${WAYLAND_PROTOCOLS_DIR}/stable/viewporter/viewporter.xml ${WAYLAND_OUTPUT_DIR}/viewporter-protocol.c)
+    add_custom_command(OUTPUT ${WAYLAND_OUTPUT_DIR}/fractional-scale-v1-protocol.h
+        COMMAND ${WaylandScanner} client-header ${WAYLAND_PROTOCOLS_DIR}/staging/fractional-scale/fractional-scale-v1.xml ${WAYLAND_OUTPUT_DIR}/fractional-scale-v1-protocol.h)
+    add_custom_command(OUTPUT ${WAYLAND_OUTPUT_DIR}/fractional-scale-v1-protocol.c
+        COMMAND ${WaylandScanner} private-code ${WAYLAND_PROTOCOLS_DIR}/staging/fractional-scale/fractional-scale-v1.xml ${WAYLAND_OUTPUT_DIR}/fractional-scale-v1-protocol.c)
 
     include_directories(${WAYLAND_SUPPORT_INCLUDE_DIRS})
     include_directories(${WAYLAND_OUTPUT_DIR})
@@ -254,7 +262,11 @@ if(WAYLAND_SUPPORT_FOUND)
         ${WAYLAND_OUTPUT_DIR}/wlr-layer-shell-unstable-v1-protocol.c
         ${WAYLAND_OUTPUT_DIR}/wlr-layer-shell-unstable-v1-protocol.h
         ${WAYLAND_OUTPUT_DIR}/xdg-output-unstable-v1-protocol.c
-        ${WAYLAND_OUTPUT_DIR}/xdg-output-unstable-v1-protocol.h)
+        ${WAYLAND_OUTPUT_DIR}/xdg-output-unstable-v1-protocol.h
+        ${WAYLAND_OUTPUT_DIR}/viewporter-protocol.c
+        ${WAYLAND_OUTPUT_DIR}/viewporter-protocol.h
+        ${WAYLAND_OUTPUT_DIR}/fractional-scale-v1-protocol.c
+        ${WAYLAND_OUTPUT_DIR}/fractional-scale-v1-protocol.h)
 endif()
 
 if(X11_FOUND)
@@ -390,6 +402,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Application/LweCommand.h
     src/WallpaperEngine/Application/Screens.cpp
     src/WallpaperEngine/Application/Screens.h
+    src/WallpaperEngine/Application/Transition.cpp
+    src/WallpaperEngine/Application/Transition.h
     src/WallpaperEngine/Application/WallpaperApplication.cpp
     src/WallpaperEngine/Application/WallpaperApplication.h
 
@@ -428,7 +442,6 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Audio/Drivers/NullAudioDriver.h
     src/WallpaperEngine/Audio/AudioContext.cpp
     src/WallpaperEngine/Audio/AudioContext.h
-    src/WallpaperEngine/Audio/AudioStream.cpp
     src/WallpaperEngine/Audio/AudioStream.h
 
     src/WallpaperEngine/Input/InputContext.cpp
@@ -498,6 +511,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/CWallpaper.h
     src/WallpaperEngine/Render/CWallpaper.cpp
     src/WallpaperEngine/Render/OverlayLabel.cpp
+    src/WallpaperEngine/Render/TransitionPass.cpp
+    src/WallpaperEngine/Render/TransitionPass.h
     src/WallpaperEngine/Render/MipResidency.cpp
 
     src/WallpaperEngine/Render/LoadQuality.cpp
@@ -571,8 +586,7 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Data/Assets/Package.h
     src/WallpaperEngine/Data/Assets/PictureFile.cpp
     src/WallpaperEngine/Data/Assets/PictureFile.h
-    src/WallpaperEngine/Data/Assets/SvgPicture.cpp
-    src/WallpaperEngine/Data/Assets/SvgPicture.h
+    src/WallpaperEngine/Data/Assets/PictureDecoder.h
     src/WallpaperEngine/Data/Model/Types.h
     src/WallpaperEngine/Data/Model/Project.h
     src/WallpaperEngine/Data/Model/Wallpaper.h
@@ -625,9 +639,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Data/Dumpers/StringPrinter.h
     src/WallpaperEngine/Data/JSON.cpp
 
-    src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
+    src/WallpaperEngine/PlaybackLibraries.cpp
     src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.h
-    src/WallpaperEngine/VideoPlayback/MPV/MemoryStreamProtocol.cpp
     src/WallpaperEngine/VideoPlayback/MPV/MemoryStreamProtocol.h
 
     src/WallpaperEngine/Scripting/Adapters/ObjectAdapter.h
@@ -679,6 +692,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Harnesses/RenderHarness.cpp
         src/WallpaperEngine/Testing/Harnesses/RenderHarness.h
         src/WallpaperEngine/Testing/Cases/MouseCoordinates.cpp
+        src/WallpaperEngine/Testing/Cases/FractionalScale.cpp
         src/WallpaperEngine/Testing/Cases/PointerMoveGate.cpp
         src/WallpaperEngine/Testing/Cases/WebHelperStartupCost.cpp
         src/WallpaperEngine/Testing/Cases/PropertyParser.cpp
@@ -700,6 +714,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/StatePaths.cpp
         src/WallpaperEngine/Testing/Cases/FitWindow.cpp
         src/WallpaperEngine/Testing/Cases/CommandDispatcher.cpp
+        src/WallpaperEngine/Testing/Cases/Transition.cpp
         src/WallpaperEngine/Testing/Cases/FlagValues.cpp
         src/WallpaperEngine/Testing/Cases/ArgvFlags.cpp
         src/WallpaperEngine/Testing/Cases/DebugSwitches.cpp
@@ -744,8 +759,7 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${ZLIB_LIBRARIES}
     ${LZ4_LIBRARY}
     ${SDL2_LIBRARIES}
-    ${FFMPEG_LIBRARIES}
-    ${MPV_LIBRARY}
+    ${CMAKE_DL_LIBS}
     ${PULSEAUDIO_LIBRARY}
     Freetype::Freetype
     ${WAYLAND_LIBRARIES}
@@ -759,6 +773,25 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     glfw
     argparse
     qjs)
+if(DEMOMODE)
+    # the recorder encodes with ffmpeg
+    target_link_libraries(linux-wallpaperengine-lib PUBLIC ${FFMPEG_LIBRARIES})
+endif()
+
+option(LOVELY_TRACY "Time each part of a frame with Tracy, see docs/profiling.md" OFF)
+if(LOVELY_TRACY)
+    include(FetchContent)
+    set(TRACY_ENABLE ON CACHE BOOL "" FORCE)
+    set(TRACY_ON_DEMAND ON CACHE BOOL "" FORCE)
+    set(TRACY_ONLY_LOCALHOST ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(tracy
+        GIT_REPOSITORY https://github.com/wolfpld/tracy.git
+        GIT_TAG v0.13.1
+        GIT_SHALLOW TRUE
+        SYSTEM)
+    FetchContent_MakeAvailable(tracy)
+    target_link_libraries(linux-wallpaperengine-lib PUBLIC Tracy::TracyClient)
+endif()
 
 if (BUILD_TESTING)
     # the engine's own library, so the tests check what ships and nothing is compiled twice
@@ -830,6 +863,26 @@ add_executable(linux-wallpaperengine
     src/main.cpp)
 
 target_link_libraries (linux-wallpaperengine PUBLIC linux-wallpaperengine-lib)
+
+# what needs mpv, FFmpeg or librsvg, opened by PlaybackLibraries.cpp when a wallpaper needs it
+add_library(lwe-video MODULE
+    src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
+    src/WallpaperEngine/VideoPlayback/MPV/MemoryStreamProtocol.cpp)
+target_link_libraries(lwe-video PRIVATE linux-wallpaperengine-lib ${MPV_LIBRARY})
+add_library(lwe-sound MODULE
+    src/WallpaperEngine/Audio/AudioStream.cpp)
+target_link_libraries(lwe-sound PRIVATE linux-wallpaperengine-lib ${FFMPEG_LIBRARIES})
+add_library(lwe-picture MODULE
+    src/WallpaperEngine/Data/Assets/PictureDecoder.cpp
+    src/WallpaperEngine/Data/Assets/SvgPicture.cpp)
+target_link_libraries(lwe-picture PRIVATE linux-wallpaperengine-lib ${FFMPEG_LIBRARIES})
+# symbols marked unique would keep it loaded after its last picture
+target_compile_options(lwe-picture PRIVATE -fno-gnu-unique)
+foreach(player lwe-video lwe-sound lwe-picture)
+    set_target_properties(${player} PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY ${TARGET_OUTPUT_DIRECTORY})
+    REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(${player})
+    add_dependencies(linux-wallpaperengine ${player})
+endforeach()
 
 if (BUILD_TESTING)
     # the help test runs the engine binary, so building the tests builds it first
@@ -925,7 +978,7 @@ endif()
 install(TARGETS linux-wallpaperengine
     RUNTIME DESTINATION . COMPONENT lwe
 )
-install(TARGETS linux-wallpaperengine-lib
+install(TARGETS linux-wallpaperengine-lib lwe-video lwe-sound lwe-picture
     LIBRARY DESTINATION . COMPONENT lwe
 )
 
@@ -937,6 +990,9 @@ install(TARGETS linux-wallpaperengine-lib
 install(DIRECTORY ${TARGET_OUTPUT_DIRECTORY}/ DESTINATION . COMPONENT lwe
     PATTERN "linux-wallpaperengine" EXCLUDE
     PATTERN "liblinux-wallpaperengine-lib.so" EXCLUDE
+    PATTERN "lwe-video.so" EXCLUDE
+    PATTERN "lwe-sound.so" EXCLUDE
+    PATTERN "lwe-picture.so" EXCLUDE
     PATTERN "lwe-web-helper" EXCLUDE
     PATTERN "lwe-web-service" EXCLUDE
     PATTERN "lwe_bc7enc" EXCLUDE

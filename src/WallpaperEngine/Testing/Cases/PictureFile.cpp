@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -90,6 +91,39 @@ std::string read (const std::filesystem::path& path) {
     return { std::istreambuf_iterator<char> (stream), {} };
 }
 } // namespace
+
+TEST_CASE ("what decodes a picture is only in memory while it does, and mpv never is", "[picture]") {
+    const auto loaded = [] () -> std::string {
+	const auto maps = read ("/proc/self/maps");
+	std::string names;
+
+	for (const std::string name : { "lwe-picture", "libavcodec", "libjxl", "libdav1d", "librsvg", "libmpv" }) {
+	    names += maps.contains ("/" + name) ? name + " " : "";
+	}
+
+	return names;
+    };
+    // GLib can't let go of librsvg, nor of what that needs, and another case may have drawn an SVG
+    const auto before = loaded ();
+    CHECK_FALSE (before.contains ("lwe-picture"));
+    CHECK_FALSE (before.contains ("libavcodec"));
+    CHECK_FALSE (before.contains ("libjxl"));
+
+    for (const auto* name : { "photo.jpg", "photo.avif", "photo.jxl", "photo.svg" }) {
+	INFO (name);
+	const auto picture = open (file (name));
+	CHECK (loaded () == "lwe-picture libavcodec libjxl libdav1d librsvg ");
+
+	for (int i = 0; i < 2; i++) {
+	    picture->dropPixels ();
+	    CHECK ((picture->scalable () || loaded () == before));
+	    CHECK_FALSE (loaded ().contains ("libavcodec"));
+	    CHECK (look (*picture) == "rrggbbyy");
+	}
+
+	picture->dropPixels ();
+    }
+}
 
 TEST_CASE ("every picture type is read by its content", "[picture]") {
     for (const auto* name : { "photo.jpg", "rotated.jpg", "photo.bmp", "photo.gif", "photo.webp", "photo.avif",

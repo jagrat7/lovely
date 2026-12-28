@@ -124,42 +124,42 @@ void CWallpaper::setupShaders () {
     const GLuint fragmentShaderID = glCreateShader (GL_FRAGMENT_SHADER);
 
     // give shader's source code to OpenGL to be compiled
-    sourcePointer
-	= "#version 330\n"
-	  "precision highp float;\n"
-	  "uniform sampler2D g_Texture0;\n"
-	  "uniform vec4 g_CC;\n" // x=brightness y=contrast z=saturation w=hue(radians)
-	  "uniform float g_SrgbOut;\n"
-	  "uniform bool g_Border;\n"
-	  "uniform bool g_Nearest;\n"
-	  "uniform vec3 g_Padding;\n"
-	  "in vec2 v_TexCoord;\n"
-	  "out vec4 out_FragColor;\n"
-	  "void main () {\n"
-	  "vec2 uv = v_TexCoord;\n"
-	  // the smooth filter would mix the border into the edge of the wallpaper
-	  "vec2 size = vec2 (textureSize (g_Texture0, 0));\n"
-	  "if (g_Border) { uv = clamp (uv, 0.5 / size, 1.0 - 0.5 / size); }\n"
-	  // the middle of a pixel is not blended with its neighbours; StillPicture's nearestAxis picks the same one
-	  "if (g_Nearest) { uv = (floor (uv * size + 1.0 / 512.0) + 0.5) / size; }\n"
-	  "vec4 src = g_Nearest ? textureLod (g_Texture0, uv, 0.0) : texture (g_Texture0, uv);\n"
-	  "if (g_Border && (any (lessThan (v_TexCoord, vec2 (0.0)))\n"
-	  "    || any (greaterThan (v_TexCoord, vec2 (1.0))))) { src = vec4 (g_Padding, 1.0); }\n"
-	  "vec3 c = src.rgb;\n"
-	  "c *= g_CC.x;\n" // brightness
-	  "c = (c - 0.5) * g_CC.y + 0.5;\n" // contrast around mid-grey
-	  "if (g_CC.w != 0.0) {\n" // hue rotation
-	  "  float s = sin(g_CC.w), co = cos(g_CC.w);\n"
-	  "  mat3 hue = mat3(0.299,0.587,0.114, 0.299,0.587,0.114, 0.299,0.587,0.114)\n"
-	  "           + co * mat3(0.701,-0.587,-0.114, -0.299,0.413,-0.114, -0.299,-0.587,0.886)\n"
-	  "           + s  * mat3(0.168,0.330,-0.497, -0.328,0.035,0.292, 1.250,-1.050,-0.203);\n"
-	  "  c = c * hue;\n"
-	  "}\n"
-	  "float l = dot(c, vec3(0.299,0.587,0.114));\n" // saturation
-	  "c = mix(vec3(l), c, g_CC.z);\n"
-	  "if (g_SrgbOut > 0.5) { c = pow(max(c, vec3(0.0)), vec3(1.0/2.2)); }\n"
-	  "out_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);\n"
-	  "}";
+    sourcePointer = "#version 330\n"
+		    "precision highp float;\n"
+		    "uniform sampler2D g_Texture0;\n"
+		    "uniform vec4 g_CC;\n" // x=brightness y=contrast z=saturation w=hue(radians)
+		    "uniform float g_SrgbOut;\n"
+		    "uniform bool g_Border;\n"
+		    "uniform bool g_Nearest;\n"
+		    "uniform vec3 g_Padding;\n"
+		    "in vec2 v_TexCoord;\n"
+		    "out vec4 out_FragColor;\n"
+		    "void main () {\n"
+		    "vec2 uv = v_TexCoord;\n"
+		    // the smooth filter would mix the border into the edge of the wallpaper
+		    "vec2 size = vec2 (textureSize (g_Texture0, 0));\n"
+		    "if (g_Border) { uv = clamp (uv, 0.5 / size, 1.0 - 0.5 / size); }\n"
+		    // the middle of a pixel is blended with nothing; nearestAxis in StillPicture.cpp
+		    // picks the same pixel
+		    "if (g_Nearest) { uv = (floor (uv * size + 1.0 / 512.0) + 0.5) / size; }\n"
+		    "vec4 src = g_Nearest ? textureLod (g_Texture0, uv, 0.0) : texture (g_Texture0, uv);\n"
+		    "if (g_Border && (any (lessThan (v_TexCoord, vec2 (0.0)))\n"
+		    "    || any (greaterThan (v_TexCoord, vec2 (1.0))))) { src = vec4 (g_Padding, 1.0); }\n"
+		    "vec3 c = src.rgb;\n"
+		    "c *= g_CC.x;\n" // brightness
+		    "c = (c - 0.5) * g_CC.y + 0.5;\n" // contrast around mid-grey
+		    "if (g_CC.w != 0.0) {\n" // hue rotation
+		    "  float s = sin(g_CC.w), co = cos(g_CC.w);\n"
+		    "  mat3 hue = mat3(0.299,0.587,0.114, 0.299,0.587,0.114, 0.299,0.587,0.114)\n"
+		    "           + co * mat3(0.701,-0.587,-0.114, -0.299,0.413,-0.114, -0.299,-0.587,0.886)\n"
+		    "           + s  * mat3(0.168,0.330,-0.497, -0.328,0.035,0.292, 1.250,-1.050,-0.203);\n"
+		    "  c = c * hue;\n"
+		    "}\n"
+		    "float l = dot(c, vec3(0.299,0.587,0.114));\n" // saturation
+		    "c = mix(vec3(l), c, g_CC.z);\n"
+		    "if (g_SrgbOut > 0.5) { c = pow(max(c, vec3(0.0)), vec3(1.0/2.2)); }\n"
+		    "out_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);\n"
+		    "}";
 
     glShaderSource (fragmentShaderID, 1, &sourcePointer, nullptr);
     glCompileShader (fragmentShaderID);

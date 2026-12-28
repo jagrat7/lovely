@@ -13,6 +13,7 @@
 #include "WallpaperEngine/Audio/Drivers/Recorders/PlaybackRecorder.h"
 #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Profiling.h"
 #include "WallpaperEngine/Render/CObject.h"
 #include "WallpaperEngine/Render/Objects/CSound.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
@@ -588,6 +589,7 @@ void ScriptEngine::unregisterScriptable (const ScriptableObject* object) {
 }
 
 void ScriptEngine::tick () {
+    ZoneScopedN ("scripts");
     // run intervals
     this->m_engineObject->tick ();
 

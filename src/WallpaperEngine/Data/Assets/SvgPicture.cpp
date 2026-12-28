@@ -24,7 +24,8 @@ struct Rectangle {
 constexpr int CAIRO_FORMAT_ARGB32 = 0;
 
 struct Library {
-    void* library = dlopen ("librsvg-2.so.2", RTLD_NOW | RTLD_LOCAL);
+    // kept for good: GLib knows its types by their addresses, so once used it can't be loaded anew
+    void* library = dlopen ("librsvg-2.so.2", RTLD_NOW | RTLD_LOCAL | RTLD_NODELETE);
     bool complete = this->library != nullptr;
 
     void* (*newFromData) (const uint8_t*, size_t, Error**) = this->find ("rsvg_handle_new_from_data");

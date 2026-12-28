@@ -2,8 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
+import { difference, expectApproved, strays } from "./approved.ts";
 import { Engine, SCREENS, type ScreenName, until } from "./engine.ts";
 
 // Draws each scene in scenes/ and each file in files/ with the real engine and compares it to the
@@ -14,8 +14,6 @@ const ENGINE = resolve(process.env.LOVELY_ENGINE ?? join(HERE, "../../build/outp
 const MESA = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
 const WIDTH = 320;
 const HEIGHT = 180;
-// edges may land a pixel apart in another version of the software renderer
-const ALLOWED = (WIDTH * HEIGHT) / 1000;
 
 async function draw(wallpaper: string, flags: string[] = []): Promise<Buffer> {
   const dir = mkdtempSync(join(tmpdir(), "lovely-"));
@@ -53,31 +51,11 @@ async function draw(wallpaper: string, flags: string[] = []): Promise<Buffer> {
   }
 }
 
-function difference(before: PNG, now: PNG): { changed: number; marked: PNG } {
-  expect([now.width, now.height]).toEqual([before.width, before.height]);
-  const marked = new PNG({ width: now.width, height: now.height });
-  const changed = pixelmatch(before.data, now.data, marked.data, now.width, now.height, { threshold: 0.02, includeAA: true });
-  return { changed, marked };
-}
-
 const wallpapers = ["scenes", "files"].flatMap((folder) =>
   readdirSync(join(HERE, folder)).sort().map((name) => ({ name, path: join(HERE, folder, name) })));
 
 for (const { name, path } of wallpapers) {
-  test(`${name} looks as approved`, async () => {
-    const approved = join(HERE, "pictures", `${name}.png`);
-    const bytes = await draw(path);
-    if (process.env.LOVELY_APPROVE) writeFileSync(approved, bytes);
-
-    const { changed, marked } = difference(PNG.sync.read(readFileSync(approved)), PNG.sync.read(bytes));
-    if (changed > ALLOWED) {
-      const out = join(HERE, "changed");
-      mkdirSync(out, { recursive: true });
-      writeFileSync(join(out, `${name}.png`), bytes);
-      writeFileSync(join(out, `${name}-marked.png`), PNG.sync.write(marked));
-    }
-    expect(changed).toBeLessThanOrEqual(ALLOWED);
-  }, 60_000);
+  test(`${name} looks as approved`, async () => expectApproved(name, await draw(path)), 60_000);
 }
 
 const corner = (picture: Buffer) => PNG.sync.read(picture).data.toString("hex", 0, 3);
@@ -97,8 +75,7 @@ describe("a still picture on a screen", () => {
   const [ONE, TWO] = SCREENS;
   let engine: Engine;
   beforeAll(async () => {
-    engine = await Engine.open((dir) =>
-      cpSync(join(HERE, "scenes", "layers"), join(dir, "data/lwe/wallpapers/scene"), { recursive: true }));
+    engine = await Engine.open((dir) => cpSync(join(HERE, "scenes/layers"), join(dir, "data/lwe/wallpapers/layers"), { recursive: true }));
   }, 60_000);
   afterAll(() => engine.close());
 
@@ -186,7 +163,7 @@ describe("a still picture on a screen", () => {
   const looksLike = (what: string, matches: (screens: PNG[]) => boolean) =>
     until(what, () => matches(look()) || undefined);
 
-  for (const [name, width, height] of [["scene", 320, 180], ["mp4", 640, 360], ["photo.jpg", 96, 64], ["moving.gif", 96, 64]] as const) {
+  for (const [name, width, height] of [["layers", 320, 180], ["mp4", 640, 360], ["photo.jpg", 96, 64], ["moving.gif", 96, 64]] as const) {
     test.skipIf(!Bun.which("grim"))(`${name} has the padding color around it, sharp at the edge`, async () => {
       const args = name.includes(".") ? { path: engine.file(name) } : { id: name };
       const empty = (screen: PNG) => {
@@ -229,6 +206,7 @@ describe("a still picture on a screen", () => {
     await send("show", { color: "#1E2A3B", screens: [TWO] });
     await looksLike("the other color", ([one, two]) => share(one!, "#c04020") === 1 && share(two!, "#1e2a3b") === 1);
     expect(engine.hasLoadedOpenGL()).toBe(false);
+    expect(engine.hasLoaded("lwe-picture.so")).toBe(false);
     expect((await engine.status()).screens).toMatchObject({
       [ONE]: { color: "#c04020", title: "#c04020", id: "", path: "", load: 0 }, [TWO]: { color: "#1e2a3b" },
     });
@@ -303,6 +281,7 @@ describe("a still picture on a screen", () => {
     await engine.restart();
     await until("the picture", async () => (await frames(TWO)) > 0 || undefined);
     expect(engine.hasLoadedOpenGL()).toBe(false);
+    for (const library of ["lwe-picture", "libavcodec", "librsvg"]) expect(engine.hasLoaded(library)).toBe(false);
 
     // one more picture for one change, on the screen it is for
     const [one, two] = [await frames(ONE), await frames(TWO)];
@@ -326,5 +305,119 @@ describe("a still picture on a screen", () => {
       [ONE]: { path: engine.file("photo.jpg"), title: "photo.jpg", load },
       [TWO]: { path: engine.file("photo.bmp"), title: "photo.bmp" },
     });
+  }, 60_000);
+
+  const WALLPAPERS = {
+    photo: { path: "photo.jpg" }, "other photo": { path: "large.png" }, scene: { id: "layers" }, color: { color: "#c04020" },
+    "photo with padding": { path: "photo.jpg", scaling: "fit", padding_color: "#1e2a3b", fit: { zoom: 1, pan_x: 0.4, pan_y: 0 } },
+    "sharp pixels": { path: "pixels.png", filter: "nearest" }, svg: { path: "see-through.svg" },
+  };
+  const args = (name: keyof typeof WALLPAPERS) => {
+    const wallpaper = WALLPAPERS[name];
+    return "path" in wallpaper ? { ...wallpaper, path: engine.file(wallpaper.path) } : wallpaper;
+  };
+  const isPhoto = (name: keyof typeof WALLPAPERS) => name !== "scene";
+  const settled = (name: keyof typeof WALLPAPERS) =>
+    until(`the ${name} to be all there is`, async () => {
+      const { screens } = await engine.status();
+      const still = SCREENS.every((screen) => !screens[screen].transition && screens[screen].frames > 0);
+      return (still && engine.usesOpenGL() === !isPhoto(name)) || undefined;
+    });
+
+  for (const [from, to] of [
+    ["photo", "other photo"], ["photo", "scene"], ["scene", "photo"], ["color", "photo with padding"],
+    ["scene", "color"], ["photo with padding", "sharp pixels"], ["sharp pixels", "color"], ["svg", "photo with padding"],
+  ] as const) {
+    test.skipIf(!Bun.which("grim"))(`goes from ${from} to ${to} without a wrong frame, and OpenGL goes with it`, async () => {
+      const look = async (name: keyof typeof WALLPAPERS) => {
+        await drawn("show", args(name));
+        await settled(name);
+        return PNG.sync.read(engine.screenshot(ONE)).data;
+      };
+      const [after, before] = [await look(to), await look(from)];
+      expect(strays(before, after, after)).toBeGreaterThan(1000);
+
+      let blended = 0;
+      for (const type of ["fade", "wipe", "grow", "fade"]) {
+        await send("show", args(from));
+        await settled(from);
+        const change = async () => {
+          await send("show", { ...args(to), transition: { type, duration_ms: 300 } });
+          expect(engine.usesOpenGL()).toBe(true);
+          await settled(to);
+        };
+        for (const shot of await engine.watch(ONE, change())) {
+          const { data } = PNG.sync.read(shot);
+          expect(strays(data, before, after), `colors of neither in a ${type}`).toBe(0);
+          if (strays(data, before, before) > 0 && strays(data, after, after) > 0) blended++;
+        }
+        expect(strays(PNG.sync.read(engine.screenshot(ONE)).data, after, after), "ends as a cut does").toBe(0);
+      }
+      expect(blended, "frames seen in between").toBeGreaterThan(4);
+    }, 60_000);
+  }
+
+  test.skipIf(!Bun.which("grim"))("takes on a new zoom in the middle of a transition", async () => {
+    await drawn("show", { path: engine.file("large.png"), fit: { zoom: 2 } });
+    await settled("photo");
+    const after = PNG.sync.read(engine.screenshot(ONE)).data;
+    await drawn("show", { path: engine.file("photo.jpg") });
+    await settled("photo");
+    const before = PNG.sync.read(engine.screenshot(ONE)).data;
+    // so slow that nothing of the new picture can be seen by the time the zoom changes
+    const start = (await engine.status()).frames;
+    await send("show", { path: engine.file("large.png"), transition: { type: "fade", duration_ms: 3000 } });
+    await until("its first frame", async () => (await engine.status()).frames > start || undefined);
+    await send("set-fit", { zoom: 2 });
+    for (const shot of await engine.watch(ONE, settled("photo"))) {
+      expect(strays(PNG.sync.read(shot).data, before, after), "colors of neither").toBe(0);
+    }
+  }, 60_000);
+
+  test("gives OpenGL back when a transition ends early, fails or has no screen to run on", async () => {
+    const long = { type: "wave", duration_ms: 60_000 };
+    const released = () => until("OpenGL to be gone", () => (engine.usesOpenGL() ? undefined : true));
+    const begin = async (screens: readonly ScreenName[] = SCREENS) => {
+      await send("show", { path: engine.file("photo.jpg") });
+      await released();
+      await send("show", { path: engine.file("large.png"), transition: long, screens });
+    };
+    await begin();
+    // it goes on with the new zoom, and an interrupted one goes on from where it is
+    await send("set-fit", { zoom: 1.5 });
+    await send("show", { path: engine.file("rotated.jpg"), transition: long });
+    expect(engine.usesOpenGL()).toBe(true);
+    await send("show", { path: engine.file("rotated.jpg") });
+    await released();
+
+    await begin();
+    await send("clear", {});
+    await released();
+
+    await begin([TWO]);
+    await engine.plug(TWO, false);
+    await released();
+    await send("show", { path: engine.file("photo.bmp"), transition: long, screens: [TWO] });
+    await released();
+    await engine.plug(TWO, true);
+    await until("the picture", async () => (await engine.status()).screens[TWO].connected || undefined);
+
+    await send("show", { path: engine.file("photo.jpg") });
+    expect(await engine.send("show", { path: engine.file("text.jpg"), transition: long })).toMatchObject({ ok: false });
+    await released();
+    await begin();
+    await send("release-outputs", {});
+    await released();
+    await send("acquire-outputs", {});
+    expect(engine.usesOpenGL()).toBe(false);
+  }, 60_000);
+
+  test("changes with a cut when the picture on the screen is gone from the disk", async () => {
+    const [here, there] = [engine.file("here.jpg"), engine.file("photo.bmp")];
+    cpSync(engine.file("photo.jpg"), here);
+    await drawn("show", { path: here });
+    rmSync(here);
+    await send("show", { path: there, transition: { type: "fade", duration_ms: 60_000 } });
+    expect((await engine.status()).screens[ONE]).toMatchObject({ path: there, transition: false });
   }, 60_000);
 });

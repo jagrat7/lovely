@@ -93,7 +93,8 @@ public:
     [[nodiscard]] double secondsSinceLastRender () const;
     /**
      * The one rule for what draws a wallpaper. Without anything that moves, or a feature only OpenGL
-     * has, the CPU draws it once, the driver shows the pixels and no GPU memory is held.
+     * has, the CPU draws it once, the driver shows the pixels and no GPU memory is held. A transition
+     * needs OpenGL for as long as it runs, whatever it goes from and to.
      *
      * @param project The wallpaper, null for an empty screen
      */
@@ -152,7 +153,9 @@ private:
     /** Builds the wallpaper of a project already read; the caller holds the Screens::Scope of its look */
     void buildWallpaper (LoadedWallpaper& loaded, const Look& look, const Screens::Screen& screen);
     /** Screens::change with a GL context, and the memory the old wallpapers used given back */
-    std::expected<void, std::string> changeScreens (const Screens::Looks& looks, bool reload);
+    std::expected<void, std::string> changeScreens (
+	const Screens::Looks& looks, bool reload, const std::optional<Transition>& transition = std::nullopt
+    );
     /** Changes the named screens, wallpapers kept where they can be; the refusal when select gave one */
     std::expected<void, std::string> editScreens (
 	const std::expected<std::vector<std::string>, std::string>& names, const std::function<void (Look&)>& edit
@@ -169,6 +172,10 @@ private:
     void scheduleScreenshot ();
     /** x, y, width and height around the plugged in outputs of a span, none for any other screen */
     [[nodiscard]] std::optional<glm::ivec4> spanBounds (const Screens::Screen& screen) const;
+    /** fills the pixels with the still picture on this output, or with black */
+    void paintStill (
+	const Render::Drivers::Output::OutputViewport& viewport, std::span<uint32_t> pixels, int width, int height
+    ) const;
     /** draws the still picture on this output, or black, without OpenGL */
     void drawStill (Render::Drivers::Output::OutputViewport* viewport);
     /** asks the driver to draw the outputs that show something else than when they were last drawn */
@@ -292,6 +299,8 @@ private:
     bool makeAnyViewportCurrent () const;
     /** Starts OpenGL on one of the outputs, or makes it current when it is running */
     void startGL () const;
+    /** Starts OpenGL if it is not running, for something that is about to need it */
+    void ensureGL ();
 
     /** The application context that contains the current app settings */
     ApplicationContext& m_context;
@@ -315,11 +324,13 @@ private:
 	glm::vec4 cc = { 1.0f, 1.0f, 1.0f, 0.0f };
 	Api::Color padding = 0;
 	std::optional<Api::Color> color;
+	bool transition = false;
 
 	bool operator== (const Drawn&) const = default;
     };
+    [[nodiscard]] Drawn toDraw (const std::string& output) const;
     std::map<std::string, Drawn> m_drawn {};
-    /** stills were drawn since the last settleStills */
+    /** something happened since the last settleStills that may have left it something to free */
     bool m_stillsDrawn = false;
     std::unique_ptr<WallpaperEngine::Api::CommandServer> m_commandServer = nullptr;
     const std::chrono::steady_clock::time_point m_startTime = std::chrono::steady_clock::now ();

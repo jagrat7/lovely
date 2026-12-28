@@ -1,0 +1,18 @@
+<!doctype html>
+<title>web</title>
+<!-- empty for a while after it has loaded, as pages that build themselves are -->
+<body style="margin:0;height:100vh;overflow:hidden">
+<!-- it moves, because the browser can lose the only paint of a page that does not -->
+<div id="dot" hidden style="width:4px;height:4px;background:#fff"></div>
+<script>
+  const move = (time) => {
+    dot.style.marginLeft = `${(time / 20) % 40}px`;
+    requestAnimationFrame(move);
+  };
+  addEventListener("load", () => setTimeout(() => {
+    document.body.style.background = "rgb(0, 0, 200)";
+    dot.hidden = false;
+    requestAnimationFrame(move);
+  }, 200));
+</script>
+</body>

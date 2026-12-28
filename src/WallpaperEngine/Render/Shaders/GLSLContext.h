@@ -33,6 +33,11 @@ public:
 
     [[nodiscard]] Translation toGlsl (const std::string& vertex, const std::string& fragment);
 
+    /**
+     * Frees GLSL's built-in functions, about 5 MB. The next shader that isn't translated yet reads them again
+     */
+    static void releaseBuiltIns ();
+
     [[nodiscard]] static GLSLContext& get ();
 
 private:

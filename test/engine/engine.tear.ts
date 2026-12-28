@@ -1,20 +1,22 @@
 import { type Choice, choice, expect, host, test } from "@anomaly/tear/mbt";
-import { Engine, type Reply, SCREENS, type ScreenName, type ScreenStatus, type Status } from "./engine.ts";
+import { Engine, type Reply, SCREENS, type ScreenName, type ScreenStatus, type Status, until } from "./engine.ts";
 
 type Act = { screens?: ScreenName[] } & (
   | { op: "volume"; value: number }
   | { op: "speed"; value: number }
   | { op: "mouse" | "audio" | "pause"; on: boolean }
   | { op: "zoom"; value: number }
-  | { op: "show"; id: string; volume?: number }
+  | { op: "show"; id: string; volume?: number; transition?: string }
   | { op: "show-missing" }
-  | { op: "show-file"; name: string; volume?: number; padding?: string }
-  | { op: "show-color"; color: string }
+  | { op: "show-file"; name: string; volume?: number; padding?: string; transition?: string }
+  | { op: "show-color"; color: string; transition?: string }
   | { op: "refused-file"; name: string }
   | { op: "refused-args"; args: Record<string, unknown> }
   | { op: "clear" }
   | { op: "unknown-screen" }
   | { op: "restart" }
+  | { op: "plug"; on: boolean }
+  | { op: "outputs"; on: boolean }
 );
 
 /** What a client that sent these commands expects `status` to say about a screen. */
@@ -30,10 +32,19 @@ interface Screen {
   padding: string;
 }
 
+/** What the commands and the cables make of the screens, and which of them are in the middle of a transition */
+interface Outputs {
+  live: boolean;
+  plugged: boolean;
+  connected: Record<ScreenName, boolean>;
+  moving: Record<ScreenName, boolean>;
+}
+
 interface Expected {
   screens: Record<ScreenName, Screen>;
   /** The fields from before `screens`: the first screen's, and paused only when all are */
   first: Omit<Screen, "color" | "padding">;
+  outputs: Outputs;
 }
 
 // what the engine starts with, and what a `show` that leaves a setting out goes back to
@@ -45,6 +56,17 @@ const NOT_ARGS = [{}, { id: "gif", color: "#112233" }, { path: "/a.jpg", color: 
 // "" is the folder the files are in
 const NOT_SHOWABLE = ["gone.jpg", "", "./photo.jpg", "text.jpg", "empty.png", "huge.png", "broken-large.png",
   "broken-photo.webp", "broken-video.jpg", "broken-photo.avif", "broken-photo.jxl", "broken-photo.svg"];
+
+// the one that is unplugged; the engine needs one to be left
+const LOOSE = SCREENS[1];
+// long enough to still run at the end of any trial, so that every command after it lands in the middle
+const FOREVER = 60_000;
+
+const replug = async (engine: Engine, on: boolean): Promise<Reply> => {
+  await engine.plug(LOOSE, on);
+  await until("the screen to come or go", async () => (await engine.status()).screens[LOOSE].connected === on || undefined);
+  return { ok: true };
+};
 
 const perform = (engine: Engine, a: Act): Promise<Reply> => {
   const send = (cmd: string, args: Record<string, unknown> = {}) =>
@@ -63,14 +85,16 @@ const perform = (engine: Engine, a: Act): Promise<Reply> => {
     case "pause":
       return send(a.on ? "pause" : "resume");
     case "show":
-      return send("show", { id: a.id, ...(a.volume === undefined ? {} : { volume: a.volume }) });
+    case "show-file":
+    case "show-color":
+      return send("show", {
+        ...(a.op === "show" ? { id: a.id } : a.op === "show-file" ? { path: engine.file(a.name) } : { color: a.color }),
+        ...("volume" in a ? { volume: a.volume } : {}),
+        ...("padding" in a ? { padding_color: a.padding } : {}),
+        ...(a.transition === undefined ? {} : { transition: { type: a.transition, duration_ms: FOREVER } }),
+      });
     case "show-missing":
       return send("show", { id: "not-installed" });
-    case "show-file":
-      return send("show", { path: engine.file(a.name), ...(a.volume === undefined ? {} : { volume: a.volume }),
-        ...(a.padding === undefined ? {} : { padding_color: a.padding }) });
-    case "show-color":
-      return send("show", { color: a.color });
     case "refused-args":
       return send("show", a.args);
     case "refused-file":
@@ -81,10 +105,14 @@ const perform = (engine: Engine, a: Act): Promise<Reply> => {
       return engine.send("clear", { screens: [SCREENS[0], "DP-9"] });
     case "restart":
       return engine.restart();
+    case "plug":
+      return replug(engine, a.on);
+    case "outputs":
+      return engine.send(a.on ? "acquire-outputs" : "release-outputs");
   }
 };
 
-const expected = (s: Status): Expected => {
+const expected = (s: Status, plugged: boolean): Expected => {
   const screens = {} as Record<ScreenName, Screen>;
   for (const name of SCREENS) {
     const { volume, speed, mouse, audio_processing, fit, paused, id, color, padding_color } = s.screens[name];
@@ -100,7 +128,10 @@ const expected = (s: Status): Expected => {
     paused: s.manual_pause,
     shown: s.current.id,
   };
-  return { screens, first };
+  const live = s.outputs.state === "live";
+  const connected = { "HEADLESS-1": s.screens["HEADLESS-1"].connected, "HEADLESS-2": s.screens["HEADLESS-2"].connected };
+  const moving = { "HEADLESS-1": s.screens["HEADLESS-1"].transition, "HEADLESS-2": s.screens["HEADLESS-2"].transition };
+  return { screens, first, outputs: { live, plugged, connected, moving } };
 };
 
 interface Outcome {
@@ -109,6 +140,8 @@ interface Outcome {
   reloaded: ScreenName[];
   /** Whether screens share one wallpaper that cannot play the way both ask */
   torn: boolean;
+  /** Whether it released the screens or took them back, which loads every wallpaper again */
+  switched: boolean;
 }
 
 const engine = host<Engine, Act, Outcome, Expected>({
@@ -120,9 +153,14 @@ const engine = host<Engine, Act, Outcome, Expected>({
     const [one, two] = SCREENS.map((name) => after.screens[name]) as [ScreenStatus, ScreenStatus];
     const torn = one.load !== 0 && one.load === two.load
       && (one.speed !== two.speed || one.mouse !== two.mouse || one.audio_processing !== two.audio_processing);
-    return { ok, reloaded: SCREENS.filter((name) => before.screens[name].load !== after.screens[name].load), torn };
+    return {
+      ok,
+      reloaded: SCREENS.filter((name) => before.screens[name].load !== after.screens[name].load),
+      torn,
+      switched: before.outputs.state !== after.outputs.state,
+    };
   },
-  observe: async (app) => expected(await app.status()),
+  observe: async (app) => expected(await app.status(), app.plugged(LOOSE)),
   close: (app) => app.close(),
 });
 
@@ -140,11 +178,15 @@ const SETTINGS: Act[] = [
 const WALLPAPERS: Act[] = [
   { op: "show", id: "gif" },
   { op: "show", id: "mp4", volume: 40 },
+  { op: "show", id: "mp4", transition: "fade" },
+  { op: "show", id: "gif", transition: "wave" },
+  { op: "show-file", name: "rotated.jpg", transition: "grow" },
   { op: "show-file", name: "rotated.jpg" },
   { op: "show-file", name: "moving.webp", volume: 40 },
   { op: "show-file", name: "photo.jpg", padding: "#1e2a3b" },
   { op: "show-file", name: "photo.svg" },
   { op: "show-color", color: "#c04020" },
+  { op: "show-color", color: "#1e2a3b", transition: "wipe" },
   // the content decides: this one is a video
   { op: "show-file", name: "video.jpg" },
   { op: "clear" },
@@ -157,9 +199,13 @@ export default test<Act, Expected, { engine: typeof engine }>({
   state: () => {
     const idle = { ...LAUNCH, paused: false, shown: "" };
     const { color: _, padding: __, ...first } = idle;
-    return { screens: { "HEADLESS-1": { ...idle }, "HEADLESS-2": { ...idle } }, first };
+    return {
+      screens: { "HEADLESS-1": { ...idle }, "HEADLESS-2": { ...idle } },
+      first,
+      outputs: { live: true, plugged: true, connected: { "HEADLESS-1": true, "HEADLESS-2": true }, moving: { "HEADLESS-1": false, "HEADLESS-2": false } },
+    };
   },
-  choices: (): Choice<Act>[] => {
+  choices: (w): Choice<Act>[] => {
     const everywhere = [undefined, ...SCREENS.map((name) => [name])];
     const each = (acts: Act[], weight: number) =>
       acts.flatMap((a) => everywhere.map((screens) => choice<Act>(screens ? { ...a, screens } : a, weight)));
@@ -171,6 +217,11 @@ export default test<Act, Expected, { engine: typeof engine }>({
       ...NOT_SHOWABLE.map((name) => choice<Act>({ op: "refused-file", name })),
       ...NOT_ARGS.map((args) => choice<Act>({ op: "refused-args", args })),
       choice<Act>({ op: "restart" }, 8),
+      choice<Act>({ op: "outputs", on: !w.state.outputs.live }, w.state.outputs.live ? 4 : 12),
+      // while it is released or stands still, the engine only looks at the cables later
+      ...(w.state.outputs.live && !w.state.screens[SCREENS[0]].paused
+        ? [choice<Act>({ op: "plug", on: !w.state.outputs.plugged }, 6)]
+        : []),
     ];
   },
   act(w, a) {
@@ -190,22 +241,37 @@ export default test<Act, Expected, { engine: typeof engine }>({
           a.op === "show" || a.padding === undefined ? {} : { padding: a.padding });
       }
     }
+    const { outputs } = w.state;
+    const shows = a.op === "show" || a.op === "show-file" || a.op === "show-color";
+    if (a.op === "restart" || shows) outputs.live = true;
+    else if (a.op === "plug") outputs.plugged = a.on;
+    else if (a.op === "outputs") outputs.live = a.on;
+    for (const name of SCREENS) {
+      const named = (a.screens ?? SCREENS).includes(name);
+      const connected = outputs.live && (name !== LOOSE || outputs.plugged);
+      outputs.connected[name] = connected;
+      if (!connected || a.op === "restart" || (named && (shows || a.op === "clear"))) {
+        outputs.moving[name] = connected && shows && a.transition !== undefined;
+      }
+    }
     const { color: _, padding: __, ...first } = w.state.screens[SCREENS[0]];
     w.state.first = { ...first, paused: SCREENS.every((name) => w.state.screens[name].paused) };
     w.hosts.engine.send(a);
   },
-  reply(_w, sent, reply) {
-    const { ok, reloaded, torn } = reply as Outcome;
+  reply(w, sent, reply) {
+    const { ok, reloaded, torn, switched } = reply as Outcome;
     const a = sent.action;
     expect(ok, "only-what-does-not-exist-is-refused").toEqual(!REFUSED.includes(a.op));
     expect(torn, "screens-share-only-what-plays-the-same").toEqual(false);
-    if (a.op === "restart") return;
+    if (a.op === "restart" || switched) return;
     // a setting for one of two screens that share a wallpaper gives that screen its own; no other setting reloads
     const may: readonly ScreenName[] =
       a.op.startsWith("show") || a.op === "clear" ? (a.screens ?? SCREENS)
       : a.op === "speed" || a.op === "mouse" || a.op === "audio" ? (a.screens ?? [])
       : [];
     expect(reloaded.filter((name) => !may.includes(name)), "no-other-screen-reloads").toEqual([]);
+    // a wallpaper that a setting loads again just appears
+    if (!["show", "show-file", "show-color"].includes(a.op)) for (const name of reloaded) w.state.outputs.moving[name] = false;
   },
   check(w) {
     expect(w.snapshots.engine, "status-matches-the-commands").toEqual(w.state);

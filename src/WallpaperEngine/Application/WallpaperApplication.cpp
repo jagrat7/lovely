@@ -13,6 +13,7 @@
 #include "WallpaperEngine/Audio/Drivers/SDLAudioDriver.h"
 #include "WallpaperEngine/FileSystem/Container.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Profiling.h"
 #include "WallpaperEngine/Render/CTexture.h"
 #include "WallpaperEngine/Render/Drivers/VideoFactories.h"
 #ifdef ENABLE_HEADLESS
@@ -143,6 +144,17 @@ WallpaperApplication::WallpaperApplication (ApplicationContext& context) :
 	throw std::runtime_error (loaded.error ());
     }
 
+    this->m_screens.setStills (
+	{
+	    .has = [this] (const std::string& output) { return !this->needsGpu (output); },
+	    .draw =
+		[this] (const Render::Drivers::Output::OutputViewport& output) {
+		    std::vector<uint32_t> pixels (static_cast<size_t> (output.viewport.z) * output.viewport.w);
+		    this->paintStill (output, pixels, output.viewport.z, output.viewport.w);
+		    return pixels;
+		},
+	}
+    );
     this->setupBrowser ();
     this->initializePlaylists ();
 }
@@ -178,13 +190,35 @@ Screens::Loader WallpaperApplication::loader () {
     };
 }
 
-std::expected<void, std::string> WallpaperApplication::changeScreens (const Screens::Looks& looks, const bool reload) {
+std::expected<void, std::string> WallpaperApplication::changeScreens (
+    const Screens::Looks& looks, const bool reload, const std::optional<Transition>& transition
+) {
     if (!this->makeAnyViewportCurrent () && reload) {
 	return std::unexpected ("no active viewport to switch on");
     }
 
     const auto before = this->m_screens.loaded ();
+    Screens::Changes changes;
+
+    if (transition.has_value ()) {
+	// nothing may come of it: the show can fail, and an unplugged screen has no transition
+	this->m_stillsDrawn = true;
+
+	try {
+	    this->ensureGL ();
+	    changes = this->m_screens.prepare (
+		looks, *transition, this->m_videoDriver->getOutput (), this->m_destinationFramebuffer
+	    );
+	} catch (const std::exception& e) {
+	    return std::unexpected (e.what ());
+	}
+    }
+
     auto result = this->m_screens.change (looks, reload, this->loader ());
+
+    if (result) {
+	this->m_screens.begin (std::move (changes));
+    }
 
     if (!result || before != this->m_screens.loaded ()) {
 	const auto evicted = this->m_renderContext->evictUnusedTextures ();
@@ -472,6 +506,17 @@ void WallpaperApplication::startGL () const {
     this->m_renderContext->startGL ();
 }
 
+void WallpaperApplication::ensureGL () {
+    if (this->m_renderContext->usesGL ()) {
+	return;
+    }
+
+    this->startGL ();
+    this->setupOpenGLDebugging ();
+    // still pictures leave the render clock behind, which the dead-man would read as a dead client
+    this->m_lastRender.store (std::chrono::steady_clock::now ().time_since_epoch ().count ());
+}
+
 bool WallpaperApplication::needsGpu (const Project* project) const {
     if (!this->m_videoDriver->canShowPixels () || this->m_context.settings.screenshot.take
 	|| Render::OverlayLabel::shown ()) {
@@ -488,11 +533,13 @@ bool WallpaperApplication::needsGpu (const Project* project) const {
 
 bool WallpaperApplication::needsGpu (const std::string& output) const {
     const auto* screen = this->m_screens.onOutput (output);
-    return this->needsGpu (screen != nullptr && screen->loaded != nullptr ? screen->loaded->project.get () : nullptr);
+    return (screen != nullptr && screen->change != nullptr)
+	|| this->needsGpu (screen != nullptr && screen->loaded != nullptr ? screen->loaded->project.get () : nullptr);
 }
 
 bool WallpaperApplication::needsGpu () const {
-    return this->needsGpu (nullptr) || std::ranges::any_of (this->m_screens.loaded (), [this] (const auto* loaded) {
+    return this->needsGpu (nullptr) || this->m_screens.anyTransition ()
+	|| std::ranges::any_of (this->m_screens.loaded (), [this] (const auto* loaded) {
 	       return this->needsGpu (loaded->project.get ());
 	   });
 }
@@ -1096,13 +1143,7 @@ void WallpaperApplication::prepareOutputs () {
 }
 
 void WallpaperApplication::buildWallpaper (LoadedWallpaper& loaded, const Look& look, const Screens::Screen& screen) {
-    if (!this->m_renderContext->usesGL ()) {
-	this->startGL ();
-	this->setupOpenGLDebugging ();
-	// still pictures leave the render clock behind, which the dead-man would read as a dead client
-	this->m_lastRender.store (std::chrono::steady_clock::now ().time_since_epoch ().count ());
-    }
-
+    this->ensureGL ();
     loaded.wallpaper = WallpaperEngine::Render::CWallpaper::fromWallpaper (
 	*loaded.project->wallpaper, *this->m_renderContext, *this->m_audioContext, this->m_webHelper.get (),
 	look.build.scaling, look.build.textureFlags ()
@@ -1111,6 +1152,8 @@ void WallpaperApplication::buildWallpaper (LoadedWallpaper& loaded, const Look& 
     if (const auto bounds = this->spanBounds (screen); bounds.has_value ()) {
 	loaded.wallpaper->setSpanInfo ({ .totalBounds = *bounds });
     }
+
+    this->m_renderContext->releaseShaderCompilers ();
 }
 
 std::optional<glm::ivec4> WallpaperApplication::spanBounds (const Screens::Screen& screen) const {
@@ -1151,58 +1194,63 @@ std::optional<glm::ivec4> WallpaperApplication::spanBounds (const Screens::Scree
     return glm::ivec4 { minX, minY, maxX - minX, maxY - minY };
 }
 
+void WallpaperApplication::paintStill (
+    const Render::Drivers::Output::OutputViewport& viewport, const std::span<uint32_t> pixels, const int width,
+    const int height
+) const {
+    const auto* screen = this->m_screens.onOutput (viewport.name);
+
+    if (screen == nullptr || screen->loaded == nullptr) {
+	std::ranges::fill (pixels, screen != nullptr ? screen->look.emptyPixel () : 0xFF000000);
+	return;
+    }
+
+    const auto& look = screen->look;
+    const auto bounds = this->spanBounds (*screen);
+    auto& picture = *screen->loaded->project->wallpaper->as<PictureWallpaper> ()->file;
+    Render::WallpaperState state (look.build.scaling, look.build.clamp);
+    state.setFit ({ .zoom = look.fit.zoom, .panX = look.fit.panX, .panY = look.fit.panY });
+    state.updateState (bounds.value_or (glm::ivec4 (0, 0, width, height)), true, picture.width (), picture.height ());
+    const auto uvs = bounds.has_value () ? state.getSpanUVs (*bounds, viewport.globalPosition, viewport.logicalSize)
+					 : state.getTextureUVs ();
+    Render::drawStillPicture (picture, uvs, look.build.textureFlags (), look.padding, look.cc, pixels, width, height);
+}
+
 void WallpaperApplication::drawStill (Render::Drivers::Output::OutputViewport* viewport) {
     auto* screen = this->m_screens.onOutput (viewport->name);
-    const auto* project = screen != nullptr && screen->loaded != nullptr ? screen->loaded->project.get () : nullptr;
+    const bool picture = screen != nullptr && (screen->loaded != nullptr || screen->look.color.has_value ());
 
     try {
 	viewport->showPixels ([&] (const std::span<uint32_t> pixels, const int width, const int height) {
-	    if (screen == nullptr) {
-		std::ranges::fill (pixels, 0xFF000000);
-		return;
+	    this->paintStill (*viewport, pixels, width, height);
+
+	    if (picture) {
+		screen->frames++;
 	    }
-
-	    const auto& look = screen->look;
-
-	    if (project == nullptr) {
-		std::ranges::fill (pixels, look.emptyPixel ());
-		screen->frames += look.color.has_value ();
-		return;
-	    }
-
-	    const auto bounds = this->spanBounds (*screen);
-	    auto& picture = *project->wallpaper->as<PictureWallpaper> ()->file;
-	    Render::WallpaperState state (look.build.scaling, look.build.clamp);
-	    state.setFit ({ .zoom = look.fit.zoom, .panX = look.fit.panX, .panY = look.fit.panY });
-	    state.updateState (
-		bounds.value_or (glm::ivec4 (0, 0, width, height)), true, picture.width (), picture.height ()
-	    );
-	    const auto uvs = bounds.has_value ()
-		? state.getSpanUVs (*bounds, viewport->globalPosition, viewport->logicalSize)
-		: state.getTextureUVs ();
-	    Render::drawStillPicture (
-		picture, uvs, look.build.textureFlags (), look.padding, look.cc, pixels, width, height
-	    );
-	    screen->frames++;
 	});
     } catch (const std::exception& e) {
 	sLog.error (
-	    "Cannot draw ", project != nullptr ? project->title : "nothing", " on ", viewport->name, ": ", e.what ()
+	    "Cannot draw ", screen != nullptr ? screen->title : "nothing", " on ", viewport->name, ": ", e.what ()
 	);
     }
 
     this->m_stillsDrawn = true;
 }
 
+WallpaperApplication::Drawn WallpaperApplication::toDraw (const std::string& output) const {
+    const auto* screen = this->m_screens.onOutput (output);
+    return screen != nullptr ? Drawn { .load = screen->loaded != nullptr ? screen->loaded->id : 0,
+				       .fit = screen->look.fit,
+				       .cc = screen->look.cc,
+				       .padding = screen->look.padding,
+				       .color = screen->look.color,
+				       .transition = screen->change != nullptr }
+			     : Drawn {};
+}
+
 void WallpaperApplication::redrawChanged () {
     for (const auto& output : this->m_videoDriver->getOutput ().getViewports () | std::views::keys) {
-	const auto* screen = this->m_screens.onOutput (output);
-	const Drawn now = screen != nullptr ? Drawn { .load = screen->loaded != nullptr ? screen->loaded->id : 0,
-						      .fit = screen->look.fit,
-						      .cc = screen->look.cc,
-						      .padding = screen->look.padding,
-						      .color = screen->look.color }
-					    : Drawn {};
+	const auto now = this->toDraw (output);
 
 	if (const auto [last, first] = this->m_drawn.try_emplace (output, now); first || last->second != now) {
 	    last->second = now;
@@ -1220,7 +1268,19 @@ void WallpaperApplication::settleStills () {
 	}
     }
 
-    if (!this->needsGpu ()) {
+    if (this->needsGpu ()) {
+	return;
+    }
+
+    // a transition ended in this pass: the CPU draws where it ran first, and OpenGL goes after that
+    this->m_stillsDrawn = std::ranges::any_of (
+	this->m_videoDriver->getOutput ().getViewports () | std::views::keys, [this] (const std::string& output) {
+	    const auto last = this->m_drawn.find (output);
+	    return last != this->m_drawn.end () && last->second.transition && !this->toDraw (output).transition;
+	}
+    );
+
+    if (!this->m_stillsDrawn) {
 	this->m_renderContext->releaseGL ();
 	this->m_videoDriver->releaseGL ();
 	this->evictResidentPages ();
@@ -1334,12 +1394,15 @@ void WallpaperApplication::render () {
 		}
 	    }
 	}
-	// update audio recorder
-	m_audioDriver->update ();
-	// update the media source
-	m_mediaSource->update ();
-	// update input information
-	m_videoDriver->getInputContext ().update ();
+	{
+	    ZoneScopedN ("inputs");
+	    // update audio recorder
+	    m_audioDriver->update ();
+	    // update the media source
+	    m_mediaSource->update ();
+	    // update input information
+	    m_videoDriver->getInputContext ().update ();
+	}
 	// process driver events
 	m_videoDriver->dispatchEventQueue ();
 
@@ -2142,7 +2205,10 @@ void WallpaperApplication::apiShow (
 	}
     }
 
-    if (const auto shown = this->changeScreens (looks, true); !shown) {
+    const auto transition
+	= args.contains ("transition") ? Transition::fromJson (args["transition"]) : std::optional<Transition> {};
+
+    if (const auto shown = this->changeScreens (looks, true, transition); !shown) {
 	sLog.error (
 	    "API: show failed for ", plainColor ? args["color"].get<std::string> () : path->string (), ": ",
 	    shown.error (), "; nothing changed"
@@ -2238,6 +2304,8 @@ void WallpaperApplication::screensChanged () {
 	    this->m_videoDriver->getOutput ().getViewports () | std::views::keys
 	    | std::ranges::to<std::set<std::string>> ()
 	);
+	// one that went may have been the last to need OpenGL
+	this->m_stillsDrawn = true;
     }
 }
 
@@ -2505,6 +2573,7 @@ std::expected<void, std::string> WallpaperApplication::apiReleaseOutputs (const 
 
     this->m_screens.unload ();
     const auto evicted = this->m_renderContext->evictUnusedTextures ();
+    this->m_renderContext->releaseShaderCompilers ();
 
     if (!this->m_videoDriver->releaseOutputSurfaces ()) {
 	sLog.error ("API: release-outputs unsupported or no surfaces; rebuilding");

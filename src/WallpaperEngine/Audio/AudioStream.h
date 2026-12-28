@@ -37,13 +37,17 @@ using namespace WallpaperEngine::FileSystem;
 
 /**
  * Represents a playable audio stream for the audio driver
+ *
+ * Lives in lwe-sound.so, the only part linked to ffmpeg. Everything outside it creates one with
+ * createAudioStream and calls it through virtual functions, so ffmpeg is not in memory until a
+ * sound plays
  */
 class AudioStream {
 public:
     AudioStream (AudioContext& context, const std::string& filename);
     AudioStream (AudioContext& context, const ReadStreamSharedPtr& buffer);
     AudioStream (AudioContext& audioContext, AVCodecContext* context);
-    ~AudioStream ();
+    virtual ~AudioStream ();
 
     void queuePacket (AVPacket* pkt);
 
@@ -82,11 +86,11 @@ public:
     /**
      * @return If the audio stream can be played or not
      */
-    [[nodiscard]] bool isInitialized () const;
+    [[nodiscard]] virtual bool isInitialized () const;
     /**
      * @param newRepeat true = repeat, false = no repeat
      */
-    void setRepeat (bool newRepeat = true);
+    virtual void setRepeat (bool newRepeat = true);
     /**
      * @return If the stream is to be repeated at the end or not
      */
@@ -94,8 +98,8 @@ public:
     /**
      * @param volume Linear playback gain 0..1: the object's own and its wallpaper's
      */
-    void setVolume (float volume);
-    [[nodiscard]] float getVolume () const;
+    virtual void setVolume (float volume);
+    [[nodiscard]] virtual float getVolume () const;
     /**
      * Stops decoding and playback of the stream
      */
@@ -107,7 +111,7 @@ public:
     /**
      * @return The SDL_cond used to signal waiting for data
      */
-    [[nodiscard]] SDL_cond* getWaitCondition () const;
+    [[nodiscard]] virtual SDL_cond* getWaitCondition () const;
     /**
      * @return The data queue size
      */
@@ -127,7 +131,7 @@ public:
     /**
      * @return If the data queue is empty or not
      */
-    [[nodiscard]] bool isQueueEmpty () const;
+    [[nodiscard]] virtual bool isQueueEmpty () const;
     /**
      * @return The SDL_mutex used for thread synchronization
      */
@@ -143,7 +147,7 @@ public:
      *
      * @return The amount of bytes available or < 0 for error
      */
-    int decodeFrame (uint8_t* audioBuffer, int bufferSize);
+    virtual int decodeFrame (uint8_t* audioBuffer, int bufferSize);
 
 private:
     /**
@@ -223,4 +227,7 @@ private:
 
     SDL_Thread* m_audioThread = nullptr;
 };
+
+/** Loads lwe-sound.so on the first call */
+AudioStream* createAudioStream (AudioContext& context, const ReadStreamSharedPtr& buffer);
 } // namespace WallpaperEngine::Audio

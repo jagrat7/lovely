@@ -27,6 +27,7 @@
 #include "WallpaperEngine/Render/Shaders/Variables/ShaderVariableVector4.h"
 
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Profiling.h"
 
 using namespace WallpaperEngine;
 using namespace WallpaperEngine::Render;
@@ -292,7 +293,7 @@ std::shared_ptr<const TextureProvider> CPass::resolveTexture0 () {
 	return texture0;
     }
 
-    auto& chain = it->second;
+    auto chain = it->second;
 
     do {
 	texture0 = chain->texture;
@@ -612,6 +613,7 @@ void CPass::setupRenderReferenceUniforms () {
 }
 
 void CPass::setupRenderUniforms () {
+    ZoneScopedN ("uniforms");
     // add uniforms
     for (const auto& value : this->m_uniforms | std::views::values) {
 	if (unifValsEnabled ()) {
@@ -732,6 +734,7 @@ void CPass::cleanupRenderSetup () {
 }
 
 void CPass::render () {
+    ZoneScopedN ("pass");
     // set the VAO for now
     glBindVertexArray (this->m_vao);
 

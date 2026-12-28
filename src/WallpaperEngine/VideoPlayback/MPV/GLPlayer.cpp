@@ -162,6 +162,8 @@ void GLPlayer::render () const {
 	return;
     }
 
+    bool resized = false;
+
     // read all the events available
     while (true) {
 	const mpv_event* event = mpv_wait_event (this->m_handle, 0);
@@ -190,6 +192,7 @@ void GLPlayer::render () const {
 
 	this->m_width = width;
 	this->m_height = height;
+	resized = true;
 	this->m_hasPicture = width > 0 && height > 0;
 	// reconfigure the texture
 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
@@ -211,6 +214,11 @@ void GLPlayer::render () const {
 
     glColorMask (true, true, true, true);
     mpv_render_context_render (this->m_renderContext, params);
+
+    // mpv compiled its shaders for the new size in that call; the driver keeps 6 MB ready for more
+    if (resized && glReleaseShaderCompiler != nullptr) {
+	glReleaseShaderCompiler ();
+    }
 }
 
 int GLPlayer::getWidth () const { return this->m_width; }
@@ -365,4 +373,16 @@ void GLPlayer::stop () {
 	mpv_terminate_destroy (this->m_handle);
 	this->m_handle = nullptr;
     }
+}
+
+extern "C" GLPlayer* lweCreatePlayer (
+    RenderContext& context, const GLuint outputTexture, VideoSource&& source, const int64_t baseWidth,
+    const int64_t baseHeight, const GLuint fbo
+) {
+    return std::visit (
+	[&] (auto& from) {
+	    return new GLPlayer (context, outputTexture, std::move (from), baseWidth, baseHeight, fbo);
+	},
+	source
+    );
 }

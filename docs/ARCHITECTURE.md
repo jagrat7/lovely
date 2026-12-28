@@ -3,7 +3,7 @@
 **Audience.** A developer who knows upstream linux-wallpaperengine (or C++ graphics
 code generally) and wants to understand this fork: what it does differently, why those
 choices were made, how the pieces fit, and where the code is. Read top to bottom once;
-after that, use `docs/FORK-MAP.md` (the companion document) as the per-capability reference
+after that, use [`FORK-MAP.md`](FORK-MAP.md) (the companion document) as the per-capability reference
 with `file::token` anchors.
 
 **Conventions.** Paths are relative to the repository root. Anchors (`File.ext::token`) refer to this
@@ -152,7 +152,7 @@ New directory `src/WallpaperEngine/Api/`, two classes:
   to stop parser stack exhaustion (Api/CommandDispatcher.cpp::parse); wallpaper ids must match
   `[A-Za-z0-9_-]{1,64}`, so no id can be path-shaped (Api/CommandDispatcher.cpp::validBackgroundId);
   a `show` of a file names its absolute path in `path` instead. The 25 verbs
-  and their argument contracts are tabulated in docs/FORK-MAP.md chapters 1 and 8.
+  and their argument contracts are tabulated in [`FORK-MAP.md`](FORK-MAP.md) chapters 1 and 8.
 
 Replies follow an **accepted-then-done** pattern: a long command (`show`) acks immediately and send `done`/`failure` with the same id when the
 multi-second work finishes, so a client can tell "never heard you" from "working on
@@ -161,7 +161,7 @@ it" (schema comment, `CommandDispatcher.h::Command::Api`).
 The handlers live in `WallpaperApplication.cpp` (`handleApiCommand`, WallpaperApplication.cpp::handleApiCommand) and
 are deliberately the thick part: the Api/ classes stay pure transport+validation, the
 app owns all state changes. This is the fork's single largest body of new code and the
-main porting cost (see the cherry-pick guide in docs/FORK-MAP.md).
+main porting cost (see the cherry-pick guide in [`FORK-MAP.md`](FORK-MAP.md)).
 
 ### 2.3 Daemon mode and the boot sequence
 
@@ -213,6 +213,12 @@ which screen sets its pace), `Screens::Scope` puts a screen's look in the settin
 while its wallpaper is built or drawn, and `Screens.cpp::draw` draws one output. Each wallpaper has its
 own clock (`CWallpaper.cpp::tick`); `g_Time` is that clock while it draws. A paused screen keeps a copy
 of its last frame (`Screens.h::HeldFrame`) and is not drawn again until it changes.
+
+**Transitions.** A show can ask for a fade, wipe, wave or grow. The engine copies what the screen shows, swaps
+the wallpaper as above, and draws what is left of the copy over the new one until it is gone
+(`Screens.cpp::prepare`, `Render/TransitionPass.cpp::draw`). The old wallpaper is not kept: at most one is in
+memory per screen, however often a transition is interrupted. Its clock (`Application/Transition.h::TransitionClock`)
+waits for the new wallpaper's first picture. The Transitions entry in docs/FORK-MAP.md has the rest.
 
 ### 2.5 What to show next is the client's call
 
@@ -304,8 +310,9 @@ everything as soon as the compositor has its copy (`drawStill`, `settleStills`,
 `WaylandOutputViewport.cpp::showPixels`). OpenGL starts when an output is first made
 current and is torn down whole, driver memory included, when the last wallpaper that needs
 it goes; a daemon that boots to a photo never loads it. The file is read again when the fit,
-size or screens change. FFmpeg decodes every picture but an SVG, which librsvg draws at the
-screen's size (`Data/Assets/SvgPicture.cpp`). Everywhere else `CPicture` draws the same picture with OpenGL.
+size or screens change. A transition starts OpenGL for as long as it runs, also between two
+photos. FFmpeg decodes every picture but an SVG, which librsvg draws at the screen's size
+(`Data/Assets/SvgPicture.cpp`). Everywhere else `CPicture` draws the same picture with OpenGL.
 
 ---
 
@@ -351,9 +358,7 @@ The `wp<workshopId>` URL scheme universe is enumerated from the wallpaper librar
 spawn and baked into the service's config, so a helper can only ever serve wallpapers
 that were in the library when it started. Each wallpaper's scheme serves only its own
 folder, its scene.pkg when that is a real package file inside the folder, and the assets
-folder, never the process's working folder (`AssetLocator.cpp::setupWebAssetLocator`); the
-generated service runs the engine and the web service in their own runtime folder,
-`$XDG_RUNTIME_DIR/lwe-engine`.
+folder, never the process's working folder (`AssetLocator.cpp::setupWebAssetLocator`).
 
 ---
 
@@ -411,9 +416,10 @@ the engine entirely.) Anchors in section 2.6.
 | `src/WallpaperEngine/Data/` | parsers, models, BinaryReader/MemoryStream; **new**: AnimationTimeline, Sha256 |
 | `src/WallpaperEngine/Scripting/` | QuickJS engine, modules, builtins.js; **new**: LocalStorageObject, VectorModule |
 | `src/WallpaperEngine/Audio/`, `Input/`, `VideoPlayback/` | drivers; **new**: NullAudioDriver, PointerMoveGate |
+| `src/WallpaperEngine/PlaybackLibraries.cpp` | **new** - opens `lwe-video.so` (mpv), `lwe-sound.so` and `lwe-picture.so` (FFmpeg) when a wallpaper first needs one, so other wallpapers don't hold their 200 libraries in memory. Only the picture library is closed again, once the picture is drawn |
 | `src/WallpaperEngine/Logging/` | logging base (`Log.h`/`.cpp`); **new**: InstrumentRegistry (runtime-toggleable log gates) |
 | `src/WallpaperEngine/Testing/Cases/` | Catch2 suite, run with `ctest --preset dev` |
-| `test/engine/` | Tear tests that drive the real daemon over its socket on a private screen, and picture tests of the scenes it draws |
+| `test/engine/` | Tear tests that drive the real daemon over its socket on a private screen, and picture tests of the scenes and transitions it draws |
 | `test/fuzz/` | libFuzzer targets for the package, texture and model readers |
 | `src/web-service-main.cpp`, `src/web-helper-main.cpp` | **new** - binaries owning CEF |
 | `tools/texcomp/`, `tools/web-frame-probe.cpp` | **new** - BC7 encoder shim; web-stack integration probe |
@@ -485,10 +491,10 @@ compiles:
    together (bloom ladder, lights, clamping); then `renderFrame`.
 6. `Application/LweCommand.cpp` - the smallest client of the socket.
 
-After that, docs/FORK-MAP.md gets you from any capability name to its code.
+After that, [`FORK-MAP.md`](FORK-MAP.md) gets you from any capability name to its code.
 
 ---
 
-*Companion document: `docs/FORK-MAP.md` - the per-capability reference with full switch,
+*Companion document: [`FORK-MAP.md`](FORK-MAP.md) - the per-capability reference with full switch,
 verb, and env-var tables and the cherry-pick guide. If this narrative and the code
 ever disagree, the code is right; the anchors are where to check.*

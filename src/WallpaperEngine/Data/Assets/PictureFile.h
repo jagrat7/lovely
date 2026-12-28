@@ -8,6 +8,8 @@
 #include <vector>
 
 namespace WallpaperEngine::Data::Assets {
+class PictureDecoder;
+
 /**
  * A picture shown straight from its file: JPEG, PNG, BMP, GIF, WebP, AVIF, JPEG XL or SVG, still or
  * animated. Decoded on the CPU; positions and sizes are those of the picture the right way up.
@@ -27,8 +29,6 @@ public:
      * the error says why a file can't be shown.
      */
     static std::expected<std::shared_ptr<PictureFile>, std::string> open (const std::filesystem::path& path);
-
-    ~PictureFile ();
 
     [[nodiscard]] const std::filesystem::path& path () const { return this->m_path; }
     [[nodiscard]] int width () const { return this->m_width; }
@@ -53,14 +53,12 @@ public:
     void dropPixels ();
 
 private:
-    struct Decoder;
-
     explicit PictureFile (std::filesystem::path path);
     /** decodes the first frame; empty on success, else why not */
     std::string load ();
 
     std::filesystem::path m_path;
-    std::unique_ptr<Decoder> m_decoder;
+    std::shared_ptr<PictureDecoder> m_decoder;
     int m_width = 0;
     int m_height = 0;
     bool m_animated = false;

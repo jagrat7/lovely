@@ -11,6 +11,7 @@
 
 #include "CScene.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Profiling.h"
 
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
@@ -441,6 +442,7 @@ void CScene::queueAnimation (DynamicValue& value, CObject& object) {
 }
 
 void CScene::simulateParticles () {
+    ZoneScopedN ("particles");
     static const bool s_serial = getenv ("LWE_NOPARSIM") != nullptr;
     // the pool pays off once a frame's serial particle work outweighs its wake and join
     constexpr double PARALLEL_COST_FLOOR_US = 1000.0;
@@ -487,6 +489,7 @@ void CScene::simulateParticles () {
 }
 
 void CScene::tickAnimations () {
+    ZoneScopedN ("animations");
     if (this->m_animatedProperties.empty ()) {
 	return;
     }
@@ -1262,6 +1265,7 @@ ScriptEngine& CScene::getScriptEngine () const { return *this->m_scriptEngine; }
 Camera& CScene::getCamera () const { return *this->m_camera; }
 
 void CScene::renderFrame (const glm::ivec4& viewport) {
+    ZoneScopedN ("scene");
     // ensure the virtual mouse position is up to date
     this->updateMouse (viewport);
 
@@ -1880,6 +1884,15 @@ CScene::leaseCompositePair (int id, glm::vec2 size, uint32_t flags, TextureForma
     this->m_compositePool.emplace (key.str (), pair);
     this->m_poolLeaseCount[key.str ()]++;
     return pair;
+}
+
+std::shared_ptr<CFBO> CScene::getRefractFBO () {
+    if (this->m_refractFBO == nullptr) {
+	const glm::vec2 size { this->m_sceneFBO->getRealWidth (), this->m_sceneFBO->getRealHeight () };
+	this->m_refractFBO
+	    = this->create ("_rt_refractCopy", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0f, size, size);
+    }
+    return this->m_refractFBO;
 }
 
 void CScene::reportPoolHighWater () const {

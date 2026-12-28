@@ -1,6 +1,9 @@
 # Builds the ready-to-run Linux x86_64 tarball of the engine.
 #
-# Every run builds it in ubuntu:24.04 with packaging/release/build.sh, checks it in
+# Runs on pushes to main, on v* tags and by hand, not on pull requests. To try a branch:
+#   gh workflow run release.yml --ref <branch>
+#
+# Every run builds it from scratch in ubuntu:24.04 with packaging/release/build.sh, checks it in
 # a clean Arch Linux container with packaging/release/smoke.sh, and keeps it as a
 # workflow artifact. A v* tag push (which must match VERSION), or a manual run with
 # "release" ticked, also creates or updates the GitHub release v<VERSION> and
@@ -11,7 +14,8 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-  pull_request:
+    # GitHub ignores this for tags
+    paths-ignore: ["**.md", "docs/**", LICENSE]
   workflow_dispatch:
     inputs:
       release:
@@ -24,7 +28,6 @@ permissions:
 
 concurrency:
   group: release-tarball-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -37,16 +40,9 @@ jobs:
     outputs:
       version: ${{ steps.meta.outputs.version }}
       name: ${{ steps.meta.outputs.name }}
-    env:
-      # pull requests reuse what earlier runs compiled; a release never does
-      CMAKE_C_COMPILER_LAUNCHER: ${{ github.event_name == 'pull_request' && 'ccache' || '' }}
-      CMAKE_CXX_COMPILER_LAUNCHER: ${{ github.event_name == 'pull_request' && 'ccache' || '' }}
-      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
-      CCACHE_MAXSIZE: 1G
-      CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - name: Install what checkout and the cache need
-        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd ccache
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd
 
       - uses: actions/checkout@v7
 
@@ -68,21 +64,14 @@ jobs:
             exit 1
           fi
 
-      # CMake downloads CEF into build/cef and skips the download when the archive is there
-      - name: Cache the CEF download
+      # CMake downloads and unpacks CEF into build/cef, and skips both when it is there
+      - name: Cache CEF
         uses: actions/cache@v6
         with:
           path: |
-            build/cef/*.tar.bz2
-            build/cef/*.tar.bz2.sha1
-          key: cef-${{ steps.meta.outputs.cef }}-linux64_minimal
-
-      - uses: actions/cache@v6
-        if: github.event_name == 'pull_request'
-        with:
-          path: .cache/ccache
-          key: ccache-release-${{ github.sha }}
-          restore-keys: ccache-release-
+            build/cef/*
+            !build/cef/*.tar.bz2*
+          key: cef-unpacked-${{ steps.meta.outputs.cef }}
 
       - name: Build, bundle and smoke-test the tarball
         run: bash packaging/release/build.sh
