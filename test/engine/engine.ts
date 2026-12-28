@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -54,6 +54,7 @@ export class Engine {
     private readonly dir: string,
     private readonly env: Record<string, string>,
     private readonly sway: ChildProcess,
+    private readonly user: { uid?: number; gid?: number },
   ) {}
 
   static async open({ x11 = false } = {}): Promise<Engine> {
@@ -66,6 +67,10 @@ export class Engine {
     const display = at("display");
     const xwayland = x11 ? `xwayland enable\nexec echo $DISPLAY > ${display}` : "xwayland disable";
     writeFileSync(at("sway.conf"), `output HEADLESS-1 resolution 320x180\n${xwayland}\n`);
+
+    // the browser refuses to run as root, which CI is, so there everything runs as nobody
+    const user = x11 && process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
+    if (user.uid) execFileSync("chown", ["-R", `${user.uid}:${user.gid}`, dir]);
 
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "/usr/bin",
@@ -84,8 +89,8 @@ export class Engine {
     };
     const log = openSync(at("sway.log"), "a");
     // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
-    const sway = spawn("sway", ["--unsupported-gpu", "-c", at("sway.conf")], { env, stdio: ["ignore", log, log] });
-    const self = new Engine(dir, env, sway);
+    const sway = spawn("sway", ["--unsupported-gpu", "-c", at("sway.conf")], { env, stdio: ["ignore", log, log], ...user });
+    const self = new Engine(dir, env, sway, user);
     try {
       env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(at("runtime")).find((f) => /^wayland-\d+$/.test(f)));
       if (x11) {
@@ -104,7 +109,7 @@ export class Engine {
     const engine = spawn(
       ENGINE,
       ["--daemon", "--screen-root", "HEADLESS-1", "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
-      { env: this.env, stdio: ["ignore", log, log] },
+      { env: this.env, stdio: ["ignore", log, log], ...this.user },
     );
     this.engine = engine;
     const path = join(this.env.XDG_RUNTIME_DIR!, "lwe/engine.sock");
