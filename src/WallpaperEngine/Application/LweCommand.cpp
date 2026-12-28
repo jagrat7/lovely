@@ -150,7 +150,7 @@ Answer ask (const bool json, const std::string& cmd) {
 		 = fail (json, "the engine refused: " + response.reply.at ("error").get<std::string> (), REFUSED) };
     }
 
-    return { .result = response.reply.at ("result"), .code = DONE };
+    return { .result = std::make_optional (response.reply.at ("result")), .code = DONE };
 }
 
 int printStatus (const bool json) {

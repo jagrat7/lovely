@@ -1,6 +1,6 @@
-# linux-wallpaperengine (WallpaperX fork)
+# Lovely
 
-The renderer [WallpaperX](https://github.com/jagrat7/linux-wallpaper-engine) runs to
+Lovely is the renderer [WallpaperX](https://github.com/jagrat7/linux-wallpaper-engine) runs to
 draw Wallpaper Engine backgrounds on Linux. It builds on
 [portghost-dev/linux-wallpaperengine](https://github.com/portghost-dev/linux-wallpaperengine),
 a heavily extended fork of [Almamu/linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine),
@@ -9,7 +9,8 @@ streaming frames to the app, and closer parity with Wallpaper Engine's scene opt
 effects and puppets. This project has used AI to assist in various aspects including
 parity work, engine architecture changes and documentation.
 
-WallpaperX downloads this renderer's latest release and runs it ahead of any other
+Its program is still called `linux-wallpaperengine`, the name WallpaperX looks for.
+WallpaperX downloads the latest release and runs it ahead of any other
 `linux-wallpaperengine` on your PATH, so most people never install it by hand.
 
 This fork's goal is a few things: make scene wallpapers render the way they do on
@@ -137,7 +138,7 @@ manager.
 
 To install a release by hand, download
 `linux-wallpaperengine-<version>-linux-x86_64.tar.gz` from the
-[latest release](https://github.com/jagrat7/wallpaperengine/releases/latest) and
+[latest release](https://github.com/jagrat7/lovely/releases/latest) and
 unpack it anywhere. Everything it needs beyond the system's graphics, audio and
 desktop libraries is inside, and it finds its own files from wherever it is linked:
 
@@ -154,8 +155,8 @@ or newer, Ubuntu 24.04 or newer, Debian 13. It is x86-64 only.
 To build from source on an Arch-family system instead:
 
 ```
-git clone https://github.com/jagrat7/wallpaperengine
-cd wallpaperengine
+git clone https://github.com/jagrat7/lovely
+cd lovely
 bash install.sh
 ```
 
@@ -207,14 +208,31 @@ packages and stay; remove them with pacman if nothing else uses them.
 ## Building the engine by hand
 
 ```
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-make -C build -j$(nproc)
+cmake --preset release
+cmake --build --preset release -j$(nproc)
 ```
 
-The configure step downloads the matching CEF binary distribution (large, one
-time). Asset discovery is unchanged from upstream, and so is the dependency list
-apart from ispc, which builds the BC7 texture-compression tool; see their
-README if you are setting up from nothing.
+It needs CMake 3.30 and GCC 14 or newer; the code is C++26. The configure step
+downloads the matching CEF binary distribution (large, one time). Asset discovery
+is unchanged from upstream, and so is the dependency list apart from ispc, which
+builds the BC7 texture-compression tool; see their README if you are setting up
+from nothing.
+
+To run the tests, use the `dev` preset. The engine tests need
+[Bun](https://bun.sh) and sway, and draw on a private screen you won't see:
+
+```
+cmake --preset dev && cmake --build --preset dev -j$(nproc)
+ctest --preset dev
+cd test/engine && bun install && LOVELY_ENGINE=../../build/dev/output/linux-wallpaperengine bun run test
+```
+
+That also compares the scenes in `test/engine/scenes` to approved pictures. After
+changing how something looks on purpose, run `LOVELY_APPROVE=1 bun run pictures` and
+check the new pictures before committing them.
+
+The `sanitize` preset runs the unit tests with memory-error checks. `test/fuzz` feeds
+broken files to the code that reads wallpapers; its `CMakeLists.txt` says how to run it.
 
 Three notes for source builds:
 

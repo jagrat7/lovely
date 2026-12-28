@@ -1,0 +1,77 @@
+{
+  "camera": {
+    "center": "0 0 -1",
+    "eye": "0 0 0",
+    "up": "0 1 0"
+  },
+  "general": {
+    "clearcolor": "0.1 0.1 0.2",
+    "orthogonalprojection": {
+      "width": 320,
+      "height": 180
+    }
+  },
+  "objects": [
+    {
+      "id": 1,
+      "name": "back",
+      "image": "models/checker.json",
+      "origin": "100 90 0",
+      "size": "120 120",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 0.2 0.2",
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 2,
+      "name": "see-through",
+      "image": "models/checker.json",
+      "origin": "160 90 0",
+      "size": "120 80",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "0.2 1 0.2",
+      "alpha": 0.5,
+      "visible": true
+    },
+    {
+      "id": 3,
+      "name": "turned",
+      "image": "models/checker.json",
+      "origin": "240 90 0",
+      "size": "70 70",
+      "scale": "1 1 1",
+      "angles": "0 0 0.5",
+      "color": "0.3 0.5 1",
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 4,
+      "name": "child",
+      "image": "models/checker.json",
+      "origin": "0 60 0",
+      "size": "30 30",
+      "scale": "0.5 1 1",
+      "angles": "0 0 0",
+      "color": "1 1 0.2",
+      "alpha": 1,
+      "visible": true,
+      "parent": 3
+    },
+    {
+      "id": 5,
+      "name": "hidden",
+      "image": "models/checker.json",
+      "origin": "160 90 0",
+      "size": "320 180",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 1 1",
+      "alpha": 1,
+      "visible": false
+    }
+  ]
+}
