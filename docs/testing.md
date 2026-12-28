@@ -53,12 +53,6 @@ cmake --build --preset sanitize -j$(nproc)
 ctest --preset sanitize
 ```
 
-## Changed-line clang-tidy
-
-On Ubuntu 24.04, install `clang-tidy-18`, build the `dev` preset, then run
-`git diff -U0 origin/main...HEAD | python3 /usr/share/clang-18/clang-tidy-diff.py -p1 -path build/dev -clang-tidy-binary clang-tidy-18 -extra-arg=-std=gnu++2c -warnings-as-errors='*'`.
-Only diagnostics on changed C++ lines are reported, matching pull requests.
-
 ## Broken files
 
 `test/fuzz` feeds damaged files to the code that reads wallpapers, looking for crashes.
