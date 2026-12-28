@@ -6,6 +6,7 @@
 #include "Steam/FileSystem/FileSystem.h"
 #include "WallpaperEngine/Application/ApplicationState.h"
 #include "WallpaperEngine/Application/Config.h"
+#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Application/FullscreenPolicy.h"
 #include "WallpaperEngine/Assets/AssetLoadException.h"
 #include "WallpaperEngine/Audio/Drivers/Detectors/PulseAudioPlayingDetector.h"
@@ -1914,6 +1915,10 @@ nlohmann::json WallpaperApplication::apiStatus () const {
     result["automute"] = this->m_context.settings.audio.automute;
     result["fps"] = this->m_context.settings.render.maximumFPS;
     result["frames"] = this->m_videoDriver != nullptr ? this->m_videoDriver->getFrameCounter () : 0;
+    const auto& routing = gpuRoutingState ();
+    result["graphics"]
+	= { { "using", routing.graphicsUsing }, { "why", routing.graphicsWhy }, { "renderer", routing.renderer } };
+    result["video_decoding"] = { { "using", routing.videoUsing }, { "why", routing.videoWhy } };
     result["parallax"] = !this->m_context.settings.mouse.disableparallax;
     result["particles"] = !this->m_context.settings.general.disableParticles;
     {

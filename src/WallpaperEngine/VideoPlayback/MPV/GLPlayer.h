@@ -60,6 +60,7 @@ private:
     void setSource (MemoryStreamProtocolUniquePtr source);
     void setSource (const std::filesystem::path& file);
     void stop ();
+    void updateDecoderRoute () const;
 
 protected:
     bool m_doWeOwnFramebuffer;
@@ -77,6 +78,8 @@ protected:
     std::optional<std::filesystem::path> m_file;
     std::optional<MemoryStreamProtocolUniquePtr> m_stream;
     uint32_t m_usageCount = 0;
+    mutable bool m_decoderRouteLogged = false;
+    mutable bool m_decoderFallback = false;
 };
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;

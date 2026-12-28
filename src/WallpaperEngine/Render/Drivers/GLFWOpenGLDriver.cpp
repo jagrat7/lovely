@@ -1,6 +1,7 @@
 #include <algorithm>
 #include "GLFWOpenGLDriver.h"
 #include "VideoFactories.h"
+#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/Output/GLFWWindowOutput.h"
 #ifdef ENABLE_X11
@@ -61,6 +62,9 @@ GLFWOpenGLDriver::GLFWOpenGLDriver (const char* windowTitle, ApplicationContext&
     if (const GLenum result = glewInit (); result != GLEW_OK) {
 	sLog.error ("Failed to initialize GLEW: ", glewGetErrorString (result));
     }
+
+    const char* renderer = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
+    Application::observeOpenGLRenderer (renderer != nullptr ? renderer : "unknown", context);
 
     // setup output
     if (context.settings.render.mode == ApplicationContext::EXPLICIT_WINDOW

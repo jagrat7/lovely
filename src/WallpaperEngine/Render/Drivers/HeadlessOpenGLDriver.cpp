@@ -1,4 +1,5 @@
 #include "HeadlessOpenGLDriver.h"
+#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/Output/HeadlessOutput.h"
@@ -119,6 +120,8 @@ HeadlessOpenGLDriver::HeadlessOpenGLDriver (ApplicationContext& context, Wallpap
 	sLog.exception ("Failed to initialize GLEW: ", error != nullptr ? error : "unknown error");
     }
 
+    const char* renderer = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
+    Application::observeOpenGLRenderer (renderer != nullptr ? renderer : "unknown", context);
     sLog.out (
 	"Rendering off screen at ", this->m_size.x, "x", this->m_size.y, " on ",
 	reinterpret_cast<const char*> (glGetString (GL_RENDERER))

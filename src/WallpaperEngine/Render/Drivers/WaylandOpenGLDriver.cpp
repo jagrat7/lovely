@@ -1,5 +1,6 @@
 #include "WaylandOpenGLDriver.h"
 #include "VideoFactories.h"
+#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
 
@@ -315,6 +316,8 @@ WaylandOpenGLDriver::WaylandOpenGLDriver (ApplicationContext& context, Wallpaper
     initEGL ();
     setupOutputLayerSurfaces ();
     initGLEW ();
+    const char* renderer = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
+    Application::observeOpenGLRenderer (renderer != nullptr ? renderer : "unknown", context);
 }
 
 void WaylandOpenGLDriver::initWaylandRegistry () {

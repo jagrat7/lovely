@@ -1,6 +1,7 @@
 #include "GLPlayer.h"
 
 #include "WallpaperEngine/Application/Config.h"
+#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <algorithm>
@@ -190,6 +191,7 @@ void GLPlayer::render () const {
 
 	this->m_width = width;
 	this->m_height = height;
+	this->updateDecoderRoute ();
 	// reconfigure the texture
 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
 	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -209,7 +211,38 @@ void GLPlayer::render () const {
 				  { MPV_RENDER_PARAM_INVALID, nullptr } };
 
     glColorMask (true, true, true, true);
-    mpv_render_context_render (this->m_renderContext, params);
+    const int renderResult = mpv_render_context_render (this->m_renderContext, params);
+    if (renderResult < 0 && !this->m_decoderFallback && Application::Config::get ().hwdec.value != "no") {
+	// Keep the last complete frame while mpv switches this file to software decode.
+	// auto-safe normally performs this transition itself, this covers drivers that
+	// fail after the first successful hardware frame.
+	this->m_decoderFallback = true;
+	this->m_decoderRouteLogged = true;
+	mpv_set_property_string (this->m_handle, "hwdec", "no");
+	Application::observeVideoDecoder ("software", true);
+	sLog.error ("Video hardware decode failed, falling back to software for this file");
+    }
+}
+
+void GLPlayer::updateDecoderRoute () const {
+    if (this->m_decoderRouteLogged || this->m_handle == nullptr) {
+	return;
+    }
+
+    char* current = mpv_get_property_string (this->m_handle, "hwdec-current");
+    const std::string decoder = current != nullptr ? current : "";
+    if (current != nullptr) {
+	mpv_free (current);
+    }
+
+    if (decoder.empty ()) {
+	return;
+    }
+
+    this->m_decoderRouteLogged = true;
+    const bool fallback = Application::Config::get ().hwdec.value != "no" && decoder == "no";
+    Application::observeVideoDecoder (decoder == "no" ? "software" : decoder, fallback);
+    sLog.out ("Video routing: ", decoder == "no" ? "software" : decoder, fallback ? " (fallback)" : "");
 }
 
 int GLPlayer::getWidth () const { return this->m_width; }
