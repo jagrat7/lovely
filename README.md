@@ -26,7 +26,7 @@ and a 9000 series AMD CPU running CachyOS with Hyprland. Brief verification was 
 on a VM running CachyOS with KDE Plasma. The engine was briefly checked for
 portability using the AMD iGPU successfully.
 
-[`ARCHITECTURE.md`](ARCHITECTURE.md) explains the machine: how the pieces fit, why
+[`ARCHITECTURE.md`](docs/ARCHITECTURE.md) explains the machine: how the pieces fit, why
 the design went this way, and where to start reading.
 [`docs/FORK-MAP.md`](docs/FORK-MAP.md) is the per-capability reference behind it,
 with `file::token` anchors for every claim, a complete switch and verb map, and a
