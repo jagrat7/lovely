@@ -80,6 +80,7 @@ public:
     glm::ivec2 getFramebufferSize () const override;
     uint32_t getFrameCounter () const override;
     void dispatchEventQueue () override;
+    void waitPaused () override;
     [[nodiscard]] void* getProcAddress (const char* name) const override;
     [[nodiscard]] mpv_render_param mpvDisplay () const override;
 

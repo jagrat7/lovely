@@ -27,6 +27,9 @@ extern "C" {
 
 using namespace WallpaperEngine::Render::Drivers;
 
+/** The least time between two looks at the compositor's events while paused */
+static constexpr int PAUSED_EVENTS_APART_MS = 50;
+
 static bool mouseDbg () {
     static const bool s_dbg = getenv ("LWE_MOUSEDBG") != nullptr;
     return s_dbg;
@@ -541,6 +544,8 @@ void WaylandOpenGLDriver::requestRedraw (const std::string& output) {
     }
 }
 
+void WaylandOpenGLDriver::waitPaused () { this->dispatchEventQueue (); }
+
 void WaylandOpenGLDriver::dispatchEventQueue () {
     // TODO: FRAMETIME CONTROL SHOULD GO BACK TO THE CWALLPAPAERAPPLICATION ONCE ACTUAL PARTICLES ARE IMPLEMENTED
     // TODO: AS THOSE, MORE THAN LIKELY, WILL REQUIRE OF A DIFFERENT PROCESSING RATE
@@ -574,18 +579,24 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
 	polled.push_back ({ .fd = fd, .events = POLLIN, .revents = 0 });
     }
 
+    const bool paused = this->getApp ().isPaused ();
+
     // a paused screen's surface keeps its last frame, unless the surface is new or was resized since
-    const auto needsFrame = [this] (const Output::WaylandOutputViewport& viewport) -> bool {
-	return !viewport.callbackInitialized || this->getApp ().getScreens ().needsFrame (viewport.name);
+    const auto needsFrame = [this, paused] (const Output::WaylandOutputViewport& viewport) -> bool {
+	return !viewport.callbackInitialized || (!paused && this->getApp ().getScreens ().needsFrame (viewport.name));
     };
 
     // The timeout is always bounded so the keepalive below gets a tick even with the API
     // off and the callback chain dead; 100 ms with the API keeps command latency low. Still
-    // pictures need neither: whatever changes one wakes the poll.
+    // pictures need neither: whatever changes one wakes the poll. While paused it paces the
+    // checks that have no fd here, such as whether the fullscreen window is still there.
     const bool pending = std::ranges::any_of (this->m_screens, [&needsFrame] (const auto* viewport) {
 	return viewport->framePending && needsFrame (*viewport);
     });
-    const int timeout = pending ? 0 : apiFds.empty () || !this->getApp ().needsGpu () ? 2000 : 100;
+    const int timeout = pending                           ? 0
+	: paused                                          ? PAUSED_WAIT_MS
+	: apiFds.empty () || !this->getApp ().needsGpu () ? 2000
+							  : 100;
     const int ready = poll (polled.data (), polled.size (), timeout);
 
     if (ready < 0 && errno != EINTR) {
@@ -639,7 +650,7 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
 	}
     }
 
-    if (!m_requestedExit && this->getApp ().secondsSinceLastRender () > 2.0) {
+    if (!m_requestedExit && !paused && this->getApp ().secondsSinceLastRender () > 2.0) {
 	for (const auto& viewport : this->getOutput ().getViewports () | std::views::values) {
 	    if (const auto* wlViewport = dynamic_cast<Output::WaylandOutputViewport*> (viewport);
 		!this->getApp ().needsGpu (viewport->name) || (wlViewport != nullptr && !needsFrame (*wlViewport))) {
@@ -659,6 +670,11 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
 
     if (sceneRendered) {
 	m_frameCounter++;
+    }
+
+    // a mouse over a paused wallpaper sends an event for every step: take them together, but not the commands
+    if (paused && ready > 0 && (polled[0].revents & POLLIN) != 0) {
+	poll (polled.data () + 1, polled.size () - 1, PAUSED_EVENTS_APART_MS);
     }
 }
 

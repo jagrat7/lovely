@@ -8,6 +8,7 @@
 #include <mpv/render.h>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 
 namespace WallpaperEngine::Application {
 class WallpaperApplication;
@@ -29,6 +30,9 @@ public:
     struct ContextLost : std::runtime_error {
 	ContextLost () : std::runtime_error ("OpenGL context lost") { }
     };
+
+    /** How long a paused engine rests before it looks around again */
+    static constexpr int PAUSED_WAIT_MS = 250;
 
     explicit VideoDriver (WallpaperApplication& app, Input::MouseInput& mouseInput);
     virtual ~VideoDriver () = default;
@@ -94,6 +98,11 @@ public:
      * Process events on the driver and renders a frame
      */
     virtual void dispatchEventQueue () = 0;
+    /**
+     * What a paused engine does in place of dispatchEventQueue: waits PAUSED_WAIT_MS and draws nothing. A driver
+     * that can tell when something happens ends the wait there, and still draws an output that is new or resized.
+     */
+    virtual void waitPaused () { usleep (PAUSED_WAIT_MS * 1000); }
     /**
      * @return The app that owns this driver
      */

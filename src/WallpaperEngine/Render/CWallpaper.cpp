@@ -243,6 +243,11 @@ void CWallpaper::setMirrorOwner (const std::string& screen) { this->m_mirrorOwne
 const std::string& CWallpaper::getMirrorOwner () const { return this->m_mirrorOwner; }
 
 bool CWallpaper::sceneRenderPending (const std::string& screenName) const {
+    // a screen that returns to a paused engine gets the last frame; running the scene for it would move it on
+    if (this->m_framesDrawn > 0 && this->getContext ().getApp ().isPaused ()) {
+	return false;
+    }
+
     const uint32_t currentFrame = this->getContext ().getDriver ().getPassCounter ();
     return this->m_mirrorOwner.empty () ? (currentFrame != this->m_lastRenderedFrame)
 					: (screenName == this->m_mirrorOwner);

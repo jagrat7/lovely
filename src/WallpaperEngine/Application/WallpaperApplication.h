@@ -91,6 +91,8 @@ public:
     void update (Render::Drivers::Output::OutputViewport* viewport);
     [[nodiscard]] bool willRenderScene (const Render::Drivers::Output::OutputViewport* viewport) const;
     [[nodiscard]] double secondsSinceLastRender () const;
+    /** Whether everything rests: every screen has its frame, or an app is fullscreen */
+    [[nodiscard]] bool isPaused () const { return this->m_isPaused; }
     /**
      * The one rule for what draws a wallpaper. Without anything that moves, or a feature only OpenGL
      * has, the CPU draws it once, the driver shows the pixels and no GPU memory is held. A transition
@@ -295,6 +297,8 @@ private:
     void ensureAudioForProject (const Project& project);
     /** Whether the loop should rest: something is fullscreen, or every screen is paused and shows its last frame */
     [[nodiscard]] bool pauseWanted () const;
+    /** What every wait for the driver leaves to do: stop when it closed, and drop what drawing stills left */
+    void driverServiced ();
     /** Makes OpenGL current if it is in use; false without any output */
     bool makeAnyViewportCurrent ();
     /** Loads the wallpapers again into a new context, after a driver reset or a suspend took the old one */

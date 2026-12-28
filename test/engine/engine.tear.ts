@@ -218,8 +218,8 @@ export default test<Act, Expected, { engine: typeof engine }>({
       ...NOT_ARGS.map((args) => choice<Act>({ op: "refused-args", args })),
       choice<Act>({ op: "restart" }, 8),
       choice<Act>({ op: "outputs", on: !w.state.outputs.live }, w.state.outputs.live ? 4 : 12),
-      // while it is released or stands still, the engine only looks at the cables later
-      ...(w.state.outputs.live && !w.state.screens[SCREENS[0]].paused
+      // while it is released, the engine only looks at the cables later
+      ...(w.state.outputs.live
         ? [choice<Act>({ op: "plug", on: !w.state.outputs.plugged }, 6)]
         : []),
     ];
