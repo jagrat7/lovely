@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include "CPass.h"
 #include "EngineUniforms.h"
 #include "WallpaperEngine/Logging/StatePaths.h"
@@ -129,7 +130,7 @@ CPass::~CPass () {
     }
 
     GLint shaderCount = 0;
-    glGetProgramiv (this->m_programID, GL_ATTACHED_SHADERS, &shaderCount);
+    { freeze::Span timed {"shader"}; glGetProgramiv (this->m_programID, GL_ATTACHED_SHADERS, &shaderCount); }
 
     if (shaderCount > 0) {
 	std::vector<GLuint> attachedShaders (shaderCount);
@@ -709,7 +710,7 @@ void CPass::renderGeometry () const {
 
     // start actual rendering now
     glBindBuffer (GL_ARRAY_BUFFER, this->a_Position);
-    glDrawArrays (GL_TRIANGLES, 0, 6);
+    { freeze::Span timed {"draw"}; glDrawArrays (GL_TRIANGLES, 0, 6); }
 }
 
 void CPass::cleanupRenderSetup () {
@@ -988,14 +989,14 @@ GLuint CPass::compileShader (const char* shader, GLuint type) {
     const GLuint shaderID = glCreateShader (type);
 
     glShaderSource (shaderID, 1, &shader, nullptr);
-    glCompileShader (shaderID);
+    { freeze::Span timed {"shader"}; glCompileShader (shaderID); }
 
     GLint result = GL_FALSE;
     int infoLogLength = 0;
 
     // ensure the vertex shader was correctly compiled
-    glGetShaderiv (shaderID, GL_COMPILE_STATUS, &result);
-    glGetShaderiv (shaderID, GL_INFO_LOG_LENGTH, &infoLogLength);
+    { freeze::Span timed {"shader"}; glGetShaderiv (shaderID, GL_COMPILE_STATUS, &result); }
+    { freeze::Span timed {"shader"}; glGetShaderiv (shaderID, GL_INFO_LOG_LENGTH, &infoLogLength); }
 
     if (infoLogLength > 0) {
 	const auto logBuffer = new char[infoLogLength + 1];
@@ -1154,8 +1155,10 @@ void CPass::setupShaders () {
 	}
     }
 
+    const auto translationStart = freeze::now ();
     const auto translation
 	= Shaders::GLSLContext::get ().toGlsl (this->m_shader->vertex (), this->m_shader->fragment ());
+    fprintf (stderr, "PROBE shader %lld %lld\n", translationStart, freeze::now ());
     const auto& vertex = translation.vertex;
     const auto& fragment = translation.fragment;
     this->m_shader->retainActiveParameters (translation);
@@ -1168,13 +1171,13 @@ void CPass::setupShaders () {
     // link the shaders together
     glAttachShader (this->m_programID, vertexShaderID);
     glAttachShader (this->m_programID, fragmentShaderID);
-    glLinkProgram (this->m_programID);
+    { freeze::Span timed {"shader"}; glLinkProgram (this->m_programID); }
     // check that the shader was properly linked
     GLint result = GL_FALSE;
     int infoLogLength = 0;
 
-    glGetProgramiv (this->m_programID, GL_LINK_STATUS, &result);
-    glGetProgramiv (this->m_programID, GL_INFO_LOG_LENGTH, &infoLogLength);
+    { freeze::Span timed {"shader"}; glGetProgramiv (this->m_programID, GL_LINK_STATUS, &result); }
+    { freeze::Span timed {"shader"}; glGetProgramiv (this->m_programID, GL_INFO_LOG_LENGTH, &infoLogLength); }
 
     if (infoLogLength > 0) {
 	const auto logBuffer = new char[infoLogLength + 1];

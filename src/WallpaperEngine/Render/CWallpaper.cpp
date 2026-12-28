@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include "CWallpaper.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/OverlayLabel.h"
@@ -97,14 +98,14 @@ void CWallpaper::setupShaders () {
 				"}";
 
     glShaderSource (vertexShaderID, 1, &sourcePointer, nullptr);
-    glCompileShader (vertexShaderID);
+    { freeze::Span timed {"shader"}; glCompileShader (vertexShaderID); }
 
     GLint result = GL_FALSE;
     int infoLogLength = 0;
 
     // ensure the vertex shader was correctly compiled
-    glGetShaderiv (vertexShaderID, GL_COMPILE_STATUS, &result);
-    glGetShaderiv (vertexShaderID, GL_INFO_LOG_LENGTH, &infoLogLength);
+    { freeze::Span timed {"shader"}; glGetShaderiv (vertexShaderID, GL_COMPILE_STATUS, &result); }
+    { freeze::Span timed {"shader"}; glGetShaderiv (vertexShaderID, GL_INFO_LOG_LENGTH, &infoLogLength); }
 
     if (infoLogLength > 0) {
 	const auto logBuffer = new char[infoLogLength + 1];
@@ -162,14 +163,14 @@ void CWallpaper::setupShaders () {
 		    "}";
 
     glShaderSource (fragmentShaderID, 1, &sourcePointer, nullptr);
-    glCompileShader (fragmentShaderID);
+    { freeze::Span timed {"shader"}; glCompileShader (fragmentShaderID); }
 
     result = GL_FALSE;
     infoLogLength = 0;
 
     // ensure the vertex shader was correctly compiled
-    glGetShaderiv (fragmentShaderID, GL_COMPILE_STATUS, &result);
-    glGetShaderiv (fragmentShaderID, GL_INFO_LOG_LENGTH, &infoLogLength);
+    { freeze::Span timed {"shader"}; glGetShaderiv (fragmentShaderID, GL_COMPILE_STATUS, &result); }
+    { freeze::Span timed {"shader"}; glGetShaderiv (fragmentShaderID, GL_INFO_LOG_LENGTH, &infoLogLength); }
 
     if (infoLogLength > 0) {
 	const auto logBuffer = new char[infoLogLength + 1];
@@ -190,13 +191,13 @@ void CWallpaper::setupShaders () {
     // link the shaders together
     glAttachShader (this->m_shader, vertexShaderID);
     glAttachShader (this->m_shader, fragmentShaderID);
-    glLinkProgram (this->m_shader);
+    { freeze::Span timed {"shader"}; glLinkProgram (this->m_shader); }
     // check that the shader was properly linked
     result = GL_FALSE;
     infoLogLength = 0;
 
-    glGetProgramiv (this->m_shader, GL_LINK_STATUS, &result);
-    glGetProgramiv (this->m_shader, GL_INFO_LOG_LENGTH, &infoLogLength);
+    { freeze::Span timed {"shader"}; glGetProgramiv (this->m_shader, GL_LINK_STATUS, &result); }
+    { freeze::Span timed {"shader"}; glGetProgramiv (this->m_shader, GL_INFO_LOG_LENGTH, &infoLogLength); }
 
     if (infoLogLength > 0) {
 	const auto logBuffer = new char[infoLogLength + 1];
@@ -374,7 +375,7 @@ void CWallpaper::render (
     );
     // write the framebuffer as is to the screen
     glBindBuffer (GL_ARRAY_BUFFER, this->m_texCoordBuffer);
-    glDrawArrays (GL_TRIANGLES, 0, 6);
+    { freeze::Span timed {"draw"}; glDrawArrays (GL_TRIANGLES, 0, 6); }
 
     static const bool s_presentProfile = getenv ("LWE_FBPROFILE") != nullptr;
     if (s_presentProfile) {

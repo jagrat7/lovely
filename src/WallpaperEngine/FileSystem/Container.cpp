@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include <map>
 #include <memory>
 
@@ -34,6 +35,7 @@ Container::Container () {
 }
 
 ReadStreamSharedPtr Container::read (const std::filesystem::path& path) const {
+    freeze::Span probe {"read"};
     const auto normalized = normalize_path (path);
 
     ReadStreamSharedPtr result = this->resolveAdapterForFile (path).open (normalized);
@@ -46,6 +48,7 @@ ReadStreamSharedPtr Container::read (const std::filesystem::path& path) const {
 }
 
 std::string Container::readString (const std::filesystem::path& path) const {
+    freeze::Span probe {"read"};
     const auto stream = this->read (path);
     std::stringstream buffer;
     buffer << stream->rdbuf ();

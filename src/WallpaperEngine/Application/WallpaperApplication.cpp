@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include "WallpaperApplication.h"
 
 #include "WallpaperEngine/Logging/InstrumentRegistry.h"
@@ -428,7 +429,7 @@ void WallpaperApplication::ensureBrowserForProject (const Project& project) {
 	return;
     }
 
-    this->ensureWebHelperClient ();
+    { freeze::Span timed {"web"}; this->ensureWebHelperClient (); }
 }
 
 void WallpaperApplication::ensureAudioForProject (const Project& project) {
@@ -900,7 +901,7 @@ void WallpaperApplication::setupBrowser () {
     });
 
     if (anyWebProject) {
-	this->ensureWebHelperClient ();
+	{ freeze::Span timed {"web"}; this->ensureWebHelperClient (); }
     }
 }
 
@@ -2172,6 +2173,7 @@ void WallpaperApplication::apiShow (
     int client, int64_t requestId, const std::string& backgroundId, const nlohmann::json& args
 ) {
     const bool file = args.contains ("path");
+    freeze::Span probe {"show"};
 
     if (this->m_bootGuard.holdsShow (args)) {
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "held", true } }));
@@ -2917,6 +2919,7 @@ void WallpaperApplication::show () {
 }
 
 void WallpaperApplication::update (Render::Drivers::Output::OutputViewport* viewport) {
+    freeze::Span updateSpan {viewport->name == "HEADLESS-2" ? "target" : "witness"};
     if (this->needsGpu (viewport->name)) {
 	try {
 	    this->m_renderContext->render (viewport);

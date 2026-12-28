@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include "PictureDecoder.h"
 #include "SvgPicture.h"
 
@@ -460,6 +461,7 @@ private:
 
 std::string FFmpegPicture::load (const std::filesystem::path& path) {
     this->m_path = path;
+    const auto readStart = freeze::now ();
     std::ifstream stream (this->m_path, std::ios::binary | std::ios::ate);
     const auto size = stream ? static_cast<std::uintmax_t> (stream.tellg ()) : 0;
 
@@ -479,6 +481,7 @@ std::string FFmpegPicture::load (const std::filesystem::path& path) {
 	return std::string ("it can't be read: ") + std::strerror (errno);
     }
 
+    fprintf (stderr, "PROBE read %lld %lld\n", readStart, freeze::now ());
     const auto type = pictureType (decoder->file);
 
     if (!type.has_value ()) {

@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include <cmath>
 #include <cstring>
 
@@ -162,7 +163,7 @@ MipmapSharedPtr TextureParser::parseMipmap (
 
 	if (result->compression == 1) {
 	    result->compressedData = std::unique_ptr<char[]> (new char[result->compressedSize]);
-	    file.next (result->compressedData.get (), result->compressedSize);
+	    { freeze::Span timed {"read"}; file.next (result->compressedData.get (), result->compressedSize); }
 
 	    if (LZ4_decompress_safe (
 		    result->compressedData.get (), result->uncompressedData.get (), result->compressedSize,
@@ -217,8 +218,9 @@ MipmapSharedPtr TextureParser::parseMipmap (
     if (result->compression == 1) {
 	result->compressedData = std::unique_ptr<char[]> (new char[result->compressedSize]);
 	// read the compressed data into the buffer
-	file.next (result->compressedData.get (), result->compressedSize);
+	{ freeze::Span timed {"read"}; file.next (result->compressedData.get (), result->compressedSize); }
 	// finally decompress it
+    freeze::Span probe {"unpack"};
 	int bytes = LZ4_decompress_safe (
 	    result->compressedData.get (), result->uncompressedData.get (), result->compressedSize,
 	    result->uncompressedSize

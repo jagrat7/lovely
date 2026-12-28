@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include "PictureFile.h"
 
 #include "PictureDecoder.h"
@@ -31,6 +32,7 @@ std::expected<std::shared_ptr<PictureFile>, std::string> PictureFile::open (cons
 	return std::unexpected ("it is not a regular file");
     }
 
+    freeze::Span sniff {"sniff"};
     std::ifstream file (path, std::ios::binary);
 
     if (!file) {
@@ -70,7 +72,9 @@ std::expected<std::shared_ptr<PictureFile>, std::string> PictureFile::open (cons
 }
 
 std::string PictureFile::load () {
+    freeze::Span probe {"decode"};
     auto decoder = createPictureDecoder ();
+    freeze::Span codec {"codec"};
     auto reason = decoder->load (this->m_path);
 
     if (reason.empty ()) {
@@ -85,6 +89,7 @@ std::string PictureFile::load () {
 }
 
 std::vector<uint32_t> PictureFile::draw (const Part& part, const int width, const int height) {
+    freeze::Span probe {"scale"};
     if (this->m_decoder == nullptr) {
 	const int previousWidth = this->m_width;
 	const int previousHeight = this->m_height;

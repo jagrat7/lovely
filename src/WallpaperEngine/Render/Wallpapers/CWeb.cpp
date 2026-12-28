@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include "CWeb.h"
 
 #include "WallpaperEngine/Audio/Drivers/Recorders/PlaybackRecorder.h"
@@ -41,6 +42,7 @@ CWeb::CWeb (
 
     // setup framebuffers
     this->setupFramebuffers ();
+    freeze::Span probe {"web"};
 
     this->m_instanceId = this->m_helper.allocateInstance ();
 
@@ -189,6 +191,7 @@ void CWeb::renderFrame (const glm::ivec4& viewport) {
 	}
 
 	this->m_frames.consume ([this] (const void* pixels, const uint32_t width, const uint32_t height) {
+            freeze::Span consume {"consume"};
 	    glBindTexture (GL_TEXTURE_2D, this->getWallpaperTexture ());
 	    glTexSubImage2D (
 		GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei> (width), static_cast<GLsizei> (height), GL_BGRA,

@@ -1,4 +1,6 @@
 #include "TextureCache.h"
+#include <cstring>
+#include <map>
 
 #include "AlbumTexture.h"
 #include "WallpaperEngine/FileSystem/Container.h"
@@ -6,8 +8,8 @@
 #include "CTexture.h"
 #include "WallpaperEngine/Assets/AssetLoadException.h"
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
-#include "WallpaperEngine/Render/MipResidency.h"
 #include "WallpaperEngine/Render/LoadQuality.h"
+#include "WallpaperEngine/Render/MipResidency.h"
 
 #include "WallpaperEngine/Data/Model/Project.h"
 #include "WallpaperEngine/Data/Parsers/TextureParser.h"
@@ -21,6 +23,61 @@ using namespace WallpaperEngine::Render;
 using namespace WallpaperEngine::FileSystem;
 using namespace WallpaperEngine::Data::Parsers;
 using namespace WallpaperEngine::Data::Assets;
+
+#include "WallpaperEngine/FreezeProbe.h"
+#include <future>
+#include <stb_image.h>
+
+// Benchmark only. Exactly the generated, single-mip PNG fixture, once per fresh daemon.
+// The harness signals after warmup and waits for ready before sending the real show.
+namespace freeze {
+using Batch = std::map<std::string, TextureUniquePtr>;
+static Batch prepared;
+static Batch prepare (std::filesystem::path dir) {
+    Span all { "worker" };
+    Batch batch;
+    for (int i = 0; i < 16; ++i) {
+	auto key = "bench" + std::to_string (i);
+	auto file = std::make_shared<std::ifstream> (dir / (key + ".tex"), std::ios::binary);
+	auto texture = TextureParser::parse (BinaryReader (file));
+	auto& mip = *texture->images.at (0).at (0);
+	int w, h, c;
+	std::unique_ptr<unsigned char, decltype (&stbi_image_free)> pixels (
+	    stbi_load_from_memory (
+		reinterpret_cast<unsigned char*> (mip.uncompressedData.get ()), mip.uncompressedSize, &w, &h, &c, 4
+	    ),
+	    stbi_image_free
+	);
+	if (!pixels || w != 2048 || h != 2048) {
+	    throw std::runtime_error ("wrong benchmark fixture");
+	}
+	mip.compression = 0;
+	mip.compressedData.reset ();
+	mip.uncompressedSize = mip.compressedSize = w * h * 4;
+	mip.uncompressedData = std::make_unique_for_overwrite<char[]> (mip.uncompressedSize);
+	std::memcpy (mip.uncompressedData.get (), pixels.get (), mip.uncompressedSize);
+	texture->freeImageFormat = FIF_UNKNOWN;
+	batch.emplace (key, std::move (texture));
+    }
+    return batch;
+}
+void tick () {
+    static const char* path = getenv ("FREEZE_FIXTURE");
+    if (!path) {
+	return;
+    }
+    static std::future<Batch> job;
+    static bool started = false;
+    if (!started && std::filesystem::exists (std::filesystem::path (getenv ("HOME")) / "begin")) {
+	started = true;
+	job = std::async (std::launch::async, prepare, path);
+    }
+    if (job.valid () && job.wait_for (std::chrono::seconds (0)) == std::future_status::ready) {
+	prepared = job.get ();
+	std::ofstream (std::filesystem::path (getenv ("HOME")) / "ready") << "ready";
+    }
+}
+}
 
 TextureCache::TextureCache (RenderContext& context) : Helpers::ContextAware (context) {
     // these textures are special cases, so make sure they're created only upon request
@@ -71,17 +128,23 @@ std::shared_ptr<const TextureProvider> TextureCache::resolve (const Project& pro
 	return found->second;
     }
 
-    const auto contents = project.assetLocator->texture (filename);
-    auto stream = BinaryReader (contents);
+    freeze::Span resolveSpan { "texture" };
+    auto parsedTexture = [&] {
+	if (auto entry = freeze::prepared.extract (filename); !entry.empty ()) {
+	    return std::move (entry.mapped ());
+	}
+	const auto contents = project.assetLocator->texture (filename);
+	auto stream = BinaryReader (contents);
 
-    // Create metadata loader lambda that captures the assetLocator
-    // so we need to construct the full path here
-    auto metadataLoader = [&project] (const std::string& metaFilename) -> std::string {
-	std::filesystem::path fullPath = std::filesystem::path ("materials") / metaFilename;
-	return project.assetLocator->readString (fullPath);
-    };
+	// Create metadata loader lambda that captures the assetLocator
+	// so we need to construct the full path here
+	auto metadataLoader = [&project] (const std::string& metaFilename) -> std::string {
+	    std::filesystem::path fullPath = std::filesystem::path ("materials") / metaFilename;
+	    return project.assetLocator->readString (fullPath);
+	};
 
-    auto parsedTexture = TextureParser::parse (stream, filename, metadataLoader);
+	return TextureParser::parse (stream, filename, metadataLoader);
+    }();
     // mip residency: the scene-load reference map decided this texture's
     // cappability before anything resolved; the cap itself resolves LIVE from
     // the current outputs at this moment (hotplug-fresh, never launch-cached);

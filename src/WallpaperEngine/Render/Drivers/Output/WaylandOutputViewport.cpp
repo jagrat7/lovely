@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include "WaylandOutputViewport.h"
 #include "WallpaperEngine/Logging/Log.h"
 
@@ -417,6 +418,8 @@ void WaylandOutputViewport::swapOutput () {
     }
     wl_surface_damage_buffer (surface, 0, 0, INT32_MAX, INT32_MAX);
     wl_surface_commit (surface);
+    fprintf (stderr, "PROBE %s %lld 0\n", this->name.c_str (), freeze::now ());
+    if (this->name == "HEADLESS-1") freeze::tick ();
 }
 
 double WaylandOutputViewport::pixelScale () const { return fractionalScale > 0 ? fractionalScale / 120.0 : scale; }

@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include "CPicture.h"
 
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
@@ -61,6 +62,7 @@ void CPicture::upload () {
     );
 
     glPixelStorei (GL_UNPACK_ALIGNMENT, 4);
+    freeze::Span probe {"upload"};
     glBindTexture (GL_TEXTURE_2D, this->getWallpaperTexture ());
     glTexSubImage2D (GL_TEXTURE_2D, 0, 0, 0, width, height, GL_BGRA, GL_UNSIGNED_BYTE, pixels.data ());
 }

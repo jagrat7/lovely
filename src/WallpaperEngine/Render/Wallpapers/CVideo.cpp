@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include "CVideo.h"
 
 #include "WallpaperEngine/Data/Model/Project.h"
@@ -20,6 +21,7 @@ CVideo::CVideo (
 	= this->getVideo ().project.assetLocator->physicalPath (this->getVideo ().filename);
 
     // create a player with a small framebuffer
+    freeze::Span probe {"mpv"};
     // this will be changed after mpv starts playback and sees the video resolution
     this->m_player = createPlayer (
 	this->getContext (), this->CWallpaper::getWallpaperTexture (), videopath, 64, 64,
@@ -48,6 +50,7 @@ void CVideo::renderFrame (const glm::ivec4& viewport) {
 	}
     }
 
+    freeze::Span videoRender { "videoRender" };
     this->m_player->render ();
 }
 

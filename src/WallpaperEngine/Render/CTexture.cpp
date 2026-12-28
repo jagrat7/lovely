@@ -1,3 +1,4 @@
+#include "WallpaperEngine/FreezeProbe.h"
 #include "CTexture.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Data/Utils/Sha256.h"
@@ -452,6 +453,7 @@ void CTexture::createGL () {
 
 	    if (this->m_header->freeImageFormat != FIF_UNKNOWN) {
 		int fileChannels;
+    freeze::Span probe {"decode"};
 
 		dataptr = handle = stbi_load_from_memory (
 		    reinterpret_cast<const unsigned char*> (pixels.data), pixels.size, &width, &height, &fileChannels, 4
@@ -519,9 +521,9 @@ void CTexture::createGL () {
 		case GL_R8:
 		case GL_RG16F:
 		case GL_R16F:
-		    glTexImage2D (
+		    { freeze::Span timed {"upload"}; glTexImage2D (
 			GL_TEXTURE_2D, glLevel, internalFormat, width, height, 0, textureFormat, pixelType, dataptr
-		    );
+		    ); }
 		    imageBytes += static_cast<uint64_t> (width) * height * bytesPerPixel;
 		    break;
 		case GL_COMPRESSED_RGBA_S3TC_DXT1_EXT:
