@@ -390,7 +390,7 @@ The fork removes CEF from the engine entirely: upstream's in-process `WebBrowser
 - **Tests**: none.
 
 ### Texture cache eviction
-- **What it does**: `TextureCache::evictUnused()` (TextureCache.cpp::LWE_TEXCACHEDUMP) erases every cache entry whose `shared_ptr` use_count is 1 (i.e. the cache is the sole owner), returning the count. Called at two natural quiet points via `RenderContext::evictUnusedTextures` (RenderContext.cpp::evictUnusedTextures): `changeScreens` once the old wallpapers are gone (WallpaperApplication.cpp::changeScreens) and `apiReleaseOutputs` during output release (WallpaperApplication.cpp::apiReleaseOutputs).
+- **What it does**: `TextureCache::evictUnused()` (TextureCache.cpp::LWE_TEXCACHEDUMP) erases every cache entry whose `shared_ptr` use_count is 1 (i.e. the cache is the sole owner), returning the count. Called at three points via `RenderContext::evictUnusedTextures` (RenderContext.cpp::evictUnusedTextures): `changeScreens` once the old wallpapers are gone (WallpaperApplication.cpp::changeScreens), `loader` when a wallpaper fails to build, before another project can get its address, which the cache's keys use (WallpaperApplication.cpp::loader), and `apiReleaseOutputs` during output release (WallpaperApplication.cpp::apiReleaseOutputs).
 - **Where it lives**: modified `Render/TextureCache.{h,cpp}` and `Render/RenderContext.{h,cpp}`; call sites in WallpaperApplication.
 - **Surface**: `LWE_TEXCACHEDUMP` logs survivors with refcount (TextureCache.cpp::LWE_TEXCACHEDUMP) plus wallpaper ctor/dtor life logs (CWallpaper.cpp::LWE_TEXCACHEDUMP).
 - **Coupling**: Trivially liftable - one method plus three call sites.

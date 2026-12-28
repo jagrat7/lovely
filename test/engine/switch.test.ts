@@ -75,17 +75,18 @@ const fragment = (library: string, id: string, main: string) =>
   writeFileSync(join(library, id, "shaders/checker.frag"), `varying vec2 v_TexCoord;\nuniform vec4 g_Color4;\n${main}`);
 
 /** A scene that is one color all over, which it reads from a texture named as in every other of these. */
-const addTextured = (library: string, id: string, [r, g, b]: Color) => {
+const addTextured = (library: string, id: string, [r, g, b]: Color, size = 4) => {
   addScene(library, id, (layer) => [{ ...layer, effects: [], size: "320 180", color: "1 1 1" }]);
   fragment(library, id, "uniform sampler2D g_Texture0;\nvoid main() { gl_FragColor = texSample2D(g_Texture0, v_TexCoord); }\n");
   const material = join(library, id, "materials/checker.json");
   const { passes: [pass] } = JSON.parse(readFileSync(material, "utf8"));
   writeFileSync(material, JSON.stringify({ passes: [{ ...pass, textures: ["picture"] }] }));
-  // 4x4 ARGB8888, uncompressed
+  // ARGB8888, uncompressed
+  const bytes = size * size * 4;
   const numbers = (...values: number[]) => Buffer.from(Uint32Array.from(values).buffer);
   writeFileSync(join(library, id, "materials/picture.tex"), Buffer.concat([
-    Buffer.from("TEXV0005\0TEXI0001\0"), numbers(0, 0, 4, 4, 4, 4, 0),
-    Buffer.from("TEXB0002\0"), numbers(1, 1, 4, 4, 0, 64, 64), Buffer.alloc(64, Uint8Array.of(r, g, b, 255)),
+    Buffer.from("TEXV0005\0TEXI0001\0"), numbers(0, 0, size, size, size, size, 0),
+    Buffer.from("TEXB0002\0"), numbers(1, 1, size, size, 0, bytes, bytes), Buffer.alloc(bytes, Uint8Array.of(r, g, b, 255)),
   ]));
 };
 
@@ -191,6 +192,35 @@ test("a failed switch from a photo gives OpenGL back", async () => {
     expect(await app.send("show", { id: "bad" })).toMatchObject({ ok: false });
     await gone();
     expect((await app.status()).screens[ONE]).toMatchObject({ id: "photo.jpg" });
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
+test("a wallpaper that fails when the screens come back leaves nothing of it in memory", async () => {
+  let library = "";
+  const app = await Engine.open((dir) => {
+    library = join(dir, "data/lwe/wallpapers");
+    addTextured(library, "heavy", [255, 0, 0], 4096);
+    addTextured(library, "light", [0, 255, 0]);
+  });
+  try {
+    const raw = { texcomp: false, texdetail: "full" };
+    expect(await app.send("show", { id: "light", screens: [TWO] })).toMatchObject({ ok: true });
+    expect(await app.send("show", { id: "heavy", screens: [ONE], ...raw })).toMatchObject({ ok: true });
+    await turns(app, ONE, [255, 0, 0]);
+    const { pid } = await status(app);
+    const memory = () => Number(readFileSync(`/proc/${pid}/status`, "utf8").match(/VmRSS:\s+(\d+)/)![1]) / 1024;
+    const loaded = memory();
+
+    // it breaks while the screens are released: it fails with its 64 MiB texture loaded
+    expect(await app.send("release-outputs")).toMatchObject({ ok: true });
+    const file = join(library, "heavy/scene.json");
+    const scene = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...scene, objects: [...scene.objects, { ...scene.objects[0], id: 2, size: "99999 1" }] }));
+    expect(await app.send("acquire-outputs")).toMatchObject({ ok: false });
+    await turns(app, TWO, [0, 255, 0]);
+    expect(memory()).toBeLessThan(loaded - 90);
   } finally {
     await app.close();
   }

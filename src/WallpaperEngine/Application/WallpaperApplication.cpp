@@ -178,7 +178,14 @@ Screens::Loader WallpaperApplication::loader () {
 
 	    // a still picture needs no wallpaper object, drawStill reads it from the project
 	    if (this->needsGpu (loaded->project.get ())) {
-		this->buildWallpaper (*loaded, look, screen);
+		try {
+		    this->buildWallpaper (*loaded, look, screen);
+		} catch (...) {
+		    // the cache knows its textures by the address of its project, which the next one can get
+		    loaded.reset ();
+		    this->m_renderContext->evictUnusedTextures ();
+		    throw;
+		}
 	    }
 	}
 
