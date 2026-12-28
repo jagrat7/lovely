@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 22 432 340" role="img" aria-labelledby="t d">
+<title id="t">Nimbus, a sheep whose fleece is the evening sky</title>
+<desc id="d">A round sheep with a cloud-shaped fleece that holds a sunset: a low sun, drifting clouds and two tiny birds.</desc>
+<style>.k{stroke:#33264d;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}.o{stroke:#33264d;stroke-width:14;stroke-linejoin:round;stroke-linecap:round;fill:#33264d}.n{fill:none}.ink{fill:#33264d}.cream{fill:#fff4e6}</style>
+<defs><clipPath id="f"><circle cx="150" cy="122" r="44"/><circle cx="204" cy="92" r="48"/><circle cx="268" cy="84" r="50"/><circle cx="328" cy="106" r="48"/><circle cx="370" cy="154" r="48"/><circle cx="372" cy="212" r="46"/><circle cx="330" cy="252" r="46"/><circle cx="270" cy="264" r="46"/><circle cx="208" cy="262" r="46"/><circle cx="154" cy="238" r="46"/><circle cx="130" cy="180" r="44"/><path d="M150 122L268 84L370 154L372 212L270 264L154 238Z"/></clipPath></defs>
+<path class="k" fill="#8c5a96" d="M207 270V338Q207 350 219 350H225Q237 350 237 338V270Z"/><path class="k" fill="#8c5a96" d="M341 270V338Q341 350 353 350H359Q371 350 371 338V270Z"/><path class="k" fill="#b97fb4" d="M165 270V338Q165 350 177 350H183Q195 350 195 338V270Z"/><path class="k" fill="#b97fb4" d="M299 270V338Q299 350 311 350H317Q329 350 329 338V270Z"/>
+<g class="o"><circle cx="418" cy="176" r="24"/></g><g fill="#ff9a84"><circle cx="418" cy="176" r="24"/></g>
+<g class="o"><circle cx="150" cy="122" r="44"/><circle cx="204" cy="92" r="48"/><circle cx="268" cy="84" r="50"/><circle cx="328" cy="106" r="48"/><circle cx="370" cy="154" r="48"/><circle cx="372" cy="212" r="46"/><circle cx="330" cy="252" r="46"/><circle cx="270" cy="264" r="46"/><circle cx="208" cy="262" r="46"/><circle cx="154" cy="238" r="46"/><circle cx="130" cy="180" r="44"/><path d="M150 122L268 84L370 154L372 212L270 264L154 238Z"/></g>
+<g clip-path="url(#f)"><path fill="#d8639a" d="M60 20H440V330H60Z"/><path fill="#f5808e" d="M60 108Q150 84 250 104T440 96V330H60Z"/><path fill="#ff9f7e" d="M60 156Q160 134 260 154T440 146V330H60Z"/><path fill="#ffc271" d="M60 204Q160 186 260 204T440 196V330H60Z"/>
+<circle cx="292" cy="208" r="46" fill="#ffe79c"/>
+<path fill="#fff4e6" d="M60 330V240A34 34 0 0 1 126 240A30 30 0 0 1 184 246A32 32 0 0 1 244 250A34 34 0 0 1 308 246A30 30 0 0 1 366 248A36 36 0 0 1 440 236V330Z"/><path fill="#f9b9b4" d="M60 330V274A34 34 0 0 1 128 276A30 30 0 0 1 186 280A32 32 0 0 1 248 284A34 34 0 0 1 314 278A30 30 0 0 1 372 276A36 36 0 0 1 440 266V330Z"/>
+<path fill="#fff4e6" transform="translate(226 102) scale(0.8)" d="M-44 14A14 14 0 0 1-38-12A20 20 0 0 1-4-22A17 17 0 0 1 26-10A13 13 0 0 1 42 14Z"/><path fill="#fff4e6" transform="translate(360 150) scale(0.7)" d="M-44 14A14 14 0 0 1-38-12A20 20 0 0 1-4-22A17 17 0 0 1 26-10A13 13 0 0 1 42 14Z"/></g>
+<path class="k n" style="stroke-width:5" d="M284 92q8-9 14 0q6-9 14 0M322 116q6-7 11 0q5-7 11 0"/>
+<path class="k" fill="#ffb8ac" d="M72 158C48 146 30 156 28 172C38 190 62 192 80 182ZM156 158C180 146 198 156 200 172C190 190 166 192 148 182Z"/>
+<path class="k cream" d="M114 122C146 122 164 146 164 178C164 220 144 250 114 250C84 250 64 220 64 178C64 146 82 122 114 122Z"/>
+<g class="o"><circle cx="86" cy="126" r="21"/><circle cx="114" cy="112" r="23"/><circle cx="143" cy="126" r="21"/></g><g class="cream"><circle cx="86" cy="126" r="21"/><circle cx="114" cy="112" r="23"/><circle cx="143" cy="126" r="21"/></g>
+<g class="ink"><ellipse cx="91" cy="182" rx="14" ry="18"/><ellipse cx="137" cy="182" rx="14" ry="18"/></g><g fill="#fff"><circle cx="96" cy="175" r="5.5"/><circle cx="142" cy="175" r="5.5"/></g>
+<g fill="#ff9d8a"><ellipse cx="80" cy="208" rx="8" ry="6"/><ellipse cx="148" cy="208" rx="8" ry="6"/></g>
+<path class="ink" d="M106 208Q114 203 122 208Q120 216 114 217Q108 216 106 208Z"/><path class="k n" style="stroke-width:6" d="M114 216V223M102 225Q114 238 126 225"/>
+</svg>
