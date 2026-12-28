@@ -73,7 +73,7 @@ sudo pacman -S --needed \
     libx11 libxext libxrandr libxi libxmu libsm libice \
     wayland wayland-protocols dbus \
     lz4 freetype2 \
-    sdl2-compat ffmpeg mpv libpulse \
+    sdl2-compat ffmpeg mpv libpulse librsvg \
     python ispc
 
 echo

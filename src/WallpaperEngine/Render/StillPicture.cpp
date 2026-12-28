@@ -114,7 +114,8 @@ void WallpaperEngine::Render::drawStillPicture (
     const uint32_t empty = 0xFF000000 | padding;
     const bool border = (clamp & TextureFlags_ClampUVsBorder) != 0;
     const bool repeat = (clamp & (TextureFlags_ClampUVs | TextureFlags_ClampUVsBorder)) == 0;
-    const auto place = (clamp & TextureFlags_NoInterpolation) != 0 ? nearestAxis : axis;
+    const bool nearest = (clamp & TextureFlags_NoInterpolation) != 0 && !picture.scalable ();
+    const auto place = nearest ? nearestAxis : axis;
     const Axis x = place (window.ustart, window.uend, picture.width (), width, repeat, border);
     const Axis y = place (window.vstart, window.vend, picture.height (), height, repeat, border);
     const auto pixels

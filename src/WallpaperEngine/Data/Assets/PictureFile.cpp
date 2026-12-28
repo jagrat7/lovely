@@ -1,4 +1,5 @@
 #include "PictureFile.h"
+#include "SvgPicture.h"
 
 #include "WallpaperEngine/Data/Parsers/PictureParser.h"
 
@@ -26,6 +27,8 @@ namespace {
 constexpr int64_t MAX_PIXELS = int64_t { 1 } << 28;
 constexpr std::uintmax_t MAX_FILE_BYTES = 512 * 1024 * 1024;
 constexpr uint32_t OPAQUE = 0xFF000000;
+/** The longer side given to an SVG, larger than any screen so that its shape is exact. */
+constexpr double SVG_SIZE = 16384;
 /** What shows through a transparent picture. */
 constexpr uint32_t BACKGROUND = 0x000000;
 
@@ -59,6 +62,12 @@ AVCodecID codecFor (const PictureType type) {
 	    return AV_CODEC_ID_GIF;
 	case PictureType::WebP:
 	    return AV_CODEC_ID_WEBP;
+	case PictureType::Avif:
+	    return AV_CODEC_ID_AV1;
+	case PictureType::JpegXl:
+	    return AV_CODEC_ID_JPEGXL;
+	case PictureType::Svg:
+	    break;
     }
 
     return AV_CODEC_ID_NONE;
@@ -156,6 +165,9 @@ void scale (const AVFrame& from, const PictureFile::Part& part, AVFrame& to) {
 	throw std::runtime_error ("cannot scale a picture of this shape");
     }
 
+    const auto* description = av_pix_fmt_desc_get (format);
+    // the matrix a file names is for its YUV; the scaler wants its own for RGB
+    const bool rgb = (description->flags & AV_PIX_FMT_FLAG_RGB) != 0;
     int* fromTable = nullptr;
     int* toTable = nullptr;
     int fromRange = 0, toRange = 0, brightness = 0, contrast = 0, saturation = 0;
@@ -165,11 +177,11 @@ void scale (const AVFrame& from, const PictureFile::Part& part, AVFrame& to) {
 	)
 	>= 0) {
 	sws_setColorspaceDetails (
-	    scaler.get (), fromTable, fromRange != 0 || fullRange, toTable, toRange, brightness, contrast, saturation
+	    scaler.get (), rgb ? fromTable : sws_getCoefficients (from.colorspace), fromRange != 0 || fullRange,
+	    toTable, toRange, brightness, contrast, saturation
 	);
     }
 
-    const auto* description = av_pix_fmt_desc_get (format);
     const uint8_t* source[4] = {};
 
     std::ranges::copy (std::span (from.data, 4), source);
@@ -205,13 +217,19 @@ uint32_t over (const uint32_t top, const uint32_t bottom) {
     return mixed;
 }
 
+/** The whole frame as pixels, scaled to width x height. */
+FramePtr toPixels (const AVFrame& frame, const int width, const int height) {
+    FramePtr pixels = newFrame (width, height, AV_PIX_FMT_BGRA);
+    scale (frame, { .x = 0, .y = 0, .width = frame.width, .height = frame.height }, *pixels);
+    return pixels;
+}
+
 /**
  * The whole frame as pixels over the background colour. Done before any scaling, which would
  * otherwise mix in the colours of see-through pixels.
  */
 FramePtr flatten (const AVFrame& frame) {
-    FramePtr flat = newFrame (frame.width, frame.height, AV_PIX_FMT_BGRA);
-    scale (frame, { .x = 0, .y = 0, .width = frame.width, .height = frame.height }, *flat);
+    FramePtr flat = toPixels (frame, frame.width, frame.height);
 
     for (int y = 0; y < flat->height; y++) {
 	std::ranges::transform (std::span (row (*flat, y), flat->width), row (*flat, y), [] (const uint32_t pixel) {
@@ -226,6 +244,79 @@ FramePtr flatten (const AVFrame& frame) {
 bool needsFlattening (const AVFrame& frame) {
     const auto* description = av_pix_fmt_desc_get (static_cast<AVPixelFormat> (frame.format));
     return (description->flags & (AV_PIX_FMT_FLAG_ALPHA | AV_PIX_FMT_FLAG_PAL | AV_PIX_FMT_FLAG_BITSTREAM)) != 0;
+}
+
+/** One picture of an AVIF, put together from its tiles, null when it is broken. */
+FramePtr decodeAvif (const AvifPicture& picture) {
+    if (picture.tiles.size () == 1) {
+	return decodeFile (AV_CODEC_ID_AV1, picture.tiles.front ());
+    }
+
+    if (picture.tiles.empty () || picture.width == 0 || picture.height == 0
+	|| static_cast<int64_t> (picture.width) * picture.height > MAX_PIXELS) {
+	return nullptr;
+    }
+
+    FramePtr whole = newFrame (static_cast<int> (picture.width), static_cast<int> (picture.height), AV_PIX_FMT_BGRA);
+    int tileWidth = 0, tileHeight = 0;
+
+    for (size_t i = 0; i < picture.tiles.size (); i++) {
+	const auto tile = decodeFile (AV_CODEC_ID_AV1, picture.tiles[i]);
+
+	if (i == 0 && tile != nullptr) {
+	    tileWidth = tile->width;
+	    tileHeight = tile->height;
+	}
+
+	const int64_t rows = static_cast<int64_t> (picture.tiles.size ()) / picture.columns;
+
+	if (tile == nullptr || tile->width != tileWidth || tile->height != tileHeight
+	    || static_cast<int64_t> (tileWidth) * picture.columns < whole->width || tileHeight * rows < whole->height) {
+	    return nullptr;
+	}
+
+	const auto x = static_cast<int64_t> (i % picture.columns) * tileWidth;
+	const auto y = static_cast<int64_t> (i / picture.columns) * tileHeight;
+
+	// the last tiles can reach past the picture
+	if (x < whole->width && y < whole->height) {
+	    const auto pixels = toPixels (*tile, tileWidth, tileHeight);
+	    const auto width = std::min<int64_t> (tileWidth, whole->width - x);
+
+	    for (int line = 0; line < std::min<int64_t> (tileHeight, whole->height - y); line++) {
+		std::copy_n (row (*pixels, line), width, row (*whole, static_cast<int> (y) + line) + x);
+	    }
+	}
+    }
+
+    return whole;
+}
+
+/** An AVIF over the background colour where it is see-through, null when it is broken. */
+FramePtr decodeAvif (const Avif& avif) {
+    auto color = decodeAvif (avif.color);
+
+    if (color == nullptr || !avif.alpha.has_value ()) {
+	return color;
+    }
+
+    const auto alpha = decodeAvif (*avif.alpha);
+
+    if (alpha == nullptr) {
+	return nullptr;
+    }
+
+    color = toPixels (*color, color->width, color->height);
+    const auto solid = toPixels (*alpha, color->width, color->height);
+
+    for (int y = 0; y < color->height; y++) {
+	std::ranges::transform (
+	    std::span (row (*color, y), color->width), std::span (row (*solid, y), color->width), row (*color, y),
+	    [] (const uint32_t pixel, const uint32_t grey) { return over (pixel << 8 >> 8 | grey << 24, BACKGROUND); }
+	);
+    }
+
+    return color;
 }
 
 /** Whether FFmpeg finds a video in the file, by its content and without its name. */
@@ -273,6 +364,9 @@ bool isVideo (const std::filesystem::path& path) {
 } // namespace
 
 struct PictureFile::Decoder {
+    /** instead of a frame */
+    std::unique_ptr<SvgPicture> svg;
+
     /** the frame on show, and the way up it is stored */
     FramePtr frame;
     int orientation = 1;
@@ -332,8 +426,7 @@ struct PictureFile::Decoder {
 	    return false;
 	}
 
-	const FramePtr pixels = newFrame (decoded->width, decoded->height, AV_PIX_FMT_BGRA);
-	scale (*decoded, { .x = 0, .y = 0, .width = decoded->width, .height = decoded->height }, *pixels);
+	const FramePtr pixels = toPixels (*decoded, decoded->width, decoded->height);
 
 	for (int y = 0; y < pixels->height; y++) {
 	    uint32_t* to = row (*this->frame, static_cast<int> (next.y) + y) + next.x;
@@ -381,7 +474,7 @@ std::expected<std::shared_ptr<PictureFile>, std::string> PictureFile::open (cons
 	return std::unexpected (std::string ("it can't be read: ") + std::strerror (errno));
     }
 
-    std::vector<uint8_t> start (64);
+    std::vector<uint8_t> start (TYPE_BYTES);
     file.read (reinterpret_cast<char*> (start.data ()), static_cast<std::streamsize> (start.size ()));
     start.resize (static_cast<size_t> (file.gcount ()));
 
@@ -391,7 +484,9 @@ std::expected<std::shared_ptr<PictureFile>, std::string> PictureFile::open (cons
 	}
 
 	if (!isVideo (path)) {
-	    return std::unexpected ("it is not a JPG, PNG, BMP, GIF, WebP or video file, or it is broken");
+	    return std::unexpected (
+		"it is not a JPG, PNG, BMP, GIF, WebP, AVIF, JPEG XL, SVG or video file, or it is broken"
+	    );
 	}
 
 	return nullptr;
@@ -436,7 +531,28 @@ std::string PictureFile::load () {
 	return "it is not a picture any more";
     }
 
-    const auto header = pictureHeader (decoder->file, *type);
+    if (*type == PictureType::Svg) {
+	auto svg = SvgPicture::read (decoder->file);
+
+	if (!svg.has_value ()) {
+	    return svg.error ();
+	}
+
+	// some of what is wrong with an SVG only shows when it is drawn
+	std::vector<uint32_t> trial (64 * 64);
+	(*svg)->draw ({ .x = 0, .y = 0, .width = (*svg)->width (), .height = (*svg)->height () }, trial, 64, 64);
+
+	const double size = SVG_SIZE / std::max ((*svg)->width (), (*svg)->height ());
+	this->m_width = std::max (1, static_cast<int> (std::lround ((*svg)->width () * size)));
+	this->m_height = std::max (1, static_cast<int> (std::lround ((*svg)->height () * size)));
+	this->m_scalable = true;
+	decoder->file = {};
+	decoder->svg = std::move (*svg);
+	this->m_decoder = std::move (decoder);
+	return "";
+    }
+
+    auto header = pictureHeader (decoder->file, *type);
 
     if (static_cast<int64_t> (header.width) * header.height > MAX_PIXELS) {
 	return tooLarge ();
@@ -485,6 +601,10 @@ std::string PictureFile::load () {
 	    if (!decoder->drawWebPFrame ()) {
 		return "the file is broken";
 	    }
+	} else if (*type == PictureType::Avif) {
+	    const auto avif = readAvif (decoder->file);
+	    header.orientation = avif.orientation;
+	    decoder->frame = decodeAvif (avif);
 	} else {
 	    decoder->frame = decodeFile (codecFor (*type), decoder->file);
 	}
@@ -528,6 +648,17 @@ std::vector<uint32_t> PictureFile::draw (const Part& part, const int width, cons
 	if (this->m_width != previousWidth || this->m_height != previousHeight) {
 	    throw std::runtime_error ("the file changed to a picture of another size");
 	}
+    }
+
+    if (const auto& svg = this->m_decoder->svg; svg != nullptr) {
+	std::vector<uint32_t> pixels (static_cast<size_t> (width) * height, OPAQUE | BACKGROUND);
+	const double x = svg->width () / this->m_width;
+	const double y = svg->height () / this->m_height;
+	svg->draw (
+	    { .x = part.x * x, .y = part.y * y, .width = part.width * x, .height = part.height * y }, pixels, width,
+	    height
+	);
+	return pixels;
     }
 
     // the stored picture is the upright one turned a quarter first, then mirrored either way

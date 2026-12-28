@@ -9,8 +9,8 @@
 
 namespace WallpaperEngine::Data::Assets {
 /**
- * A picture shown straight from its file: JPEG, PNG, BMP, GIF or WebP, still or animated.
- * Decoded on the CPU; positions and sizes are those of the picture the right way up.
+ * A picture shown straight from its file: JPEG, PNG, BMP, GIF, WebP, AVIF, JPEG XL or SVG, still or
+ * animated. Decoded on the CPU; positions and sizes are those of the picture the right way up.
  */
 class PictureFile {
 public:
@@ -34,6 +34,8 @@ public:
     [[nodiscard]] int width () const { return this->m_width; }
     [[nodiscard]] int height () const { return this->m_height; }
     [[nodiscard]] bool animated () const { return this->m_animated; }
+    /** Whether it has no pixels of its own and is drawn sharp at any size; its size then only gives its shape */
+    [[nodiscard]] bool scalable () const { return this->m_scalable; }
 
     /**
      * The part of the picture scaled to width x height, one 0xFFRRGGBB per pixel and over the
@@ -62,5 +64,6 @@ private:
     int m_width = 0;
     int m_height = 0;
     bool m_animated = false;
+    bool m_scalable = false;
 };
 } // namespace WallpaperEngine::Data::Assets

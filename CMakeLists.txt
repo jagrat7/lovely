@@ -571,6 +571,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Data/Assets/Package.h
     src/WallpaperEngine/Data/Assets/PictureFile.cpp
     src/WallpaperEngine/Data/Assets/PictureFile.h
+    src/WallpaperEngine/Data/Assets/SvgPicture.cpp
+    src/WallpaperEngine/Data/Assets/SvgPicture.h
     src/WallpaperEngine/Data/Model/Types.h
     src/WallpaperEngine/Data/Model/Project.h
     src/WallpaperEngine/Data/Model/Wallpaper.h

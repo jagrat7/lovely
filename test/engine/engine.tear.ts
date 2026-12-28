@@ -44,7 +44,7 @@ const NOT_ARGS = [{}, { id: "gif", color: "#112233" }, { path: "/a.jpg", color: 
   { color: "#12345" }, { color: "#12345g" }, { color: 1122867 }, { id: "gif", padding_color: "112233" }];
 // "" is the folder the files are in
 const NOT_SHOWABLE = ["gone.jpg", "", "./photo.jpg", "text.jpg", "empty.png", "huge.png", "broken-large.png",
-  "broken-photo.webp", "broken-video.jpg"];
+  "broken-photo.webp", "broken-video.jpg", "broken-photo.avif", "broken-photo.jxl", "broken-photo.svg"];
 
 const perform = (engine: Engine, a: Act): Promise<Reply> => {
   const send = (cmd: string, args: Record<string, unknown> = {}) =>
@@ -143,6 +143,7 @@ const WALLPAPERS: Act[] = [
   { op: "show-file", name: "rotated.jpg" },
   { op: "show-file", name: "moving.webp", volume: 40 },
   { op: "show-file", name: "photo.jpg", padding: "#1e2a3b" },
+  { op: "show-file", name: "photo.svg" },
   { op: "show-color", color: "#c04020" },
   // the content decides: this one is a video
   { op: "show-file", name: "video.jpg" },

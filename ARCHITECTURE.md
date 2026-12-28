@@ -304,7 +304,8 @@ everything as soon as the compositor has its copy (`drawStill`, `settleStills`,
 `WaylandOutputViewport.cpp::showPixels`). OpenGL starts when an output is first made
 current and is torn down whole, driver memory included, when the last wallpaper that needs
 it goes; a daemon that boots to a photo never loads it. The file is read again when the fit,
-size or screens change. Everywhere else `CPicture` draws the same picture with OpenGL.
+size or screens change. FFmpeg decodes every picture but an SVG, which librsvg draws at the
+screen's size (`Data/Assets/SvgPicture.cpp`). Everywhere else `CPicture` draws the same picture with OpenGL.
 
 ---
 

@@ -103,7 +103,7 @@ export class Engine {
     mkdirSync(at("runtime"), { mode: 0o700 });
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
     cpSync(FILES, at("files"), { recursive: true });
-    for (const name of ["large.png", "photo.webp", "video.jpg"]) {
+    for (const name of ["large.png", "photo.webp", "video.jpg", "photo.avif", "photo.jxl", "photo.svg"]) {
       cpSync(join(FILES, name), at(`files/broken-${name}`));
       truncateSync(at(`files/broken-${name}`), 100);
     }

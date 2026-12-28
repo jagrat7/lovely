@@ -118,11 +118,11 @@ describe("a still picture on a screen", () => {
   const look = () => SCREENS.map((name) => PNG.sync.read(engine.screenshot(name)));
 
   for (const scaling of ["default", "stretch", "fit", "fill"]) {
-    for (const clamp of ["clamp", "border", "repeat"]) {
-      test.skipIf(!Bun.which("grim"))(`looks as OpenGL draws it with ${scaling} and ${clamp}`, async () => {
+    for (const [clamp, file] of [["clamp", "large.png"], ["border", "large.png"], ["repeat", "large.png"], ["border", "photo.svg"]] as const) {
+      test.skipIf(!Bun.which("grim"))(`${file} looks as OpenGL draws it with ${scaling} and ${clamp}`, async () => {
         const fit = { zoom: 1.2, pan_x: 0.5, pan_y: -0.25 };
         await drawn("show", {
-          path: engine.file("large.png"), scaling, clamp, fit, cc: [0.9, 1.2, 0.7, 0.5], padding_color: "#3a6ea5",
+          path: engine.file(file), scaling, clamp, fit, cc: [0.9, 1.2, 0.7, 0.5], padding_color: "#3a6ea5",
         });
         const still = look();
         // the label is drawn with OpenGL, and with it everything else; a space can't be seen
@@ -239,6 +239,52 @@ describe("a still picture on a screen", () => {
     await send("set-overlay", { text: "" });
     await send("clear", {});
     await looksLike("black", (screens) => screens.every((screen) => share(screen, "#000000") === 1));
+  }, 60_000);
+
+  test.skipIf(!Bun.which("grim"))("an SVG is drawn at the size of the screen, sharp when zoomed in", async () => {
+    for (const zoom of [1, 2]) {
+      await drawn("show", { path: engine.file("photo.svg"), scaling: "stretch", fit: { zoom } });
+      // nothing but its four colors: enlarging a picture of it would blend them where they meet
+      for (const screen of look()) expect(colors(screen).size).toBe(4);
+    }
+  }, 60_000);
+
+  test.skipIf(!Bun.which("grim"))("an SVG can't bring in another file or anything from the network", async () => {
+    const asked: string[] = [];
+    using server = Bun.serve({
+      port: 0,
+      fetch(request) {
+        asked.push(request.url);
+        return new Response(readFileSync(join(HERE, "files", "photo.jpg")));
+      },
+    });
+    const image = (href: string) => `<image width="3" height="2" preserveAspectRatio="none" href="${href}"/>`;
+    const photo = engine.file("photo.jpg");
+    const other = `file://${engine.file("photo.svg")}`;
+    const svg = async (inside: string, doctype = "") => {
+      writeFileSync(engine.file("outside.svg"), `${doctype}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2">` +
+        `<rect width="3" height="2" fill="#102030"/>${inside}</svg>`);
+      await drawn("show", { path: engine.file("outside.svg"), scaling: "stretch" });
+      return look().map((screen) => share(screen, "#102030"));
+    };
+
+    // what is inside the file is shown
+    expect(await svg(image(`data:image/jpeg;base64,${readFileSync(photo).toString("base64")}`))).toEqual([0, 0]);
+    for (const inside of [
+      image("photo.jpg"), image(photo), image(`file://${photo}`), image(`http://127.0.0.1:${server.port}/a.jpg`),
+      image(`data:image/svg+xml;base64,${Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2">${image(`file://${photo}`)}</svg>`).toString("base64")}`),
+      `<use href="${other}#red"/>`,
+      `<rect width="3" height="2" fill="url(${other}#red) none"/>`,
+      `<xi:include xmlns:xi="http://www.w3.org/2001/XInclude" href="${other}"/>`,
+      `<style>@import url("file://${engine.file("outside.css")}");</style>`,
+    ]) {
+      writeFileSync(engine.file("outside.css"), "rect { fill: #ff0000 }");
+      expect(await svg(inside), inside).toEqual([1, 1]);
+    }
+    writeFileSync(engine.file("outside.svg"),
+      `<!DOCTYPE svg [<!ENTITY other SYSTEM "${other}">]><svg xmlns="http://www.w3.org/2000/svg">&other;</svg>`);
+    expect((await engine.send("show", { path: engine.file("outside.svg") })).error).toContain("Entity 'other' not defined");
+    expect(asked).toEqual([]);
   }, 60_000);
 
   test("is drawn once, without OpenGL, until something changes", async () => {

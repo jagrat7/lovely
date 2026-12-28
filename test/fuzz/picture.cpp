@@ -19,5 +19,9 @@ extern "C" int LLVMFuzzerTestOneInput (const uint8_t* data, size_t size) {
 	webpFrameFile (frame);
     }
 
+    if (*type == PictureType::Avif) {
+	readAvif (file);
+    }
+
     return 0;
 }

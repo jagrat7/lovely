@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -91,7 +92,8 @@ std::string read (const std::filesystem::path& path) {
 } // namespace
 
 TEST_CASE ("every picture type is read by its content", "[picture]") {
-    for (const auto* name : { "photo.jpg", "rotated.jpg", "photo.bmp", "photo.gif", "photo.webp" }) {
+    for (const auto* name : { "photo.jpg", "rotated.jpg", "photo.bmp", "photo.gif", "photo.webp", "photo.avif",
+			      "rotated.avif", "photo.jxl", "rotated.jxl" }) {
 	INFO (name);
 	const TemporaryFile copy (read (file (name)));
 	const auto picture = open (copy.path);
@@ -102,7 +104,7 @@ TEST_CASE ("every picture type is read by its content", "[picture]") {
     }
 
     // green is half see-through over black, blue wholly so
-    for (const auto* name : { "see-through.png", "see-through.webp" }) {
+    for (const auto* name : { "see-through.png", "see-through.webp", "see-through.avif", "see-through.jxl" }) {
 	INFO (name);
 	const auto pixels = open (file (name))->draw ({ .x = 0, .y = 0, .width = 96, .height = 64 }, 96, 64);
 	CHECK (letter (pixels[10 * 96 + 10]) == 'r');
@@ -174,7 +176,8 @@ TEST_CASE ("a file that can't be shown is refused with the reason", "[picture]")
     CHECK (broken ("") == "the file is empty");
     CHECK (broken ("just some text\n").starts_with ("it is not a JPG"));
 
-    for (const auto* name : { "photo.jpg", "large.png", "photo.webp", "moving.webp", "photo.bmp" }) {
+    for (const auto* name : { "photo.jpg", "large.png", "photo.webp", "moving.webp", "photo.bmp", "photo.avif",
+			      "tiles.avif", "see-through.avif", "photo.jxl", "photo.svg" }) {
 	INFO (name);
 	const auto content = read (file (name));
 	CHECK (broken (content.substr (0, content.size () / 2)) != "");
@@ -203,6 +206,57 @@ TEST_CASE ("a picture whose pixels were dropped reads its file again", "[picture
     picture->dropPixels ();
     std::filesystem::remove (copy.path);
     CHECK_THROWS (look (*picture));
+}
+
+TEST_CASE ("an AVIF is put together from its tiles, turned and mirrored", "[picture]") {
+    const auto picture = open (file ("tiles.avif"));
+    CHECK (picture->width () == 192);
+    CHECK (picture->height () == 128);
+    CHECK (look (*picture) == "rrggbbyy");
+
+    // the last byte of its irot is how many quarter turns to the left it takes
+    auto content = read (file ("rotated.avif"));
+    const auto turn = content.find ("irot");
+    REQUIRE (turn != std::string::npos);
+    CHECK (content[turn + 4] == 3);
+
+    for (const auto& [turns, looks] :
+	 { std::pair ('\0', "ggyyrrbb"), std::pair ('\1', "yybbggrr"), std::pair ('\2', "bbrryygg") }) {
+	content[turn + 4] = turns;
+	CHECK (look (*open (TemporaryFile (content).path)) == looks);
+    }
+
+    // a sequence is a video
+    const auto moving = PictureFile::open (file ("moving.avif"));
+    REQUIRE (moving.has_value ());
+    CHECK (*moving == nullptr);
+}
+
+TEST_CASE ("an SVG is known by its first element and has its shape", "[picture]") {
+    const auto shape = [] (const std::string& content) -> std::string {
+	const auto opened = PictureFile::open (TemporaryFile (content).path);
+
+	if (!opened.has_value ()) {
+	    return opened.error ();
+	}
+
+	CHECK ((*opened)->scalable ());
+	return std::to_string (std::lround (100.0 * (*opened)->width () / (*opened)->height ()));
+    };
+    const std::string space = " xmlns=\"http://www.w3.org/2000/svg\"";
+
+    CHECK (look (*open (file ("photo.svg"))) == "rrggbbyy");
+    CHECK (shape ("<svg" + space + " width=\"1.6\" height=\"0.9\"/>") == "178");
+    CHECK (shape ("\xEF\xBB\xBF\n<svg" + space + " viewBox=\"5 5 400 100\"/>") == "400");
+    CHECK (shape ("<svg" + space + " width=\"100%\" viewBox=\"0 0 400 100\"/>") == "400");
+    CHECK (shape ("<svg" + space + "/>") == "200");
+    CHECK (shape ("<a:svg xmlns:a=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"/>") == "100");
+    CHECK (shape ("<!--" + std::string (2000, 'x') + "<svg>--><svg" + space + " viewBox=\"0 0 1 1\"/>") == "100");
+
+    CHECK (shape ("<svg" + space + " viewBox=\"0 0 0 0\"/>") == "the picture is empty");
+    CHECK (shape ("<svg" + space + "><rect>").starts_with ("the file is broken"));
+    CHECK (shape ("<html><svg" + space + "/></html>").starts_with ("it is not a JPG"));
+    CHECK (shape ("<!-- <svg> -->").starts_with ("it is not a JPG"));
 }
 
 TEST_CASE ("sharp pixels are copied, never blended", "[picture]") {

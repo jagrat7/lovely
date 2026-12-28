@@ -11,7 +11,7 @@ apt-get install -y -qq --no-install-recommends \
     libx11-dev libxext-dev libxrandr-dev libxi-dev libxmu-dev libsm-dev libice-dev libxxf86vm-dev \
     libwayland-dev wayland-protocols libdbus-1-dev zlib1g-dev liblz4-dev libfreetype-dev \
     libsdl2-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
-    libmpv-dev libpulse-dev \
+    libmpv-dev libpulse-dev librsvg2-2 \
     libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libxcomposite1 libxdamage1 \
     libxkbcommon0 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 libdrm2 libxshmfence1
 
