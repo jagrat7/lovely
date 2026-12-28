@@ -115,11 +115,13 @@ export class Engine {
     const path = join(this.env.XDG_RUNTIME_DIR!, "lwe/engine.sock");
     this.socket = await until("the engine's socket", () => {
       if (engine.exitCode !== null) throw new Error(`the engine exited with ${engine.exitCode}: ${this.dir}/engine.log`);
+      // the engine takes commands from its own user only
+      if (this.user.uid) process.seteuid!(this.user.uid);
       return new Promise<Socket | undefined>((resolve) => {
         const socket = connect(path);
         socket.once("connect", () => resolve(socket));
         socket.once("error", () => resolve(undefined));
-      });
+      }).finally(() => this.user.uid && process.seteuid!(0));
     });
     let buffered = "";
     this.socket.on("data", (chunk) => {

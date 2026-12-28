@@ -30,7 +30,9 @@ jobs:
       matrix:
         preset: [dev, sanitize]
     runs-on: ubuntu-latest
-    container: ubuntu:24.04
+    container:
+      image: ubuntu:24.04
+      options: --cap-add SYS_ADMIN # the browser for web pages starts only with its sandbox, which needs this
     env:
       CC: gcc-14
       CXX: g++-14
@@ -86,6 +88,7 @@ jobs:
         env:
           LOVELY_ENGINE: ${{ github.workspace }}/build/dev/output/linux-wallpaperengine
         run: |
+          chmod 4755 "$(dirname "$LOVELY_ENGINE")/chrome-sandbox"
           bun install --frozen-lockfile
           bun run typecheck
           bun run test
