@@ -11,7 +11,7 @@ set_property(GLOBAL PROPERTY OS_FOLDERS ON)
 # C++26 features that need a later compiler (contracts, reflection) can't be used yet
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-# nothing here uses modules, and looking for them adds a step per file that ccache can't skip
+# Only scan the Maths module and its consumer so ccache can skip the other files.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
     message(FATAL_ERROR "GCC 14 or newer is needed (found ${CMAKE_CXX_COMPILER_VERSION}); on Ubuntu 24.04 install g++-14 and set CC=gcc-14 CXX=g++-14")
@@ -653,7 +653,6 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Scripting/ScriptableObject.h
     src/WallpaperEngine/Scripting/ScriptableObject.cpp
 
-    src/WallpaperEngine/Maths.h
     src/WallpaperEngine/Maths.cpp)
 
 if(BUILD_TESTING)
@@ -724,6 +723,13 @@ add_library(
     ${X11_SOURCES}
     ${HEADLESS_SOURCES}
     ${DEMOMODE_SOURCES})
+
+target_sources(linux-wallpaperengine-lib PRIVATE
+    FILE_SET CXX_MODULES FILES src/WallpaperEngine/Maths.cppm)
+set_source_files_properties(
+    src/WallpaperEngine/Maths.cpp
+    src/WallpaperEngine/Render/Objects/CParticle.cpp
+    PROPERTIES CXX_SCAN_FOR_MODULES ON)
 
 target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${OPENGL_LIBRARIES}

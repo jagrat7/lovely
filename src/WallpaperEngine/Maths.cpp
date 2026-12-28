@@ -1,4 +1,9 @@
-#include "Maths.h"
+module;
+
+#include <glm/vec3.hpp>
+#include <random>
+
+module lovely.maths;
 
 using namespace WallpaperEngine::Maths;
 
@@ -17,7 +22,7 @@ glm::vec3 WallpaperEngine::Maths::randomVec3 (std::mt19937& rng, const glm::vec3
 }
 
 // Helper: Linear interpolation
-float WallpaperEngine::Maths::lerp (float t, float a, float b) { return a + t * (b - a); }
+static float lerp (float t, float a, float b) { return a + t * (b - a); }
 
 // Helper: Fade value change over lifetime
 float WallpaperEngine::Maths::fadeValue (float life, float startTime, float endTime, float startValue, float endValue) {
