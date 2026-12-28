@@ -10,10 +10,15 @@ Wallpaper Engine's video wallpapers, and any video file, play in a loop.
 | Video files play by their path | `pictures.test.ts`, their first picture; `engine.tear.ts` |
 | One screen plays a video while the other stands still | `pictures.test.ts` |
 | Volume | `engine.tear.ts`, only that it is kept |
+| A video plays without the graphics card's decoder, and `status` says so | `routing.test.ts` |
+| A video goes on after the graphics driver was reset | `routing.test.ts` |
+| Decoding on the graphics card | none; the check below, on a computer that has one |
 
 ## How to get to it
 
 - `show` with the `id` of a video wallpaper, or the `path` of a video file.
+- `--videodecode`, when [starting the engine](../command-line.md#settings): `auto` lets the
+  graphics card decode when it can, `software` never does.
 
 ## Driving it with tools/verify.ts
 
@@ -34,8 +39,20 @@ tools/verify.ts stop
 - Each picture is filled with one of the colors above.
 - `frames` keeps growing.
 
+On the graphics card, without any screen:
+
+```
+$LOVELY_ENGINE --headless --window 0x0x640x360 --silent --no-audio-processing --assets-dir . \
+  --screenshot build/verify/decoded.png test/engine/library/mp4 | grep 'Video decoding'
+```
+
+- It says `vaapi (auto)`, or `nvdec (auto)` with NVIDIA's driver. `software (fallback)` means that
+  this computer can't.
+- `decoded.png` is filled with one of the colors above.
+
 ## Gotchas
 
 - A video loads after `show` is done. The first picture can still be black, so wait a second.
 - There is no sound to hear: the engine plays into nothing here.
-- Videos are decoded without the graphics card, so this says nothing about `--videodecode auto`.
+- These screens are drawn without the graphics card, so `video_decoding` in `status` is
+  `software`, with `fallback`.

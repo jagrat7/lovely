@@ -91,7 +91,7 @@ and whether it came from a flag, the environment or the default.
 | `--effectclamp` | `LWE_CLAMPCOMPOSITES` | a number up to 4; 0 or below is no cap | 1 | The same cap for glow, blur and the other effect layers, set on its own. |
 | `--texturecache` | `LWE_TEXCOMP` | on or off | on | Uses the compressed textures built at import; off loads the originals and deletes nothing. |
 | `--texturedetail` | `LWE_TEXDETAIL` | auto or full | auto | auto loads smaller textures when your screen does not need the full size; full always loads everything. |
-| `--videodecode` | `LWE_HWDEC` | software or auto | software | How video wallpapers are decoded; auto uses the graphics card when it can. |
+| `--videodecode` | `LWE_HWDEC` | software or auto | auto | How video wallpapers are decoded; auto uses the graphics card when it can. |
 | `--color` | `LWE_CC` | "brightness contrast saturation hue" | "1 1 1 0" | The color correction every wallpaper starts with. Brightness, contrast and saturation go from 0 to 4. The flag takes the hue in degrees, -180 to 180; the variable takes radians. |
 | `--speed` | `LWE_TIMESCALE` | a number from 0 to 10 | 1 | How fast scene animation runs; 0 freezes it. |
 | `--watchdog` | `LWE_DEADMAN` | whole seconds, or a whole number with s, m or h, up to 24h; 0 is off | 300 | Once a client has pinged the engine, if the engine then draws nothing and hears nothing for this long, it frees your screens (on the Wayland desktop; elsewhere it only logs). It restarts nothing. |
@@ -111,7 +111,8 @@ Good to know:
   compositor config or your own unit.
 - The variables keep their old forms: `LWE_CC` takes the hue in radians,
   `LWE_DEADMAN` plain seconds, `LWE_TIMESCALE` any speed up to 20, and
-  `LWE_HWDEC` any of mpv's hardware decoding modes.
+  `LWE_HWDEC` any of mpv's hardware decoding modes. `auto` is Lovely's own: VA-API or, with
+  NVIDIA's driver, NVDEC.
 - With `--daemon`, a saved state brings back light dimming, light falloff and
   sound strength right after launch and shows the wallpaper that was on screen,
   with its own speed and color or else these flags' values. A wallpaper on the
