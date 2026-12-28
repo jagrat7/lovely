@@ -35,7 +35,7 @@ export const until = async <T>(what: string, read: () => T | undefined | Promise
   throw new Error(`timed out waiting for ${what}`);
 };
 
-const exited = (child: ChildProcess) =>
+export const exited = (child: ChildProcess) =>
   child.exitCode !== null || child.signalCode !== null
     ? Promise.resolve()
     : new Promise<void>((resolve) => child.once("exit", () => resolve()));
