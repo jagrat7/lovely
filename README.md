@@ -15,8 +15,11 @@ draws the wallpapers. You can also run it on its own.
   Windows as we can get. It is not finished, but most scenes come remarkably close.
 - **Web pages.** Wallpapers made as web pages, in a separate program that only runs when
   one is showing.
-- **Pictures and videos.** Plays Wallpaper Engine's video wallpapers.
-  <!-- Plain image files, separate wallpapers per screen and fades go here once they land. -->
+- **Pictures and videos.** Plays Wallpaper Engine's video wallpapers, and shows your own
+  photos, GIFs and videos, including AVIF, JPEG XL and SVG files. A still picture needs no
+  graphics card on a Wayland desktop.
+- **Plain colors.** A color as the wallpaper, or around a picture that doesn't fill the screen.
+- **A wallpaper per screen.** Each with its own volume, speed and pause.
 - **Sound.** Wallpapers can play sound and move to your music.
 - **Light on your computer.** It pauses or steps aside while a game or app is fullscreen,
   and uses about half the video memory of the original project on typical scenes.
@@ -50,6 +53,12 @@ Name a screen and a wallpaper, by its Steam Workshop number or its folder:
 
 ```
 linux-wallpaperengine --screen DP-1 --wallpaper 2317494988
+```
+
+A photo works the same way:
+
+```
+linux-wallpaperengine --screen DP-1 --wallpaper ~/Pictures/photo.jpg
 ```
 
 Leave out the screen to try it in a window. `linux-wallpaperengine --help` lists every
