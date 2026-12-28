@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PNG } from "pngjs";
 import { Engine, SCREENS, type ScreenName, type Status, until } from "./engine.ts";
@@ -191,6 +191,29 @@ test("a failed switch from a photo gives OpenGL back", async () => {
     expect(await app.send("show", { id: "bad" })).toMatchObject({ ok: false });
     await gone();
     expect((await app.status()).screens[ONE]).toMatchObject({ id: "photo.jpg" });
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
+test("presets still load after some that could not", async () => {
+  let library = "";
+  const app = await Engine.open((dir) => {
+    library = join(dir, "data/lwe/wallpapers");
+    mkdirSync(join(library, "preset"));
+    writeFileSync(join(library, "preset/project.json"), JSON.stringify({ title: "preset", dependency: "gif", preset: {} }));
+  }, {}, (from) => ["--screen-root", ONE, "--bg", join(from, "preset")]);
+  try {
+    // what it is based on goes and comes back while the screens are released
+    const [base, away] = [join(library, "gif"), join(library, "away")];
+    for (let i = 0; i < 5; i++) {
+      expect(await app.send("release-outputs")).toMatchObject({ ok: true });
+      renameSync(base, away);
+      expect(await app.send("acquire-outputs")).toMatchObject({ ok: false });
+      renameSync(away, base);
+    }
+    expect(await app.send("release-outputs")).toMatchObject({ ok: true });
+    expect(await app.send("acquire-outputs")).toMatchObject({ ok: true });
   } finally {
     await app.close();
   }

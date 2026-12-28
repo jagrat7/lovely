@@ -269,9 +269,15 @@ ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
 	const std::filesystem::path basePath = std::filesystem::path (bg).parent_path () / depId;
 	sLog.out ("Preset wallpaper: resolving dependency ", depId, " for ", bg);
 
-	s_presetDepth++;
-	auto project = this->loadBackground (basePath.string ());
-	s_presetDepth--;
+	// lowered however the load ends
+	struct Depth {
+	    Depth () { s_presetDepth++; }
+	    ~Depth () { s_presetDepth--; }
+	};
+	auto project = [&] {
+	    const Depth depth;
+	    return this->loadBackground (basePath.string ());
+	}();
 
 	const auto preset = json.find ("preset");
 	if (preset != json.end () && preset->is_object ()) {
