@@ -6,6 +6,7 @@
 # Extracts it with --strip-components=1 into a temporary folder, then, from another
 # working directory and with no LD_LIBRARY_PATH:
 # - ldd on every ELF file must resolve every library;
+# - FFmpeg must use the system's libva where there is one, or no graphics card decodes a video;
 # - the engine's RUNPATH must still be $ORIGIN:$ORIGIN/lib:$ORIGIN/lib64;
 # - `linux-wallpaperengine --help` must list every flag the app passes.
 set -euo pipefail
@@ -36,6 +37,12 @@ while IFS= read -r -d '' f; do
     fi
 done < <(find "$dir" -type f -print0)
 [ "$fail" = 0 ] || exit 1
+
+va="$(ldd "$dir"/lib/libavutil.so.* | sed -n 's/.*libva\.so\.2 => \(\S*\).*/\1/p')"
+if ldconfig -p | grep -q 'libva\.so\.2 .*x86-64' && [[ $va == "$dir"/* ]]; then
+    echo "FFmpeg uses the bundled libva although the system has one" >&2
+    exit 1
+fi
 
 for exe in linux-wallpaperengine liblinux-wallpaperengine-lib.so; do
     rp="$(readelf -d -W "$dir/$exe" | sed -n 's/.*(RUNPATH).*\[\(.*\)\]/\1/p')"
