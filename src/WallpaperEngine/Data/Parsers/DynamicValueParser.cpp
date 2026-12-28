@@ -5,7 +5,8 @@
 
 using namespace WallpaperEngine::Data::Parsers;
 
-DynamicValueUniquePtr DynamicValueParser::parse (const json& data, const Properties& properties, bool expectColor) {
+DynamicValueUniquePtr
+DynamicValueParser::parse (const json& data, const Properties& properties, bool expectColor, bool expectText) {
     auto value = std::make_unique<DynamicValue> ();
     auto valueIt = data;
     std::optional<std::string> scriptSource = std::nullopt;
@@ -24,7 +25,9 @@ DynamicValueUniquePtr DynamicValueParser::parse (const json& data, const Propert
 
     // actual value parsing
     if (valueIt.is_string ()) {
-	if (expectColor) {
+	if (expectText) {
+	    value->update (valueIt.get<std::string> (), DynamicValue::UpdateSource::Initialization);
+	} else if (expectColor) {
 	    value->update (Builders::ColorBuilder::parse (valueIt), DynamicValue::UpdateSource::Initialization);
 	} else {
 	    std::string str = valueIt;
@@ -68,7 +71,7 @@ DynamicValueUniquePtr DynamicValueParser::parse (const json& data, const Propert
 
 	if (scriptPropsJson.has_value () && scriptPropsJson->is_object ()) {
 	    for (const auto& [key, propData] : scriptPropsJson->items ()) {
-		scriptProps[key] = UserSettingParser::parse (propData, properties);
+		scriptProps[key] = UserSettingParser::parse (propData, properties, false, true);
 	    }
 	}
 
@@ -138,6 +141,7 @@ AnimationTimeline DynamicValueParser::parseAnimation (const json& data, const gl
     const auto relativeIt = data.optional ("relative");
     timeline.relative = relativeIt.has_value () && relativeIt->is_boolean () && relativeIt->get<bool> ();
 
+    bool wrap = false;
     const auto optionsIt = data.optional ("options");
 
     if (optionsIt.has_value () && optionsIt->is_object ()) {
@@ -159,6 +163,22 @@ AnimationTimeline DynamicValueParser::parseAnimation (const json& data, const gl
 		timeline.mode = AnimationMode::Mirror;
 	    }
 	}
+	const auto eventsIt = optionsIt->optional ("events");
+	if (eventsIt.has_value () && eventsIt->is_array ()) {
+	    for (const auto& cur : *eventsIt) {
+		if (!cur.is_object ()) {
+		    continue;
+		}
+		const auto nameIt = cur.optional ("name");
+		const auto frameIt = cur.optional ("frame");
+		if (nameIt.has_value () && nameIt->is_string () && frameIt.has_value () && frameIt->is_number ()) {
+		    timeline.events.push_back ({ .name = nameIt->get<std::string> (), .frame = frameIt->get<float> () });
+		}
+	    }
+	}
+	const auto wrapIt = optionsIt->optional ("wraploop");
+	wrap = timeline.mode == AnimationMode::Loop && timeline.length > 0.0f &&
+	       wrapIt.has_value () && wrapIt->is_boolean () && wrapIt->get<bool> ();
     }
 
     for (int index = 0; index < 4; ++index) {
@@ -168,7 +188,21 @@ AnimationTimeline DynamicValueParser::parseAnimation (const json& data, const gl
 	    break;
 	}
 
-	timeline.channels.push_back (parseChannel (*channelIt));
+	auto keys = parseChannel (*channelIt);
+	if (wrap) {
+	    std::erase_if (keys, [&timeline] (const auto& key) { return key.frame >= timeline.length; });
+	    // Extend both ends so the ordinary segment evaluator also uses the seam's
+	    // outgoing/incoming tangents when the first key is later than frame zero.
+	    if (keys.size () > 1) {
+		auto before = keys.back ();
+		auto after = keys.front ();
+		before.frame -= timeline.length;
+		after.frame += timeline.length;
+		keys.insert (keys.begin (), before);
+		keys.push_back (after);
+	    }
+	}
+	timeline.channels.push_back (std::move (keys));
     }
 
     return timeline;

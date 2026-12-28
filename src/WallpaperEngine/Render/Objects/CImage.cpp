@@ -38,12 +38,6 @@ using namespace WallpaperEngine::Data::Utils;
 extern float g_Time;
 
 namespace {
-glm::vec2 rotateVec2 (const glm::vec2& value, float angle) {
-    const float cosAngle = std::cos (angle);
-    const float sinAngle = std::sin (angle);
-    return { value.x * cosAngle - value.y * sinAngle, value.x * sinAngle + value.y * cosAngle };
-}
-
 bool isMagentaNeonTint (const glm::vec3& color) { return color.r > 0.55f && color.g < 0.25f && color.b > 0.45f; }
 
 std::optional<glm::vec3> findMagentaCompositeTint (const Image& image, const std::vector<int>& skippedEffectIds) {
@@ -80,65 +74,6 @@ std::optional<glm::vec3> findMagentaCompositeTint (const Image& image, const std
 
 }
 
-CImage::ResolvedTransform CImage::localTransform (const Object& object) {
-    glm::vec3 origin = object.origin->value->getVec3 ();
-    glm::vec3 scale = glm::vec3 (1.0f);
-    float angle = 0.0f;
-
-    if (object.is<Image> ()) {
-	const auto* image = object.as<Image> ();
-	scale = image->scale->value->getVec3 ();
-	angle = image->angles->value->getVec3 ().z;
-    } else if (object.is<Text> ()) {
-	const auto* text = object.as<Text> ();
-	scale = text->scale->value->getVec3 ();
-    } else {
-	scale = object.groupScale->value->getVec3 ();
-	angle = object.groupAngles->value->getVec3 ().z;
-    }
-
-    return { origin, scale, angle };
-}
-
-CImage::ResolvedTransform CImage::resolveTransform (const Object& object) const {
-    constexpr int kMaxParentDepth = 32;
-
-    // Walk up the parent chain leaf-first, bounded by kMaxParentDepth to guard
-    // against cycles. chain[0] is the requested object; the last entry is the root.
-    const Object* chain[kMaxParentDepth + 1];
-    int count = 0;
-    const Object* current = &object;
-    chain[count++] = current;
-
-    while (current->parent.has_value ()) {
-	if (count > kMaxParentDepth) {
-	    sLog.error ("Parent transform chain is too deep; possible cycle at object id=", current->id);
-	    break;
-	}
-	const auto* parentObject = this->getScene ().getObject (current->parent.value ());
-	if (parentObject == nullptr) {
-	    break;
-	}
-	current = &parentObject->getObject ();
-	chain[count++] = current;
-    }
-
-    // Accumulate top-down: the root's local transform is already its resolved
-    // transform, then fold each child onto its already-resolved parent.
-    ResolvedTransform resolved = localTransform (*chain[count - 1]);
-    for (int i = count - 2; i >= 0; --i) {
-	ResolvedTransform local = localTransform (*chain[i]);
-	const glm::vec2 offset
-	    = rotateVec2 ({ local.origin.x * resolved.scale.x, local.origin.y * resolved.scale.y }, resolved.angle);
-	local.origin.x = resolved.origin.x + offset.x;
-	local.origin.y = resolved.origin.y + offset.y;
-	local.origin.z = resolved.origin.z + local.origin.z * resolved.scale.z;
-	resolved = { local.origin, local.scale * resolved.scale, local.angle + resolved.angle };
-    }
-
-    return resolved;
-}
-
 CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     CObject (scene, image), CRenderable (scene, image, *image.model->material), ScriptableObject (scene, image),
     m_sceneSpacePosition (GL_NONE), m_copySpacePosition (GL_NONE), m_passSpacePosition (GL_NONE),
@@ -152,8 +87,29 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     this->registerProperty ("angles", *image.angles->value);
     this->registerProperty ("visible", *image.visible->value);
     this->registerProperty ("alpha", *image.alpha->value);
+    this->registerProperty ("brightness", *image.brightness->value);
     this->registerProperty ("color", *image.color->value);
     this->registerProperty ("parallaxDepth", *image.parallaxDepth->value);
+
+    // Pass overrides own the DynamicValues bound to shader uniforms. Each pass
+    // may have its own script even when several passes use the same uniform.
+    for (const auto& effect : image.effects) {
+	if (effect->visible->value->getScriptSource ()) {
+	    this->registerProperty ("effect_" + std::to_string (effect->id) + "_visible", *effect->visible->value);
+	    m_effectVisibility.emplace_back (effect->visible->value.get (), effect->visible->value->getBool ());
+	}
+	for (size_t index = 0; index < effect->passOverrides.size (); ++index) {
+	    const auto& pass = effect->passOverrides[index];
+	    for (const auto& [name, setting] : pass->constants) {
+		if (setting->value->getScriptSource ().has_value ()) {
+		    this->registerProperty (
+			"effect_" + std::to_string (effect->id) + "_" + std::to_string (index) + "_" + name,
+			*setting->value
+		    );
+		}
+	    }
+	}
+    }
 
     this->m_isShape
 	= image.model->material != nullptr && image.model->material->filename == "materials/wpenginelinux_shape.json";
@@ -558,8 +514,8 @@ void CImage::uploadPuppetPositions (const std::vector<GLfloat>& raw, const glm::
 }
 
 void CImage::updatePuppetAnimation () {
-    if (!this->m_hasPuppetMesh || !this->m_puppetModel.has_value () || this->m_puppetLayers.empty ()
-	|| !this->m_puppetModel->hasAnimation ()) {
+    if (!this->m_hasPuppetMesh || !this->m_puppetModel.has_value ()
+	|| (!m_puppetModel->simulated && (m_puppetLayers.empty () || !m_puppetModel->hasAnimation ()))) {
 	return;
     }
 
@@ -574,12 +530,21 @@ void CImage::updatePuppetAnimation () {
 		.rate = binding.layer->rate->value->getFloat (),
 		.blend = binding.layer->blend->value->getFloat (),
 		.additive = binding.layer->additive,
+		.blendIn = binding.layer->blendIn,
+		.blendOut = binding.layer->blendOut,
+		.blendTime = binding.layer->blendTime,
+		.frame = binding.layer->frame->value->getFloat (),
 	    }
 	);
     }
 
+    const auto place = this->resolveTransform (this->getImage ());
+    auto object = glm::translate (glm::mat4 (1.0f), glm::vec3 (glm::vec2 (place.origin), 0.0f));
+    object *= glm::mat4 (place.rotation);
+    object = glm::scale (object, glm::vec3 (glm::vec2 (place.scale), 1.0f));
     this->m_puppetModel->evaluateSkinning (
-	this->m_puppetActiveScratch, static_cast<double> (g_Time), this->m_puppetSkinMatrices
+	this->m_puppetActiveScratch, static_cast<double> (g_Time), this->m_puppetSkinMatrices,
+	m_puppetModel->simulated ? &m_simulation : nullptr, object
     );
     this->m_puppetModel->skinPositions (this->m_puppetSkinMatrices, this->m_puppetSkinnedPositions);
 
@@ -646,6 +611,7 @@ void CImage::setup () {
     if (this->m_initialized) {
 	return;
     }
+    m_builtVisible = m_image.visible->value->getBool ();
 
     // TODO: CHECK ORDER OF THINGS, 2419444134'S ID 27 DEPENDS ON 104'S COMPOSITE_A WHEN OUR LAST RENDER IS ON
     // COMPOSITE_B
@@ -1093,6 +1059,34 @@ void CImage::pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::share
 }
 
 void CImage::render () {
+    // Pass inputs, ping-pong targets and the final blend all depend on which effects are visible.
+    // Passes set up while the layer was hidden never reach the scene, so showing it rebuilds them.
+    bool changed = !m_builtVisible && m_image.visible->value->getBool ();
+    for (auto& [value, previous] : m_effectVisibility) {
+	if (previous != value->getBool ()) {
+	    previous = value->getBool ();
+	    changed = true;
+	}
+    }
+    if (changed) {
+	for (auto* pass : m_passes) {
+	    delete pass;
+	}
+	m_passes.clear ();
+	m_virtualPassess.clear ();
+	m_swapCommands.clear ();
+	m_conditionalBinds.clear ();
+	m_materials.compatibilityMaterials.clear ();
+	m_materials.compatibilityOverrides.clear ();
+	m_currentMainFBO = m_mainFBO;
+	m_currentSubFBO = m_subFBO;
+	m_initialized = false;
+	try {
+	    setup ();
+	} catch (const std::exception& e) {
+	    sLog.error ("Layer ", this->getId (), " failed to rebuild its effects: ", e.what ());
+	}
+    }
     // do not try to render something that did not initialize successfully
     if (!this->m_initialized) {
 	return;
@@ -1228,10 +1222,7 @@ void CImage::updateScenePosition (
     this->m_pos.w = sceneHeight / 2.0f - this->m_pos.w;
 }
 
-void CImage::uploadGeometryBuffers (const glm::vec2& size) {
-    // perspective:true objects sit at their authored z (e.g. 3D Earth at z=-3000);
-    // everything else renders on the z=0 plane
-    const GLfloat z = this->getImage ().perspective ? this->getImage ().origin->value->getVec3 ().z : 0.0f;
+void CImage::uploadGeometryBuffers (const glm::vec2& size, const GLfloat z) {
     GLfloat sceneSpacePosition[]
 	= { this->m_pos.x, this->m_pos.y, z, this->m_pos.x, this->m_pos.w, z, this->m_pos.z, this->m_pos.y, z,
 	    this->m_pos.z, this->m_pos.y, z, this->m_pos.x, this->m_pos.w, z, this->m_pos.z, this->m_pos.w, z };
@@ -1282,7 +1273,7 @@ void CImage::uploadGeometryBuffers (const glm::vec2& size) {
     glBufferData (GL_ARRAY_BUFFER, sizeof (texcoordCopy), texcoordCopy, GL_DYNAMIC_DRAW);
 
     this->m_sceneCenter
-	= glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, 0.0f);
+	= glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, z);
     this->m_modelViewProjectionCopy = this->getImage ().model->passthrough
 	? this->m_modelViewProjectionScreen
 	: glm::ortho<float> (0.0, size.x, 0.0, size.y);
@@ -1304,7 +1295,9 @@ CImage::ResolvedTransform CImage::updateGeometryBuffers () {
     }
 
     this->updateScenePosition (origin, size, scale, sceneWidth, sceneHeight);
-    this->uploadGeometryBuffers (size);
+    // perspective:true objects sit at their authored z (e.g. 3D Earth at z=-3000);
+    // everything else renders on the z=0 plane
+    this->uploadGeometryBuffers (size, this->getImage ().perspective ? transform.origin.z : 0.0f);
     if (this->m_isShape) {
 	this->applyShapeGeometry (transform);
     }
@@ -1370,26 +1363,22 @@ void CImage::applyShapeGeometry (const ResolvedTransform& transform) {
     const auto sceneW = static_cast<float> (this->getScene ().getWidth ());
     const auto sceneH = static_cast<float> (this->getScene ().getHeight ());
     const glm::vec3 origin = transform.origin;
-    const float ca = std::cos (transform.angle);
-    const float sa = std::sin (transform.angle);
 
     static const bool s_shapeProbe = getenv ("LWE_IMGPROBE") != nullptr;
     static int s_shapeProbeCount = 0;
     if (s_shapeProbe && s_shapeProbeCount < 4 && ++s_shapeProbeCount > 0) {
 	sLog.out (
-	    "LWE-SHAPEPROBE id=", this->getId (), " origin=(", origin.x, ",", origin.y, ") angle=", transform.angle,
-	    " canvas=", sceneW, "x", sceneH
+	    "LWE-SHAPEPROBE id=", this->getId (), " origin=(", origin.x, ",", origin.y, ") canvas=", sceneW, "x", sceneH
 	);
     }
 
     glm::vec3 corners[4];
     for (int i = 0; i < 4; i++) {
 	const glm::vec2 local = sceneH * glm::vec2 (pts[i].x - 0.5f, 0.5f - pts[i].y) * glm::vec2 (transform.scale);
-	const glm::vec2 world
-	    = glm::vec2 (origin) + glm::vec2 (ca * local.x - sa * local.y, sa * local.x + ca * local.y);
+	const glm::vec3 world = origin + transform.rotation * glm::vec3 (local, 0.0f);
 	// authored y-up world -> our centered, y-flipped scene space (same
 	// conversion updateScenePosition applies to rectangular layers)
-	corners[i] = { world.x - sceneW / 2.0f, sceneH / 2.0f - world.y, 0.0f };
+	corners[i] = { world.x - sceneW / 2.0f, sceneH / 2.0f - world.y, world.z - origin.z };
     }
 
     // reference triangulation (0,2,1)(0,3,2); UVs follow the same order
@@ -1399,7 +1388,7 @@ void CImage::applyShapeGeometry (const ResolvedTransform& transform) {
     for (int v = 0; v < 6; v++) {
 	positions[v * 3 + 0] = corners[order[v]].x;
 	positions[v * 3 + 1] = corners[order[v]].y;
-	positions[v * 3 + 2] = 0.0f;
+	positions[v * 3 + 2] = corners[order[v]].z;
 	uvs[v * 2 + 0] = pts[order[v]].x;
 	uvs[v * 2 + 1] = pts[order[v]].y;
     }
@@ -1431,41 +1420,19 @@ void CImage::applyShapeGeometry (const ResolvedTransform& transform) {
 }
 
 glm::mat4 CImage::buildScreenViewProjection () const {
-    const auto& cam = this->getScene ().getCamera ();
-    if (!this->getImage ().perspective) {
-	if (this->getImage ().model->fullscreen || this->getImage ().model->passthrough) {
-	    return cam.getScreenProjection ();
-	}
-	// ortho scenes: lookAt is identity here (editor-viewport state, runtime-inert);
-	// perspective scenes: the 3D view belongs to models, never to 2D layers
-	return cam.isOrthogonal () ? cam.getScreenProjection () * cam.getLookAt () : cam.getScreenProjection ();
+    const auto& image = this->getImage ();
+    if (!image.perspective && (image.model->fullscreen || image.model->passthrough)) {
+	return this->getScene ().getCamera ().getScreenProjection ();
     }
-    const float sceneW = cam.getWidth ();
-    const float sceneH = cam.getHeight ();
-    // Wallpaper Engine draws perspective layers of an orthographic scene with
-    // perspectiveoverridefov, and the scene fov otherwise
-    const float projFov = glm::radians (cam.isOrthogonal () ? cam.getOverrideFov () : cam.getFov ());
-    const float eyeZ = (sceneH * 0.5f) / std::tan (projFov * 0.5f);
-    const float nearz = std::max (cam.getNearZ (), 1.0f);
-    const float farz = std::max (cam.getFarZ (), eyeZ + 10.0f * sceneH);
-
-    const glm::mat4 proj = glm::perspective (projFov, sceneW / sceneH, nearz, farz);
-    const glm::mat4 view
-	= glm::lookAt (glm::vec3 (0.0f, 0.0f, eyeZ), glm::vec3 (0.0f, 0.0f, 0.0f), glm::vec3 (0.0f, 1.0f, 0.0f));
-    // an ortho scene's view is the camera shake pan, which moves these layers too
-    return proj * view * (cam.isOrthogonal () ? cam.getLookAt () : glm::mat4 (1.0f));
+    return this->layerProjection (image.perspective);
 }
 
 void CImage::updateScreenSpacePosition () {
     const ResolvedTransform transform = this->updateGeometryBuffers ();
 
-    const float angle = this->m_isShape ? 0.0f : transform.angle;
-    glm::mat4 rotModel = glm::mat4 (1.0f);
-    if (angle != 0.0f) {
-	rotModel = glm::translate (rotModel, this->m_sceneCenter);
-	rotModel = glm::rotate (rotModel, -angle, glm::vec3 (0.0f, 0.0f, 1.0f));
-	rotModel = glm::translate (rotModel, -this->m_sceneCenter);
-    }
+    const glm::mat4 rotModel = this->m_isShape
+	? glm::mat4 (1.0f)
+	: EngineUniforms::rotationAbout (this->m_sceneCenter, transform.rotation);
 
     glm::mat4 mvp = this->buildScreenViewProjection ();
 
@@ -1486,7 +1453,7 @@ void CImage::updateScreenSpacePosition () {
 
     this->m_lweMPosFromWorld = glm::inverse (glm::translate (glm::mat4 (1.0f), { lweParX, lweParY, 0.0f }) * rotModel);
 
-    const float z = this->getImage ().perspective ? this->getImage ().origin->value->getVec3 ().z : 0.0f;
+    const float z = this->m_sceneCenter.z;
     this->m_effectTextureProjection = Effects::EngineUniforms::textureProjection (mvp, this->m_pos, z);
 
     // a layer scaled to zero on either axis has no inverse; keep the last one so simulations that feed their own
@@ -1511,7 +1478,7 @@ void CImage::updateScreenSpacePosition () {
     {
 	const float sx = (this->m_pos.z - this->m_pos.x) / std::max (this->m_size.x, 1.0f);
 	const float sy = (this->m_pos.y - this->m_pos.w) / std::max (this->m_size.y, 1.0f);
-	glm::mat4 localToScene = glm::translate (glm::mat4 (1.0f), { this->m_pos.x, this->m_pos.w, 0.0f });
+	glm::mat4 localToScene = glm::translate (glm::mat4 (1.0f), { this->m_pos.x, this->m_pos.w, z });
 	localToScene = glm::scale (localToScene, { sx, sy, 1.0f });
 	this->m_lweScreenVPComposite = mvp * localToScene;
     }

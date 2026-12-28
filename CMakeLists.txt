@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.12)
-project(linux-wallpaperengine)
+cmake_minimum_required(VERSION 3.30)
+project(linux-wallpaperengine LANGUAGES C CXX)
 
 # prevent installing to /usr by default so we don't bork anything
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
@@ -7,7 +7,15 @@ if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
 endif()
 
 set_property(GLOBAL PROPERTY OS_FOLDERS ON)
-set(CMAKE_CXX_STANDARD 20)
+# Releases are built with GCC 14, the newest whose libstdc++ Ubuntu 24.04 ships, so
+# C++26 features that need a later compiler (contracts, reflection) can't be used yet
+set(CMAKE_CXX_STANDARD 26)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# nothing here uses modules, and looking for them adds a step per file that ccache can't skip
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
+    message(FATAL_ERROR "GCC 14 or newer is needed (found ${CMAKE_CXX_COMPILER_VERSION}); on Ubuntu 24.04 install g++-14 and set CC=gcc-14 CXX=g++-14")
+endif()
 set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMakeModules")
 set(OpenGL_GL_PREFERENCE "LEGACY")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -46,6 +54,19 @@ find_package(LZ4 REQUIRED)
 find_package(FFMPEG REQUIRED)
 find_package(PulseAudio REQUIRED)
 find_package(Freetype REQUIRED)
+
+# header-only, so a system copy and the pinned download build the same engine
+find_package(glm CONFIG QUIET)
+if(NOT glm_FOUND)
+    include(FetchContent)
+    set(GLM_BUILD_LIBRARY OFF CACHE BOOL "" FORCE)
+    set(GLM_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(glm
+        GIT_REPOSITORY https://github.com/g-truc/glm.git
+        GIT_TAG 0af55ccecd98d4e5a8d1fad7de25ba429d60e863 # 1.0.1
+        SYSTEM)
+    FetchContent_MakeAvailable(glm)
+endif()
 
 set(ENABLE_OPT OFF)
 set(SPIRV_CROSS_FORCE_PIC ON)
@@ -141,7 +162,7 @@ list(REMOVE_ITEM CEF_CXX_COMPILER_FLAGS -fno-rtti)
 list(REMOVE_ITEM CEF_CXX_COMPILER_FLAGS -std=c++17)
 list(REMOVE_ITEM CEF_COMPILER_FLAGS -fvisibility=hidden)
 list(REMOVE_ITEM CEF_COMPILER_FLAGS -fvisibility-inlines-hidden)
-list(APPEND CEF_CXX_COMPILER_FLAGS -std=c++20)
+list(APPEND CEF_CXX_COMPILER_FLAGS -std=c++26)
 list(APPEND CEF_EXE_LINKER_FLAGS -rdynamic)
 # remove the vulkan library from the files to copy so it doesn't fail after removing it
 list(REMOVE_ITEM CEF_BINARY_FILES libvulkan.so.1)
@@ -298,8 +319,7 @@ PRINT_CEF_CONFIG()
 
 # Embed scene-script builtins (builtins.js) into a generated header, so the JS can
 # live in its own file (lint/syntax-highlight friendly) instead of an inline literal.
-# Added to the global include_directories so both the library and the tests target
-# (which recompiles the common sources) can find the generated header.
+# Added to the global include_directories so the library can find the generated header.
 set(WPENGINE_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
 set(WPENGINE_BUILTINS_JS "${CMAKE_CURRENT_SOURCE_DIR}/src/WallpaperEngine/Scripting/resources/builtins.js")
 file(READ "${WPENGINE_BUILTINS_JS}" WPENGINE_SCRIPT_BUILTINS)
@@ -515,6 +535,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Utils/WorkPool.cpp
     src/WallpaperEngine/Render/Objects/CText.h
     src/WallpaperEngine/Render/Objects/CText.cpp
+    src/WallpaperEngine/Render/Objects/TextLayout.h
+    src/WallpaperEngine/Render/Objects/TextLayout.cpp
 
     src/WallpaperEngine/Render/CFBO.h
     src/WallpaperEngine/Render/CFBO.cpp
@@ -638,9 +660,6 @@ if(BUILD_TESTING)
     add_executable(
         tests
 
-        ${COMMON_SOURCES}
-
-        src/WallpaperEngine/Testing/Cases/Example.cpp
         src/WallpaperEngine/Testing/Render/TestingOpenGLDriver.cpp
         src/WallpaperEngine/Testing/Render/TestingOpenGLDriver.h
         src/WallpaperEngine/Testing/Input/TestingMouseInput.cpp
@@ -651,9 +670,11 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/PointerMoveGate.cpp
         src/WallpaperEngine/Testing/Cases/WebHelperStartupCost.cpp
         src/WallpaperEngine/Testing/Cases/PropertyParser.cpp
+        src/WallpaperEngine/Testing/Cases/AnimationEvents.cpp
         src/WallpaperEngine/Testing/Cases/CurlNoise.cpp
         src/WallpaperEngine/Testing/Cases/CssHexColors.cpp
         src/WallpaperEngine/Testing/Cases/BinaryParserHardening.cpp
+        src/WallpaperEngine/Testing/Cases/PuppetMotion.cpp
         src/WallpaperEngine/Testing/Cases/TextureComponentFlags.cpp
         src/WallpaperEngine/Testing/Cases/TextureFormats.cpp
         src/WallpaperEngine/Testing/Cases/TexcacheMeta.cpp
@@ -691,7 +712,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/MouseHook.cpp
         src/WallpaperEngine/Testing/Cases/StereoSpectrum.cpp
         src/WallpaperEngine/Testing/Cases/SharedFonts.cpp
-        src/WallpaperEngine/Testing/Cases/CameraShake.cpp)
+        src/WallpaperEngine/Testing/Cases/CameraShake.cpp
+        src/WallpaperEngine/Testing/Cases/TextLayout.cpp)
 endif()
 
 add_library(
@@ -705,6 +727,7 @@ add_library(
 
 target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${OPENGL_LIBRARIES}
+    glm::glm
     GLEW::GLEW
     ${ZLIB_LIBRARIES}
     ${LZ4_LIBRARY}
@@ -726,27 +749,8 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     qjs)
 
 if (BUILD_TESTING)
-    target_link_libraries (tests PRIVATE
-        Catch2::Catch2WithMain
-        ${OPENGL_LIBRARIES}
-        GLEW::GLEW
-        ${ZLIB_LIBRARIES}
-        ${LZ4_LIBRARY}
-        ${SDL2_LIBRARIES}
-        ${FFMPEG_LIBRARIES}
-        ${MPV_LIBRARY}
-        ${PULSEAUDIO_LIBRARY}
-        Freetype::Freetype
-        ${WAYLAND_LIBRARIES}
-        ${X11_LIBRARIES}
-        ${DBUS_LIBRARIES}
-        kissfft
-        glslang
-        spirv-cross-core
-        spirv-cross-glsl
-        glfw
-        argparse
-        qjs)
+    # the engine's own library, so the tests check what ships and nothing is compiled twice
+    target_link_libraries (tests PRIVATE Catch2::Catch2WithMain linux-wallpaperengine-lib)
 endif()
 
 target_compile_definitions(linux-wallpaperengine-lib PUBLIC ERRORONLY=${ERRORONLY})
@@ -754,10 +758,6 @@ target_compile_definitions(linux-wallpaperengine-lib PUBLIC DEMOMODE=${DEMOMODE}
 target_compile_definitions(linux-wallpaperengine-lib PUBLIC LWE_VERSION="${LWE_VERSION}")
 
 if (BUILD_TESTING)
-    # tests should give as much output as possible
-    target_compile_definitions(tests PRIVATE ERRORONLY=0)
-    target_compile_definitions(tests PRIVATE DEMOMODE=0)
-    target_compile_definitions(tests PRIVATE LWE_VERSION="${LWE_VERSION}")
     target_compile_definitions(tests PRIVATE LWE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 endif()
 
@@ -822,6 +822,10 @@ target_link_libraries (linux-wallpaperengine PUBLIC linux-wallpaperengine-lib)
 if (BUILD_TESTING)
     # the help test runs the engine binary, so building the tests builds it first
     add_dependencies (tests linux-wallpaperengine)
+
+    # one ctest entry: the cases share fixed paths under /tmp, so they can't run side by side
+    enable_testing()
+    add_test(NAME unit COMMAND tests)
 endif()
 
 add_executable(lwe-web-helper

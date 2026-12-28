@@ -1483,10 +1483,8 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 	this->m_pingSeen = true;
 
 	if (this->m_releaseReason == ReleaseReason::Deadman) {
-	    std::string acquireError;
-
-	    if (!this->apiAcquireOutputs (acquireError)) {
-		sLog.error ("API: ping-triggered re-acquire failed: ", acquireError);
+	    if (const auto acquired = this->apiAcquireOutputs (); !acquired) {
+		sLog.error ("API: ping-triggered re-acquire failed: ", acquired.error ());
 	    }
 	}
 
@@ -1754,20 +1752,14 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
     }
 
     if (command.cmd == "release-outputs" || command.cmd == "acquire-outputs") {
-	std::string error;
-	bool ok;
-
 	// audit trail: these two verbs blank or restore the user's desktop, so the log
 	// must be able to answer "who asked for that" after the fact
 	sLog.out ("API: ", command.cmd, " requested by ", Api::CommandServer::peerDescription (client));
 
-	if (command.cmd == "release-outputs") {
-	    ok = this->apiReleaseOutputs (ReleaseReason::Verb, error);
-	} else {
-	    ok = this->apiAcquireOutputs (error);
-	}
+	const auto outcome = command.cmd == "release-outputs" ? this->apiReleaseOutputs (ReleaseReason::Verb)
+							      : this->apiAcquireOutputs ();
 
-	if (ok) {
+	if (outcome) {
 	    this->m_commandServer->respond (
 		client,
 		Api::CommandDispatcher::done (
@@ -1775,7 +1767,7 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 		)
 	    );
 	} else {
-	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, error));
+	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, outcome.error ()));
 	}
 
 	return;
@@ -1797,11 +1789,11 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 
 		nlohmann::json entry = { { "id", object->id }, { "name", object->name } };
 
-		// image objects carry their effect chain; ids here drive show's skip_effects
-		if (object->is<Image> ()) {
+		// image and text objects carry their effect chain; ids here drive show's skip_effects
+		if (const auto* image = effectImage (*object)) {
 		    nlohmann::json effects = nlohmann::json::array ();
 
-		    for (const auto& effect : object->as<Image> ()->effects) {
+		    for (const auto& effect : image->effects) {
 			if (effect != nullptr) {
 			    effects.push_back ({ { "id", effect->id }, { "name", effect->name } });
 			}
@@ -2089,10 +2081,8 @@ void WallpaperApplication::apiShow (
     }
 
     if (this->m_releaseReason != ReleaseReason::Live) {
-	std::string acquireError;
-
-	if (!this->apiAcquireOutputs (acquireError)) {
-	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (requestId, acquireError));
+	if (const auto acquired = this->apiAcquireOutputs (); !acquired) {
+	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (requestId, acquired.error ()));
 	    return;
 	}
     }
@@ -2106,11 +2096,9 @@ void WallpaperApplication::apiShow (
 
     this->m_commandServer->respond (client, Api::CommandDispatcher::accepted (requestId));
 
-    std::string error;
-
-    if (!this->applyShowCore (*path, args, error)) {
+    if (const auto shown = this->applyShowCore (*path, args); !shown) {
 	this->m_commandServer->respond (
-	    client, Api::CommandDispatcher::failure (requestId, std::string ("show failed: ") + error)
+	    client, Api::CommandDispatcher::failure (requestId, "show failed: " + shown.error ())
 	);
 	return;
     }
@@ -2128,9 +2116,8 @@ void WallpaperApplication::apiShow (
     this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "path", path->string () } }));
 }
 
-bool WallpaperApplication::applyShowCore (
-    const std::filesystem::path& path, const nlohmann::json& args, std::string& error
-) {
+std::expected<void, std::string>
+WallpaperApplication::applyShowCore (const std::filesystem::path& path, const nlohmann::json& args) {
     this->m_context.settings.render.debug.skipObjects.clear ();
 
     if (args.contains ("skip_objects")) {
@@ -2323,8 +2310,7 @@ bool WallpaperApplication::applyShowCore (
 	    sLog.error ("API: rollback ALSO failed: ", rollbackError.what ());
 	}
 
-	error = e.what ();
-	return false;
+	return std::unexpected (e.what ());
     }
 
     // the swap is live: record the FULL show (args included) so a restart restores the
@@ -2332,7 +2318,7 @@ bool WallpaperApplication::applyShowCore (
     this->m_current = { .id = path.filename ().string (),
 			.uiId = args.contains ("ui_id") ? args["ui_id"].get<std::string> () : "",
 			.args = args };
-    return true;
+    return {};
 }
 
 void WallpaperApplication::applyFitWindow () {
@@ -2656,14 +2642,22 @@ void WallpaperApplication::restoreRuntimeState () {
 	if (!current.id.empty ()) {
 	    // same recipe as the show verb: resolve, preflight, current viewport, core
 	    const auto path = resolveLibraryBackground (current.id);
-	    std::string error;
+	    // a set-* command after the show is newer than the show's own arguments
+	    auto args = current.args;
+
+	    for (const auto* key :
+		 { "volume", "audio_processing", "automute", "mouse", "speed", "cc", "fullscreen_behavior" }) {
+		if (state.contains (key)) {
+		    args[key] = state[key];
+		}
+	    }
 
 	    if (!path.has_value () || !this->preflightWallpaper (path->string ())) {
 		sLog.error ("state restore: persisted background no longer resolves: ", current.id);
 	    } else if (!this->makeAnyViewportCurrent ()) {
 		sLog.error ("state restore: no active viewport to restore onto");
-	    } else if (!this->applyShowCore (*path, current.args, error)) {
-		sLog.error ("state restore: show failed: ", error);
+	    } else if (const auto shown = this->applyShowCore (*path, args); !shown) {
+		sLog.error ("state restore: show failed: ", shown.error ());
 	    } else {
 		this->m_current = current;
 		sLog.out ("state restore: showing ", current.id);
@@ -2699,7 +2693,7 @@ void WallpaperApplication::markBootSurvived (bool cleanStop) {
     }
 }
 
-bool WallpaperApplication::apiReleaseOutputs (const ReleaseReason reason, std::string& error) {
+std::expected<void, std::string> WallpaperApplication::apiReleaseOutputs (const ReleaseReason reason) {
     if (this->m_releaseReason != ReleaseReason::Live) {
 	// idempotent, but a verb-hold must not be downgraded to a deadman-hold (the
 	// ping-restores-deadman rule would then steal the bench's outputs back)
@@ -2707,24 +2701,21 @@ bool WallpaperApplication::apiReleaseOutputs (const ReleaseReason reason, std::s
 	    this->m_releaseReason = ReleaseReason::Verb;
 	}
 
-	return true;
+	return {};
     }
 
     if (!this->m_videoDriver) {
-	error = "no video driver";
-	return false;
+	return std::unexpected ("no video driver");
     }
 
     if (!this->m_videoDriver->canReleaseOutputSurfaces ()) {
-	error = "driver does not support releasing outputs";
-	return false;
+	return std::unexpected ("driver does not support releasing outputs");
     }
 
     // GL teardown FIRST, while a surface still exists to hold the context current:
     // scenes, decoders and sole-owner cached textures all die here (VRAM freed)
     if (!this->makeAnyViewportCurrent ()) {
-	error = "no active viewport";
-	return false;
+	return std::unexpected ("no active viewport");
     }
 
     Api::keepTitle (this->m_shownTitle, this->statusCurrentId (), this->loadedTitle ());
@@ -2741,8 +2732,7 @@ bool WallpaperApplication::apiReleaseOutputs (const ReleaseReason reason, std::s
 	    sLog.error ("API: rebuild after failed release also failed: ", e.what ());
 	}
 
-	error = "driver does not support releasing outputs";
-	return false;
+	return std::unexpected ("driver does not support releasing outputs");
     }
 
     this->m_releaseReason = reason;
@@ -2755,7 +2745,7 @@ bool WallpaperApplication::apiReleaseOutputs (const ReleaseReason reason, std::s
 	"), evicted ", evicted, " cached textures"
     );
     this->evictResidentPages ();
-    return true;
+    return {};
 }
 
 void WallpaperApplication::evictResidentPages () const {
@@ -2839,14 +2829,13 @@ void WallpaperApplication::evictResidentPages () const {
     sLog.out ("API: release eviction dropped RSS ", before / 1024, " -> ", rssKb () / 1024, " MB");
 }
 
-bool WallpaperApplication::apiAcquireOutputs (std::string& error) {
+std::expected<void, std::string> WallpaperApplication::apiAcquireOutputs () {
     if (this->m_releaseReason == ReleaseReason::Live) {
-	return true; // idempotent
+	return {}; // idempotent
     }
 
     if (!this->m_videoDriver || !this->m_videoDriver->acquireOutputSurfaces ()) {
-	error = "driver could not re-acquire outputs";
-	return false;
+	return std::unexpected ("driver could not re-acquire outputs");
     }
 
     this->m_releaseReason = ReleaseReason::Live;
@@ -2858,12 +2847,11 @@ bool WallpaperApplication::apiAcquireOutputs (std::string& error) {
 	this->rebuildForCurrentBackgrounds ();
     } catch (const std::exception& e) {
 	sLog.error ("API: rebuild after acquire failed: ", e.what ());
-	error = std::string ("outputs acquired but rebuild failed: ") + e.what ();
-	return false;
+	return std::unexpected (std::string ("outputs acquired but rebuild failed: ") + e.what ());
     }
 
     sLog.out ("API: outputs ACQUIRED, wallpapers rebuilt");
-    return true;
+    return {};
 }
 
 void WallpaperApplication::tickDeadman () {
@@ -2895,10 +2883,8 @@ void WallpaperApplication::tickDeadman () {
 	"API: DEAD-MAN - no frames and no client heartbeat for ", this->m_deadmanSeconds, "s; releasing outputs"
     );
 
-    std::string error;
-
-    if (!this->apiReleaseOutputs (ReleaseReason::Deadman, error)) {
-	sLog.error ("API: dead-man release failed: ", error);
+    if (const auto released = this->apiReleaseOutputs (ReleaseReason::Deadman); !released) {
+	sLog.error ("API: dead-man release failed: ", released.error ());
 	// re-arm: pretend a ping so the next window starts fresh instead of spinning
 	this->m_lastPing = now;
     }
@@ -2966,10 +2952,8 @@ void WallpaperApplication::tickAppCondition () {
     }
 
     if (this->appConditionStopEngaged () && (!wantActive || behavior != FullscreenBehavior::Stop)) {
-	std::string error;
-
-	if (!this->apiAcquireOutputs (error)) {
-	    sLog.error ("API: app-condition re-acquire failed: ", error);
+	if (const auto acquired = this->apiAcquireOutputs (); !acquired) {
+	    sLog.error ("API: app-condition re-acquire failed: ", acquired.error ());
 	}
     }
 
@@ -2987,10 +2971,8 @@ void WallpaperApplication::tickAppCondition () {
     } else if (behavior == FullscreenBehavior::Stop && this->m_releaseReason == ReleaseReason::Live) {
 	// only take LIVE outputs: a bench (Verb), dead-man, or fullscreen hold owns
 	// them already; retry lands on a later tick once that hold clears
-	std::string error;
-
-	if (!this->apiReleaseOutputs (ReleaseReason::AppCondition, error)) {
-	    sLog.error ("API: app-condition release failed: ", error);
+	if (const auto released = this->apiReleaseOutputs (ReleaseReason::AppCondition); !released) {
+	    sLog.error ("API: app-condition release failed: ", released.error ());
 	}
     }
 }
@@ -3003,8 +2985,6 @@ void WallpaperApplication::tickFullscreenGate () {
 	return;
     }
 
-    std::string error;
-
     if (wantRelease) {
 	// only ever take outputs that are actually live: a bench (Verb) or dead-man
 	// hold owns them already, and apiReleaseOutputs would refuse to downgrade
@@ -3012,15 +2992,15 @@ void WallpaperApplication::tickFullscreenGate () {
 	    return;
 	}
 
-	if (!this->apiReleaseOutputs (ReleaseReason::Fullscreen, error)) {
-	    sLog.error ("API: fullscreen-stop release failed: ", error);
+	if (const auto released = this->apiReleaseOutputs (ReleaseReason::Fullscreen); !released) {
+	    sLog.error ("API: fullscreen-stop release failed: ", released.error ());
 	}
 
 	return;
     }
 
-    if (!this->apiAcquireOutputs (error)) {
-	sLog.error ("API: fullscreen-stop re-acquire failed: ", error);
+    if (const auto acquired = this->apiAcquireOutputs (); !acquired) {
+	sLog.error ("API: fullscreen-stop re-acquire failed: ", acquired.error ());
     }
 }
 

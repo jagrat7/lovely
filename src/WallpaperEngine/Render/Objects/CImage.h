@@ -70,23 +70,9 @@ protected:
     void updateScreenSpacePosition ();
     [[nodiscard]] glm::mat4 buildScreenViewProjection () const;
 
-    struct ResolvedTransform {
-	glm::vec3 origin;
-	glm::vec3 scale;
-	float angle;
-    };
-
-    [[nodiscard]] ResolvedTransform resolveTransform (const WallpaperEngine::Data::Model::Object& object) const;
-
     [[nodiscard]] glm::vec3 toClassicLightSpace (const glm::vec3& litSpacePos) const override;
     [[nodiscard]] glm::vec3 toClassicLightSpaceLocal (const glm::vec3& litSpacePos) const override;
     [[nodiscard]] float classicLocalRadianceScale () const override;
-
-    /**
-     * Computes the object's own transform (origin/scale/angle) without walking the
-     * parent chain. Used as the per-node step of resolveTransform.
-     */
-    [[nodiscard]] static ResolvedTransform localTransform (const WallpaperEngine::Data::Model::Object& object);
 
 private:
     bool loadPuppetMesh (const glm::vec2& size);
@@ -100,7 +86,7 @@ private:
     void updateScenePosition (
 	const glm::vec3& origin, const glm::vec2& size, const glm::vec3& scale, float sceneWidth, float sceneHeight
     );
-    void uploadGeometryBuffers (const glm::vec2& size);
+    void uploadGeometryBuffers (const glm::vec2& size, GLfloat z);
     [[nodiscard]] bool shouldRenderFinalPass (bool isLastPass) const;
     /** The binds of an effect pass that apply to this instance's combos */
     const TextureMap& bindsFor (const EffectPass& pass, const ComboMap& combos);
@@ -126,6 +112,7 @@ private:
     bool m_isShape = false;
     std::vector<GLfloat> m_puppetRawPositions = {};
 
+    PuppetModel::Simulation m_simulation;
     std::optional<PuppetModel> m_puppetModel = std::nullopt;
     struct PuppetLayerBinding {
 	const PuppetModel::Clip* clip;
@@ -183,6 +170,9 @@ private:
     glm::vec3 m_sceneCenter = {};
     glm::vec2 m_size = {};
 
+    std::vector<std::pair<DynamicValue*, bool>> m_effectVisibility;
+    /** Whether the layer was visible when its passes were set up */
+    bool m_builtVisible = false;
     bool m_initialized = false;
 
     struct {

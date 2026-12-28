@@ -34,6 +34,7 @@ public:
 
 private:
     struct Submesh {
+	size_t meshIndex = 0;
 	GLuint vao = GL_NONE;
 	GLuint vbo = GL_NONE;
 	GLuint ebo = GL_NONE;
@@ -47,10 +48,12 @@ private:
 	std::shared_ptr<FBOProvider> fboProvider;
     };
 
-    /** Walks every MDLV submesh record (48-byte vertices: pos3+normal3+tangent4+uv2, u16 indices) */
+    /** Uploads decoded meshes (48-byte vertices: pos3+normal3+tangent4+uv2, u16 indices) */
     bool loadMesh ();
     void setupPass (Submesh& submesh);
     void updateMatrices ();
+    void updatePose ();
+    std::optional<float> m_poseTime;
     [[nodiscard]] glm::vec3 effectiveAngles () const;
 
     const ModelObject& m_model;

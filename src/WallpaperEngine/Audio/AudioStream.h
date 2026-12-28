@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <string>
 
 extern "C" {
@@ -183,7 +184,7 @@ private:
     /** Repeat enabled? */
     bool m_repeat = false;
     /** Per-object linear playback gain 0..1 (authored sound.volume) */
-    float m_volume = 1.0f;
+    std::atomic<float> m_volume = 1.0f;
     /** The codec context that contains the original audio format information */
     AVCodecContext* m_context = nullptr;
     /** The format context that controls how data is read off the file */

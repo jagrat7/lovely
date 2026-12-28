@@ -90,7 +90,8 @@ void Camera::setOrthogonalProjection (const float width, const float height) {
     this->m_height = height / zoom;
     this->m_canvasHeight = height;
 
-    const float halfRange = std::max (this->m_camera.projection.farz->value->getFloat (), 1000.0f);
+    // Wallpaper Engine's depth range for 2D scenes (0x14017fb40), deep enough for a tilted 4K layer
+    const float halfRange = std::max (this->m_camera.projection.farz->value->getFloat (), 2000.0f);
 
     this->m_projection = glm::ortho<float> (
 	-this->m_width / 2.0, this->m_width / 2.0, -this->m_height / 2.0, this->m_height / 2.0, -halfRange, halfRange
