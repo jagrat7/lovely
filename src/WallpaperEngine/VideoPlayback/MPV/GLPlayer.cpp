@@ -342,10 +342,11 @@ void GLPlayer::init () {
     mpv_observe_property (this->m_handle, 1, "hwdec-current", MPV_FORMAT_STRING);
 
     mpv_set_property_string (this->m_handle, "hwdec", hwdec.c_str ());
-    // each spare frame costs graphics memory (mpv's default is 6), most with NVDEC, which drops no frames without any;
-    // ignored under software decode. Override with LWE_MPV_EXTRA_FRAMES.
+    // each spare frame costs graphics memory (mpv's default is 6). NVDEC can't grow its pool: with 2, some videos ran
+    // out of room, lost frames and fell back to the CPU; 3 was enough, and 4 leaves one to spare. Ignored under
+    // software decode. Override with LWE_MPV_EXTRA_FRAMES.
     const char* efMode = getenv ("LWE_MPV_EXTRA_FRAMES");
-    const char* spareFrames = efMode && *efMode ? efMode : hwdec == "nvdec" ? "0" : "2";
+    const char* spareFrames = efMode && *efMode ? efMode : hwdec == "nvdec" ? "4" : "2";
     mpv_set_property_string (this->m_handle, "hwdec-extra-frames", spareFrames);
     mpv_set_property_string (this->m_handle, "loop", "inf");
     mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_volume);
