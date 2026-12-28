@@ -99,7 +99,7 @@ void buildReferenceMap (const Scene& scene) {
     std::lock_guard lock (g_lock);
     size_t images = 0;
     for (const auto& object : scene.objects) {
-	const auto* image = dynamic_cast<const Image*> (object.get ());
+	const auto* image = effectImage (*object);
 	if (image == nullptr) {
 	    continue;
 	}

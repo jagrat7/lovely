@@ -4,6 +4,8 @@ namespace WallpaperEngine::Application {
 const char* engineHelpText () {
     return R"(Usage: linux-wallpaperengine [options] [wallpaper]
 
+  Scene animation features: wraploop, layer-keyframes, animation-events
+
   -h, --help                            Prints the help text and exits.
   --version                             Prints the engine's version and exits.
   -w, --window <XxYxWxH>                Runs the wallpaper in a window at this position and size
@@ -76,6 +78,8 @@ const char* engineHelpText () {
                                         a 16-byte header (LWEF, then width, height and frame number
                                         as little-endian uint32) and RGBA pixels, top row first; a
                                         reader that stops reading pauses rendering.
+  --check-model <file>                  Says whether a .mdl file can be drawn, as a 3D model or only
+                                        as a puppet, and exits, with the reason if it cannot.
   --assetsfolder, --assets-dir <folder> Folder holding Wallpaper Engine's shared assets that
                                         wallpapers build on. Default Wallpaper Engine's assets
                                         folder from the Steam install, else an assets folder next to

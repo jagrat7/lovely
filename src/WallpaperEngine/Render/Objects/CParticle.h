@@ -237,6 +237,7 @@ protected:
     void setupChildren ();
     /** Shared transform/control-point upkeep extracted from update() (adds parent-CP
      *  mirroring for child systems) */
+    void updateOrigin ();
     void updateTransformAndControlPoints ();
     /** Emission stage for child systems: static run, event bursts, follow attachments */
     void emitAsChild (float dt);
@@ -255,6 +256,9 @@ protected:
     [[nodiscard]] glm::vec3 linkAnchorOffset () const;
     [[nodiscard]] bool rollProbability ();
     [[nodiscard]] const CParticle* rootSystem () const;
+    [[nodiscard]] glm::mat4 rotation () const;
+    /** A point in centered canvas space, as the root system's particles are placed */
+    [[nodiscard]] glm::vec3 toSystemSpace (const glm::vec3& point) const;
     [[nodiscard]] float worldSizeDivisor () const;
 
 private:
@@ -361,10 +365,6 @@ private:
 
     // Transformed origin (screen space to centered space conversion)
     glm::vec3 m_transformedOrigin { 0.0f };
-
-    // Last known resolution for detecting changes
-    float m_lastScreenWidth { 0.0f };
-    float m_lastScreenHeight { 0.0f };
 
     // Random number generator
     std::mt19937 m_rng;

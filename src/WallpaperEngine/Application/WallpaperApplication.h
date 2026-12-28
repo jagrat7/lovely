@@ -2,6 +2,7 @@
 #include <atomic>
 
 #include <chrono>
+#include <expected>
 
 #include <random>
 #include <set>
@@ -205,9 +206,9 @@ private:
      * The shared core of every wallpaper swap (apiShow, state restore): applies the
      * per-show vocabulary from args, rebuilds all screens, rolls back on failure.
      * The path must already be resolved+preflighted and a viewport made current.
-     * Returns false with `error` filled instead of throwing.
+     * Returns why it failed instead of throwing.
      */
-    bool applyShowCore (const std::filesystem::path& path, const nlohmann::json& args, std::string& error);
+    std::expected<void, std::string> applyShowCore (const std::filesystem::path& path, const nlohmann::json& args);
     /** the set-fit verb: writes the fit window of the wallpaper on screen and applies it live */
     void apiSetFit (int client, int64_t requestId, const nlohmann::json& args);
     /** hands the fit window to every wallpaper on screen; no rebuild */
@@ -228,8 +229,8 @@ private:
     bool m_bootHistoryArmed = false;
     BootGuard m_bootGuard;
     enum class ReleaseReason { Live, Verb, Deadman, Fullscreen, AppCondition };
-    bool apiReleaseOutputs (ReleaseReason reason, std::string& error);
-    bool apiAcquireOutputs (std::string& error);
+    std::expected<void, std::string> apiReleaseOutputs (ReleaseReason reason);
+    std::expected<void, std::string> apiAcquireOutputs ();
     /** released engines must not LOOK like they hold memory: trim the heap and ask the
      * kernel to evict our clean file-backed pages now instead of lazily on pressure */
     void evictResidentPages () const;

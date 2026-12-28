@@ -37,6 +37,14 @@ using namespace WallpaperEngine::Data::Model;
 using namespace WallpaperEngine::Data::Parsers;
 using namespace WallpaperEngine::Render::Wallpapers;
 
+namespace {
+class PropertyOwner final : public Scripting::ScriptableObject {
+public:
+    PropertyOwner (CScene& scene, const Object& object) : CObject (scene, object), ScriptableObject (scene, object) { }
+    using ScriptableObject::registerProperty;
+};
+}
+
 CScene::CScene (
     const Wallpaper& wallpaper, RenderContext& context, AudioContext& audioContext,
     const WallpaperState::TextureUVsScaling& scalingMode, const uint32_t& clampMode
@@ -108,7 +116,35 @@ CScene::CScene (
     this->m_canvasWidth = static_cast<int> (width);
     this->m_canvasHeight = static_cast<int> (height);
 
-    // TODO: CONVERSION
+    // General settings have no owning layer. Keep their adapter out of the layer list.
+    const auto general = [this] (const char* name, const UserSettingUniquePtr& setting) {
+	if (!setting->value->getScriptSource ()) {
+	    return;
+	}
+	if (!m_generalScripts) {
+	    m_generalData = std::make_unique<Object> (ObjectData { .id = 0, .name = "Scene" });
+	    m_generalScripts = std::make_unique<PropertyOwner> (*this, *m_generalData);
+	}
+	dynamic_cast<PropertyOwner&> (*m_generalScripts).registerProperty (name, *setting->value);
+    };
+    general ("clearcolor", scene->colors.clear);
+    general ("ambientcolor", scene->colors.ambient);
+    general ("zoom", scene->camera.projection.zoom);
+    general ("perspectiveoverridefov", scene->camera.projection.overrideFov);
+    general ("bloom", scene->camera.bloom.enabled);
+    general ("bloomstrength", scene->camera.bloom.strength);
+    general ("bloomthreshold", scene->camera.bloom.threshold);
+    general ("bloomtint", scene->camera.bloom.tint);
+    general ("bloomhdrstrength", scene->camera.bloom.hdrStrength);
+    general ("camerashake", scene->camera.shake.enabled);
+    general ("camerashakespeed", scene->camera.shake.speed);
+    general ("camerashakeamplitude", scene->camera.shake.amplitude);
+    general ("camerashakeroughness", scene->camera.shake.roughness);
+    general ("cameraparallax", scene->camera.parallax.enabled);
+    general ("cameraparallaxamount", scene->camera.parallax.amount);
+    general ("cameraparallaxdelay", scene->camera.parallax.delay);
+    general ("cameraparallaxmouseinfluence", scene->camera.parallax.mouseInfluence);
+
     if (scene->camera.projection.isPerspective) {
 	this->m_camera->setPerspectiveProjection (width, height);
     } else {
@@ -122,7 +158,9 @@ CScene::CScene (
 	this->getContext ().getOutput ().getFullHeight ()
     );
 
-    const bool hdrLadder = scene->camera.bloom.enabled->value->getBool () && scene->camera.bloom.hdr;
+    const auto& enabled = scene->camera.bloom.enabled->value;
+    const bool prepareBloom = enabled->getBool () || enabled->getScriptSource ().has_value ();
+    const bool hdrLadder = prepareBloom && scene->camera.bloom.hdr;
     if (hdrLadder) {
 	this->m_sceneFormat = TextureFormat_RGBA16161616f;
 	this->m_hdrBloom = true;
@@ -352,7 +390,7 @@ CScene::CScene (
     }
 
     static const bool s_noBloom = getenv ("LWE_NOBLOOM") != nullptr;
-    if (!s_noBloom && scene->camera.bloom.enabled->value->getBool ()) {
+    if (!s_noBloom && prepareBloom) {
 	this->m_sharedCompositeIds.insert (-1);
 	this->m_bloomObjectData = ObjectParser::parse (hdrLadder ? hdrObject : bloom, scene->project);
 	this->m_bloomObject = this->createObject (*this->m_bloomObjectData);
@@ -368,6 +406,7 @@ CScene::CScene (
 }
 
 CScene::~CScene () {
+    m_generalScripts.reset ();
     // bloom object is in the objects list, so no need to explicitly delete it
     this->m_bloomObject = nullptr;
 
@@ -383,6 +422,13 @@ void CScene::queueAnimation (DynamicValue& value, CObject& object) {
     const auto& animation = value.getAnimation ();
 
     if (!animation.has_value () || animation->mode == AnimationMode::Unknown) {
+	return;
+    }
+
+    // An object registers its own properties, and createObject queues the same ones again.
+    // Twice the entry would run its events twice.
+    if (std::ranges::any_of (this->m_animatedProperties, [&value] (const auto& entry) { return entry.value == &value; }
+	)) {
 	return;
     }
 
@@ -446,12 +492,17 @@ void CScene::tickAnimations () {
     }
 
     const auto delta = static_cast<double> (g_Time - g_TimeLast);
+    // Run after every property has its value for this frame. A script may also remove an
+    // object here, so nothing may point into the list, only at the objects still in it.
+    std::vector<std::pair<const CObject*, AnimationEvent>> events;
 
     for (auto& entry : this->m_animatedProperties) {
 	if (entry.completed) {
 	    continue;
 	}
 
+	const double previousTime = entry.started ? entry.elapsedTime : -1.0;
+	entry.started = true;
 	entry.elapsedTime += delta;
 
 	const auto& animation = entry.value->getAnimation ();
@@ -459,6 +510,10 @@ void CScene::tickAnimations () {
 	if (!animation.has_value ()) {
 	    entry.completed = true;
 	    continue;
+	}
+
+	for (const auto* event : animation->eventsBetween (previousTime, entry.elapsedTime)) {
+	    events.emplace_back (entry.object, *event);
 	}
 
 	double sampleTime = entry.elapsedTime;
@@ -503,6 +558,10 @@ void CScene::tickAnimations () {
 	if (animation->mode == AnimationMode::Single && entry.elapsedTime >= animation->durationSeconds ()) {
 	    entry.completed = true;
 	}
+    }
+
+    for (const auto& [object, event] : events) {
+	this->getScriptEngine ().notifyAnimationEvent (object, event);
     }
 }
 
@@ -557,8 +616,11 @@ Render::CObject* CScene::createObject (const Object& object) {
 	    queueIfAnimated (image->scale);
 	    queueIfAnimated (image->angles);
 	    queueIfAnimated (image->alpha);
+	    queueIfAnimated (image->brightness);
+	}
 
-	    // effect properties animate on the same timeline as the layer's own
+	// effect properties animate on the same timeline as the layer's own
+	if (const auto* image = effectImage (object)) {
 	    for (const auto& effect : image->effects) {
 		for (const auto& pass : effect->passOverrides) {
 		    for (const auto& constant : pass->constants | std::views::values) {
@@ -1067,8 +1129,12 @@ Render::CObject* CScene::dispatchObjectType (const Object& object) {
 
 	renderObject = new Objects::CParticle (*this, particleData);
     } else {
-	sLog.error ("Unknown object type, creating placeholder, empty object: ", object.id);
-	renderObject = new CObject (*this, object);
+	auto group = std::make_unique<PropertyOwner> (*this, object);
+	group->registerProperty ("origin", *object.origin->value);
+	group->registerProperty ("angles", *object.groupAngles->value);
+	group->registerProperty ("scale", *object.groupScale->value);
+	group->registerProperty ("visible", *object.groupVisible->value);
+	renderObject = group.release ();
     }
 
     try {
@@ -1220,6 +1286,35 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
     // run a tick in the javascript logic
     this->getScriptEngine ().tick ();
 
+    const auto& camera = getScene ().camera;
+    if (!camera.projection.isPerspective && camera.projection.zoom->value->getScriptSource ()) {
+	m_camera->setOrthogonalProjection (m_canvasWidth, m_canvasHeight);
+    }
+    if (m_bloomObject && m_generalScripts) {
+	// Bloom uses generated passes with copies of the scene constants.
+	const auto& bloom = camera.bloom;
+	for (const auto& effect : m_bloomObjectData->as<Image> ()->effects) {
+	    for (const auto& pass : effect->passOverrides) {
+		for (const auto& [name, setting] : pass->constants) {
+		    auto& value = *setting->value;
+		    if (name == "bloomstrength" && m_hdrBloom) {
+			const int iterations = std::clamp (bloom.hdrIterations, 1, 12);
+			value.update (
+			    bloom.hdrStrength->value->getFloat ()
+				/ (1.0f + std::pow (bloom.hdrScatter, static_cast<float> (iterations - 2))),
+			    DynamicValue::UpdateSource::Script
+			);
+		    } else if (name == "bloomstrength") {
+			value.update (*bloom.strength->value, DynamicValue::UpdateSource::Script);
+		    } else if (name == "bloomthreshold") {
+			value.update (*bloom.threshold->value, DynamicValue::UpdateSource::Script);
+		    } else if (name == "bloomtint") {
+			value.update (*bloom.tint->value, DynamicValue::UpdateSource::Script);
+		    }
+		}
+	    }
+	}
+    }
     this->tickAnimations ();
 
     this->simulateParticles ();
@@ -1418,7 +1513,15 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	= [&] (Objects::CImage* composition) { renderCompositionImpl (composition, renderCompositionImpl); };
 
     for (const auto& cur : this->m_objectsByRenderOrder) {
+	if (cur == m_bloomObject && !camera.bloom.enabled->value->getBool ()) {
+	    continue;
+	}
 	if (compositionSubmitted.contains (cur->getId ())) {
+	    continue;
+	}
+	// A sound draws nothing; this applies its volume, which a hidden group does not change
+	if (dynamic_cast<Objects::CSound*> (cur) != nullptr) {
+	    cur->render ();
 	    continue;
 	}
 	if (!this->groupAncestorsVisible (cur->getObject ())) {
@@ -1710,10 +1813,10 @@ void CScene::collectSharedComposites (const Scene& scene) {
     };
 
     for (const auto& obj : scene.objects) {
-	if (!obj->is<Image> ()) {
+	const Image* img = effectImage (*obj);
+	if (img == nullptr) {
 	    continue;
 	}
-	const Image* img = obj->as<Image> ();
 	const int oid = img->id;
 	for (const auto& ie : img->effects) {
 	    if (ie->effect != nullptr) {

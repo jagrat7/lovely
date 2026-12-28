@@ -119,6 +119,44 @@ TEST_CASE ("the pointer inverse lands on a perspective layer's own plane", "[uni
     }
 }
 
+TEST_CASE ("a layer turns about its own x, then y, then z axis, as Wallpaper Engine builds its matrix", "[uniforms]") {
+    // 0x1401d9700 writes the matrix out term by term from the angles' sines and cosines
+    const glm::vec3 angles { 0.4f, -1.1f, 2.3f };
+    const float cx = std::cos (angles.x), sx = std::sin (angles.x);
+    const float cy = std::cos (angles.y), sy = std::sin (angles.y);
+    const float cz = std::cos (angles.z), sz = std::sin (angles.z);
+    const glm::mat3 expected {
+	cy * cz, cy * sz, -sy, // x axis
+	sx * sy * cz - cx * sz, sx * sy * sz + cx * cz, sx * cy, // y axis
+	cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy // z axis
+    };
+    const glm::mat3 rotation = EngineUniforms::layerRotation (angles);
+
+    for (int c = 0; c < 3; c++) {
+	for (int r = 0; r < 3; r++) {
+	    CHECK_THAT (rotation[c][r], WithinAbs (expected[c][r], kEps));
+	}
+    }
+}
+
+TEST_CASE ("a tilted layer keeps its centre, narrows, and turns the edge Wallpaper Engine does away", "[uniforms]") {
+    const glm::vec3 center { 100.0f, -50.0f, 7.0f };
+    const float tilt = glm::radians (60.0f);
+    const auto turned = [&] (const glm::vec3& angles, const glm::vec3& offset) {
+	const glm::mat4 rotation = EngineUniforms::rotationAbout (center, EngineUniforms::layerRotation (angles));
+	return glm::vec3 (rotation * glm::vec4 (center + offset, 1.0f)) - center;
+    };
+    const auto matches = [] (const glm::vec3& actual, const glm::vec3& expected) {
+	return glm::length (actual - expected) < 1e-3f;
+    };
+
+    CHECK (matches (turned ({ tilt, tilt, tilt }, {}), {}));
+    // +y sends the right edge away; +x brings the top edge, y-down scene space's -y, closer; +z turns counterclockwise
+    CHECK (matches (turned ({ 0, tilt, 0 }, { 10, 0, 0 }), { 5.0f, 0.0f, -8.6603f }));
+    CHECK (matches (turned ({ tilt, 0, 0 }, { 0, -10, 0 }), { 0.0f, -5.0f, 8.6603f }));
+    CHECK (matches (turned ({ 0, 0, tilt }, { 10, 0, 0 }), { 5.0f, -8.6603f, 0.0f }));
+}
+
 TEST_CASE ("the pointer inverse refuses a layer collapsed to a line", "[uniforms]") {
     const glm::vec4 flat = layerRect ({ 960, 540 }, { 600, 0 });
     CHECK_FALSE (EngineUniforms::planeInverse (EngineUniforms::textureProjection (screenProjection (), flat)).has_value ());

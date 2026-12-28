@@ -14,10 +14,12 @@ std::map<uint32_t, ScriptPropertiesObject&> scriptPropertiesObjectInstances;
 struct OpaqueScriptPropertiesInstance {
     ScriptPropertiesObject& object;
     DynamicValue& value;
+    JSValue defaults;
 };
 
 struct OpaqueScriptProperties {
     ScriptPropertiesObject& object;
+    JSValue defaults;
 };
 
 JSValue scriptproperties_property_get (JSContext* ctx, JSValueConst obj_val, JSAtom atom, JSValueConst receiver) {
@@ -54,7 +56,7 @@ JSValue scriptproperties_property_get (JSContext* ctx, JSValueConst obj_val, JSA
 	}
 
 	if (it == properties.end ()) {
-	    return JS_UNDEFINED;
+	    return JS_GetProperty (ctx, container->defaults, atom);
 	}
 
 	return container->object.getEngine ().dynamicToJs (*it->second->value);
@@ -72,7 +74,62 @@ int scriptproperties_property_set (
     return -1;
 }
 
-JSValue scriptpropertiescreator_add (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+enum Control { SliderControl, CheckboxControl, TextControl, ComboControl, ColorControl };
+
+JSValue scriptpropertiescreator_add (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv, int control) {
+    JSClassID classId = 0;
+    const auto container = static_cast<OpaqueScriptProperties*> (JS_GetAnyOpaque (this_val, &classId));
+
+    if (container != nullptr && argc > 0 && JS_IsObject (argv[0])) {
+	JSValue name = JS_GetPropertyStr (ctx, argv[0], "name");
+	const JSAtom atom = JS_ValueToAtom (ctx, name);
+	JS_FreeValue (ctx, name);
+	JSValue fallback = JS_GetPropertyStr (ctx, argv[0], "value");
+	if (control == ComboControl && JS_IsUndefined (fallback)) {
+	    JSValue options = JS_GetPropertyStr (ctx, argv[0], "options");
+	    if (JS_IsArray (options)) {
+		JSValue first = JS_GetPropertyUint32 (ctx, options, 0);
+		if (JS_IsObject (first)) {
+		    fallback = JS_GetPropertyStr (ctx, first, "value");
+		}
+		JS_FreeValue (ctx, first);
+	    }
+	    JS_FreeValue (ctx, options);
+	}
+	JS_SetProperty (ctx, container->defaults, atom, fallback);
+	auto* module = container->object.getEngine ().getRunningModule ();
+	if (module && control == ColorControl) {
+	    // Text and dropdown strings may look exactly like vectors. Only a declared colour
+	    // converts its stored string to a Vec3.
+	    const char* key = JS_AtomToCString (ctx, atom);
+	    auto& values = module->value.getProperties ();
+	    if (key && values.contains (key)) {
+		auto& value = *values.at (key)->value;
+		glm::vec3 rgb;
+		if (value.getType () == DynamicValue::String
+		    && (std::istringstream (value.getString ()) >> rgb.x >> rgb.y >> rgb.z)) {
+		    value.update (rgb, DynamicValue::UpdateSource::Initialization);
+		}
+	    }
+	    JS_FreeCString (ctx, key);
+	}
+	if (module && getenv ("LWE_SCRIPT_CONSOLE")) {
+	    static constexpr const char* kinds[] = { "slider", "bool", "text", "combo", "color" };
+	    JSValue json = JS_JSONStringify (ctx, argv[0], JS_UNDEFINED, JS_UNDEFINED);
+	    if (JS_IsException (json)) {
+		JS_FreeValue (ctx, JS_GetException (ctx));
+	    } else if (JS_IsString (json)) {
+		const char* str = JS_ToCString (ctx, json);
+		if (str && strlen (str) < 16384) {
+		    sLog.error ("ScriptProperty [", module->key, "] ", kinds[control], ": ", str);
+		}
+		JS_FreeCString (ctx, str);
+	    }
+	    JS_FreeValue (ctx, json);
+	}
+	JS_FreeAtom (ctx, atom);
+    }
+
     return JS_DupValue (ctx, this_val);
 }
 
@@ -95,7 +152,8 @@ JSValue scriptpropertiescreator_finish (JSContext* ctx, JSValueConst this_val, i
     JS_SetOpaque (
 	result,
 	new OpaqueScriptPropertiesInstance { .object = container->object,
-					     .value = container->object.getEngine ().getRunningModule ()->value }
+					     .value = container->object.getEngine ().getRunningModule ()->value,
+					     .defaults = JS_DupValue (ctx, container->defaults) }
     );
 
     return result;
@@ -104,13 +162,21 @@ JSValue scriptpropertiescreator_finish (JSContext* ctx, JSValueConst this_val, i
 void scriptpropertiescreator_finalizer (JSRuntime* rt, JSValueConst val) {
     JSClassID classId = 0;
 
-    delete static_cast<OpaqueScriptProperties*> (JS_GetAnyOpaque (val, &classId));
+    const auto container = static_cast<OpaqueScriptProperties*> (JS_GetAnyOpaque (val, &classId));
+    if (container != nullptr) {
+	JS_FreeValueRT (rt, container->defaults);
+	delete container;
+    }
 }
 
 void scriptproperties_finalizer (JSRuntime* rt, JSValueConst val) {
     JSClassID classId = 0;
 
-    delete static_cast<OpaqueScriptPropertiesInstance*> (JS_GetAnyOpaque (val, &classId));
+    const auto container = static_cast<OpaqueScriptPropertiesInstance*> (JS_GetAnyOpaque (val, &classId));
+    if (container != nullptr) {
+	JS_FreeValueRT (rt, container->defaults);
+	delete container;
+    }
 }
 
 JSValue
@@ -124,7 +190,7 @@ scriptpropertiescreator_create (JSContext* ctx, JSValueConst this_val, int argc,
     JSValue creator = JS_NewObjectClass (ctx, instance->second.getCreatorClassId ());
 
     // setup the current script properties creator
-    JS_SetOpaque (creator, new OpaqueScriptProperties { .object = instance->second });
+    JS_SetOpaque (creator, new OpaqueScriptProperties { .object = instance->second, .defaults = JS_NewObject (ctx) });
 
     return creator;
 }
@@ -161,24 +227,42 @@ ScriptPropertiesObject::ScriptPropertiesObject (ScriptEngine& engine, Render::Wa
     // set properties
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "addSlider",
-	JS_NewCFunction (this->m_engine.getContext (), scriptpropertiescreator_add, "addSlider", 0), JS_PROP_ENUMERABLE
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), scriptpropertiescreator_add, "addSlider", 0, JS_CFUNC_generic_magic,
+	    SliderControl
+	),
+	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "addCheckbox",
-	JS_NewCFunction (this->m_engine.getContext (), scriptpropertiescreator_add, "addCheckbox", 0),
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), scriptpropertiescreator_add, "addCheckbox", 0, JS_CFUNC_generic_magic,
+	    CheckboxControl
+	),
 	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "addText",
-	JS_NewCFunction (this->m_engine.getContext (), scriptpropertiescreator_add, "addText", 0), JS_PROP_ENUMERABLE
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), scriptpropertiescreator_add, "addText", 0, JS_CFUNC_generic_magic, TextControl
+	),
+	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "addCombo",
-	JS_NewCFunction (this->m_engine.getContext (), scriptpropertiescreator_add, "addCombo", 0), JS_PROP_ENUMERABLE
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), scriptpropertiescreator_add, "addCombo", 0, JS_CFUNC_generic_magic,
+	    ComboControl
+	),
+	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "addColor",
-	JS_NewCFunction (this->m_engine.getContext (), scriptpropertiescreator_add, "addColor", 0), JS_PROP_ENUMERABLE
+	JS_NewCFunctionMagic (
+	    this->m_engine.getContext (), scriptpropertiescreator_add, "addColor", 0, JS_CFUNC_generic_magic,
+	    ColorControl
+	),
+	JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_creatorPrototype, "finish",
@@ -198,6 +282,7 @@ ScriptPropertiesObject::ScriptPropertiesObject (ScriptEngine& engine, Render::Wa
 }
 
 ScriptPropertiesObject::~ScriptPropertiesObject () {
+    scriptPropertiesObjectInstances.erase (m_instanceId);
     JS_FreeValue (this->m_engine.getContext (), this->m_creatorPrototype);
     JS_FreeValue (this->m_engine.getContext (), this->m_propertiesPrototype);
 }

@@ -1,18 +1,29 @@
 #include "CText.h"
+#include "Effects/EngineUniforms.h"
+
+#include "CImage.h"
+#include "TextLayout.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
 #include <map>
-#include <optional>
 #include <ranges>
+#include <utility>
 #include <vector>
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
+#include FT_MODULE_H
+#include FT_SIZES_H
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/component_wise.hpp>
+#include <glm/gtx/euler_angles.hpp>
+#undef GLM_ENABLE_EXPERIMENTAL
 
 #include "WallpaperEngine/Data/Model/DynamicValue.h"
 #include "WallpaperEngine/Data/Model/Object.h"
@@ -40,25 +51,97 @@ const char* kVertexShader = R"glsl(
 #version 330 core
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUV;
+layout(location = 2) in vec4 aCell;
 uniform mat4 uMVP;
+uniform mat4 uScreenMVP;
 out vec2 vUV;
+out vec3 vScreen;
+flat out vec4 vCell;
 void main() {
     vUV = aUV;
+    vCell = aCell;
+    vScreen = (uScreenMVP * vec4(aPos, 0.0, 1.0)).xyw;
     gl_Position = uMVP * vec4(aPos, 0.0, 1.0);
 }
 )glsl";
 
+// Distances are in pixels of Wallpaper Engine's 32 pixels per em fields, positive inside a glyph. The
+// coverage, outline and shadow follow its assets/shaders/font.frag, which reads them from an MSDF
 const char* kFragmentShader = R"glsl(
 #version 330 core
 in vec2 vUV;
+in vec3 vScreen;
+flat in vec4 vCell;
 uniform sampler2D uTexture;
 uniform vec4 uColor;
+uniform int uMode;
+uniform float uFieldRange;
+uniform float uFieldScale;
+uniform bvec3 uEffects;
+uniform vec4 uSizes;
+uniform vec3 uOutlineColor;
+uniform vec4 uShadow;
+uniform vec2 uShadowOffset;
 out vec4 FragColor;
+
+float distanceAt(vec2 texel) {
+    vec2 inCell = clamp(texel, vCell.xy + 0.5, vCell.zw - 0.5);
+    return (texture(uTexture, inCell / vec2(textureSize(uTexture, 0))).r - 128.0 / 255.0) * uFieldRange;
+}
+
+float coverage(float distance, float threshold, float radius) {
+    if (uEffects.y || uEffects.z) {
+        float halfWidth = max(radius, 0.5);
+        return smoothstep(-halfWidth, halfWidth, distance + threshold - 0.5);
+    }
+    return clamp(distance + threshold, 0.0, 1.0);
+}
+
+vec4 fieldColor() {
+    float outline = uSizes.x;
+    float blur = uSizes.y;
+    float distance = distanceAt(vUV);
+    if (!uEffects.y) {
+        // Without a blur the edge is one screen pixel wide, whatever the text's size and scale
+        vec2 texelsPerPixel = sqrt(dFdx(vUV) * dFdx(vUV) + dFdy(vUV) * dFdy(vUV)) / uFieldScale;
+        float pixels = max(0.5 * dot(vec2(uFieldRange), 1.0 / texelsPerPixel), 1.0) / uFieldRange;
+        distance *= pixels;
+        outline *= pixels;
+    }
+    float fill = coverage(distance, 0.5, blur);
+    vec4 glyph = uEffects.x
+        ? vec4(mix(uOutlineColor, uColor.rgb, fill), coverage(distance, 0.5 + outline, blur) * uColor.a)
+        : vec4(uColor.rgb, fill * uColor.a);
+    if (!uEffects.z) {
+        return glyph;
+    }
+    float edge = 0.5 + (uEffects.x ? uSizes.x : 0.0);
+    float shadow = coverage(distanceAt(vUV - uShadowOffset * uFieldScale), edge, uSizes.z);
+    shadow = clamp(uShadow.a * shadow, 0.0, 1.0) * uColor.a * (1.0 - glyph.a);
+    float alpha = glyph.a + shadow;
+    return vec4((glyph.rgb * glyph.a + uShadow.rgb * shadow) / max(alpha, 1e-6), alpha);
+}
+
 void main() {
-    float coverage = texture(uTexture, vUV).r;
-    FragColor = vec4(uColor.rgb, uColor.a * coverage);
+    if (uMode == 0) {
+        FragColor = uColor;
+    } else if (uMode == 1) {
+        FragColor = vec4(uColor.rgb, uColor.a * texture(uTexture, vUV).r);
+    } else if (uMode == 2) {
+        FragColor = fieldColor();
+    } else {
+        FragColor = vec4(texture(uTexture, vScreen.xy / vScreen.z * 0.5 + 0.5).rgb, 0.0);
+    }
 }
 )glsl";
+
+enum DrawMode { DrawMode_Background, DrawMode_Coverage, DrawMode_Field, DrawMode_Scene };
+
+// Wallpaper Engine's fields reach 12 of their pixels past a glyph. Ours have twice its resolution, as one
+// channel rounds sharp corners where its three do not
+constexpr int kFieldEmPixels = 64;
+constexpr float kFieldScale = kFieldEmPixels / kFieldPixelsPerEm;
+constexpr int kFieldSpread = static_cast<int> (12 * kFieldScale);
 
 GLuint compileShader (GLenum type, const char* source) {
     GLuint shader = glCreateShader (type);
@@ -83,18 +166,14 @@ CText::CText (Wallpapers::CScene& scene, const Text& text) :
     this->registerProperty ("color", *text.color->value);
     this->registerProperty ("alpha", *text.alpha->value);
     this->registerProperty ("origin", *text.origin->value);
+    this->registerProperty ("angles", *text.groupAngles->value);
     this->registerProperty ("scale", *text.scale->value);
     this->registerProperty ("visible", *text.visible->value);
     this->registerProperty ("pointSize", *text.pointSize->value);
     this->registerProperty ("text", *text.text->value);
-    this->registerProperty ("pointSize", *text.pointSize->value);
 }
 
 CText::~CText () {
-    if (m_layerHandle != Scripting::kInvalidLayerHandle) {
-	this->getScene ().getScriptEngine ().destroyLayer (m_layerHandle);
-	m_layerHandle = Scripting::kInvalidLayerHandle;
-    }
     if (m_vbo != 0) {
 	glDeleteBuffers (1, &m_vbo);
     }
@@ -106,6 +185,9 @@ CText::~CText () {
     }
     if (m_texture != 0) {
 	glDeleteTextures (1, &m_texture);
+    }
+    if (m_fieldTexture != 0) {
+	glDeleteTextures (1, &m_fieldTexture);
     }
     if (m_ftFace != nullptr) {
 	FT_Done_Face (m_ftFace);
@@ -132,23 +214,32 @@ void CText::setup () {
 	return;
     }
 
-    m_lastPixelSize = computeEffectivePixelSize ();
-    FT_Set_Pixel_Sizes (m_ftFace, 0, static_cast<FT_UInt> (m_lastPixelSize));
+    if (m_text.layer != nullptr) {
+	m_usesLayer = m_text.layer->colorBlendMode->value->getInt () > 0
+	    || std::ranges::any_of (m_text.layer->effects, [] (const auto& effect) {
+		   return effect->visible->value->getBool ();
+	       });
+    }
+
+    applyPointSize ();
+    m_usesFields = wantsFields ();
 
     buildShader ();
     // Scripted text may have an empty placeholder; use a single space so the
     // glyph texture has non-zero dimensions until the script produces a value.
     rebuildTextureFrom (text.empty () ? std::string (" ") : text);
 
-    if (scripted) {
-	initScriptLayer ();
-    }
+    m_valid = m_program != 0 && m_vao != 0;
 
-    m_valid = m_texture != 0 && m_program != 0 && m_vao != 0;
+    if (m_valid && m_usesLayer) {
+	fitLayer ();
+    }
 }
 
 bool CText::initFreeType () {
     if (FT_Init_FreeType (&m_ftLibrary) == 0) {
+	const FT_Int spread = kFieldSpread;
+	FT_Property_Set (m_ftLibrary, "bsdf", "spread", &spread);
 	return true;
     }
     sLog.error ("CText: FT_Init_FreeType failed for object ", m_text.name);
@@ -226,69 +317,20 @@ bool CText::loadSystemFont () {
     return true;
 }
 
-unsigned int CText::computeEffectivePixelSize () const {
-    const float sceneH = static_cast<float> (this->getScene ().getHeight ());
-    const float px = m_text.pointSize->value->getFloat () * (4.0f / 3.0f) * (sceneH / 1080.0f);
-    return std::max<unsigned int> (1u, static_cast<unsigned int> (std::min (px, 512.0f)));
-}
-
-void CText::initScriptLayer () {
-    const auto& script = m_text.text->value->getScriptSource ();
-
-    if (!script.has_value ()) {
-	return;
+bool CText::applyPointSize () {
+    // Wallpaper Engine rasterizes text at 300 DPI whatever the canvas size, and clamps the size
+    // (wallpaper64.exe 2.8.52, FUN_1401ac4e0 and FUN_1401a8bc0)
+    constexpr int kDpi = 300;
+    const float pointSize = std::clamp (m_text.pointSize->value->getFloat (), 1.0f, 256.0f);
+    if (pointSize == m_pointSize) {
+	return false;
     }
-
-    m_layerHandle = this->getScene ().getScriptEngine ().createLayerScript (
-	*script, m_text.text->value->getProperties (), m_text.text->value->getString ()
-    );
-
-    if (m_layerHandle == Scripting::kInvalidLayerHandle) {
-	sLog.error ("CText: createLayerScript failed for '", m_text.name, "'");
-    }
+    m_pointSize = pointSize;
+    FT_Set_Char_Size (m_ftFace, 0, static_cast<FT_F26Dot6> (pointSize * 64.0f), kDpi, kDpi);
+    return true;
 }
 
 namespace {
-uint32_t nextUtf8Codepoint (const std::string& text, size_t& offset) {
-    const auto lead = static_cast<uint8_t> (text[offset]);
-    int continuations;
-    uint32_t code;
-
-    if (lead < 0x80) {
-	continuations = 0;
-	code = lead;
-    } else if ((lead & 0xE0) == 0xC0) {
-	continuations = 1;
-	code = lead & 0x1Fu;
-    } else if ((lead & 0xF0) == 0xE0) {
-	continuations = 2;
-	code = lead & 0x0Fu;
-    } else if ((lead & 0xF8) == 0xF0) {
-	continuations = 3;
-	code = lead & 0x07u;
-    } else {
-	offset++;
-	return 0xFFFD;
-    }
-
-    if (offset + continuations >= text.size ()) {
-	offset++;
-	return 0xFFFD;
-    }
-
-    for (int i = 1; i <= continuations; i++) {
-	const auto cont = static_cast<uint8_t> (text[offset + i]);
-	if ((cont & 0xC0) != 0x80) {
-	    offset++;
-	    return 0xFFFD;
-	}
-	code = (code << 6) | (cont & 0x3Fu);
-    }
-
-    offset += continuations + 1;
-    return code;
-}
-
 glm::vec2 computeTextAlignmentOffset (
     const std::string& horizontalAlign, const std::string& verticalAlign, const glm::vec4& glyphBounds,
     const float ascender, const float descender, const float lineSpacing, const size_t lineCount
@@ -317,92 +359,145 @@ glm::vec2 computeTextAlignmentOffset (
 }
 } // namespace
 
+bool CText::wantsFields () const {
+    // Any font effect draws from the fields; bitmap fonts have no outlines to make them from
+    return FT_IS_SCALABLE (m_ftFace)
+	&& (m_text.msdf || m_text.outline->value->getBool () || m_text.blur->value->getBool ()
+	    || m_text.dropShadow->value->getBool ());
+}
+
 void CText::rebuildTextureFrom (const std::string& text) {
-    // Two-pass rasterization: first measure the bounding box, then rasterize
-    // every glyph into a single grayscale bitmap. Phase 1 renders one line -
-    // multi-line wrapping, alignment, and padding come with Phase 2.
+    // Lays the text out in rows, then rasterizes every glyph into a single grayscale bitmap, or places a
+    // quad per glyph that draws from its distance field.
     //
     // Safe to call repeatedly: GL handles (texture, VAO, VBO) are reused when
     // already allocated, so dynamic/scripted text can regenerate the glyph
     // bitmap every time the rendered string changes without leaking.
     FT_GlyphSlot slot = m_ftFace->glyph;
+    const auto load = [&] (const char32_t code, const FT_Int32 flags) {
+	return FT_Load_Char (m_ftFace, code == U'\t' ? U' ' : code, flags) == 0;
+    };
+    const auto advance = [&] { return static_cast<float> (slot->advance.x >> 6) + m_text.spacing.x; };
+    const auto measure = [&] (const char32_t code) -> GlyphExtent {
+	if (!load (code, FT_LOAD_DEFAULT)) {
+	    return { 0.0f, 0.0f };
+	}
+	const auto& metrics = slot->metrics;
+	return { advance (), static_cast<float> ((metrics.horiBearingX + metrics.width) >> 6) };
+    };
 
-    std::string effectiveText = text;
-    if (m_text.limitwidth && m_text.maxwidth > 0.0f) {
-	const auto advanceOf = [&] (const std::string& s) {
-	    int w = 0;
-	    for (size_t offset = 0; offset < s.size ();) {
-		const auto code = static_cast<FT_ULong> (nextUtf8Codepoint (s, offset));
-		if (FT_Load_Char (m_ftFace, code, FT_LOAD_DEFAULT) == 0) {
-		    w += static_cast<int> (slot->advance.x >> 6);
-		}
+    const std::u32string ellipsis = FT_Get_Char_Index (m_ftFace, U'\u2026') != 0 ? U"\u2026" : U"...";
+    const float maxWidth = m_text.limitwidth ? m_text.maxwidth : 0.0f;
+    const auto rows = layoutTextRows (
+	decodeUtf8 (text),
+	{ .maxWidth = maxWidth,
+	  .maxRows = m_text.limitrows ? static_cast<size_t> (std::max (m_text.maxrows, 0)) : 0,
+	  .ellipsis = m_text.limituseellipsis ? ellipsis : U"" },
+	measure
+    );
+
+    const auto& metrics = m_ftFace->size->metrics;
+    const float ascender = static_cast<float> (metrics.ascender >> 6);
+    const float descender = static_cast<float> (metrics.descender >> 6);
+    const float lineSpacing = static_cast<float> (metrics.height >> 6) + m_text.spacing.y;
+
+    // Ink bounds relative to the first row's pen start, y up. Accents and swashes reach past the font's own box
+    float left = 0.0f, right = 0.0f, top = ascender;
+    float bottom = ascender - static_cast<float> (rows.size ()) * lineSpacing;
+    std::vector<float> rowWidths, gaps;
+    for (size_t row = 0; row < rows.size (); row++) {
+	const float baseline = -static_cast<float> (row) * lineSpacing;
+	float pen = 0.0f, rowLeft = 0.0f, rowRight = 0.0f;
+	for (const char32_t code : rows[row].text) {
+	    if (!load (code, FT_LOAD_RENDER)) {
+		continue;
 	    }
-	    return w;
-	};
-	const auto maxW = static_cast<int> (m_text.maxwidth);
-	if (advanceOf (text) > maxW) {
-	    const std::string ellipsis = m_text.limituseellipsis ? "..." : "";
-	    const int budget = maxW - advanceOf (ellipsis);
-	    std::string cut;
-	    int cutW = 0;
-	    for (size_t offset = 0; offset < text.size ();) {
-		const size_t sequenceStart = offset;
-		const auto code = static_cast<FT_ULong> (nextUtf8Codepoint (text, offset));
-		if (FT_Load_Char (m_ftFace, code, FT_LOAD_DEFAULT) != 0) {
-		    continue;
-		}
-		const int adv = static_cast<int> (slot->advance.x >> 6);
-		if (cutW + adv > budget) {
-		    break;
-		}
-		cutW += adv;
-		cut.append (text, sequenceStart, offset - sequenceStart);
+	    const float glyphLeft = pen + static_cast<float> (slot->bitmap_left);
+	    const float glyphTop = baseline + static_cast<float> (slot->bitmap_top);
+	    rowLeft = std::min (rowLeft, glyphLeft);
+	    rowRight = std::max (rowRight, glyphLeft + static_cast<float> (slot->bitmap.width));
+	    top = std::max (top, glyphTop);
+	    bottom = std::min (bottom, glyphTop - static_cast<float> (slot->bitmap.rows));
+	    pen += advance ();
+	}
+	const float gap = m_text.blockalign ? justifyBlanks (rows[row], rowRight - rowLeft, maxWidth) : 0.0f;
+	if (gap != 0.0f) {
+	    rowRight = rowLeft + maxWidth;
+	}
+	gaps.push_back (gap);
+	rowWidths.push_back (rowRight - rowLeft);
+	left = std::min (left, rowLeft);
+	right = std::max (right, rowRight);
+    }
+    const float widest = *std::ranges::max_element (rowWidths);
+
+    // Padding only grows the background, and the room effects have around the text. It never moves the text
+    const glm::ivec2 padding
+	= m_text.opaquebackground || m_usesLayer ? glm::ivec2 (glm::clamp (m_text.padding, 0.0f, 512.0f)) : glm::ivec2 (0);
+    GLint maxTextureSize = 0;
+    glGetIntegerv (GL_MAX_TEXTURE_SIZE, &maxTextureSize);
+    const glm::ivec2 size = glm::clamp (
+	glm::ivec2 (glm::ceil (glm::vec2 (right - left, top - bottom))) + padding * 2, 1, maxTextureSize
+    );
+
+    std::vector<PlacedGlyph> glyphs;
+    for (size_t row = 0; row < rows.size (); row++) {
+	const float slack = widest - rowWidths[row];
+	const float indent = m_text.alignment == "right" ? slack
+	    : m_text.alignment == "left"                 ? 0.0f
+							 : std::floor (slack / 2.0f);
+	const float baseline = static_cast<float> (padding.y) + top + static_cast<float> (row) * lineSpacing;
+	float pen = static_cast<float> (padding.x) - left + indent;
+	for (const char32_t code : rows[row].text) {
+	    if (!load (code, FT_LOAD_DEFAULT)) {
+		continue;
 	    }
-	    effectiveText = cut + ellipsis;
+	    const bool blank = code == U' ' || code == U'\t';
+	    if (!blank) {
+		glyphs.push_back ({ code, { pen, baseline } });
+	    }
+	    pen += advance () + (blank ? gaps[row] : 0.0f);
 	}
     }
 
-    int penX = 0;
-    int maxAscent = 0;
-    int maxDescent = 0;
+    m_quadSize = glm::vec2 (size);
+    m_lastRenderedText = text;
 
-    for (size_t offset = 0; offset < effectiveText.size ();) {
-	const auto code = static_cast<FT_ULong> (nextUtf8Codepoint (effectiveText, offset));
-	if (FT_Load_Char (m_ftFace, code, FT_LOAD_RENDER) != 0) {
-	    continue;
-	}
-	penX += slot->advance.x >> 6;
-	maxAscent = std::max (maxAscent, slot->bitmap_top);
-	maxDescent = std::max (maxDescent, static_cast<int> (slot->bitmap.rows) - slot->bitmap_top);
+    const glm::vec2 aligned = computeTextAlignmentOffset (
+	m_text.alignment, m_text.verticalalign, { left, bottom, right, top }, ascender, descender, lineSpacing,
+	rows.size ()
+    );
+    m_alignOffset = { aligned.x, -aligned.y };
+
+    if (m_usesFields) {
+	uploadVertices (fieldVertices (glyphs));
+    } else {
+	rasterize (glyphs, size);
+	uploadVertices ({});
     }
+}
 
-    const int width = std::max (1, penX);
-    const int height = std::max (1, maxAscent + maxDescent);
-    std::vector<uint8_t> pixels (static_cast<size_t> (width) * height, 0);
+void CText::rasterize (const std::vector<PlacedGlyph>& glyphs, const glm::ivec2& size) {
+    FT_GlyphSlot slot = m_ftFace->glyph;
+    std::vector<uint8_t> pixels (static_cast<size_t> (size.x) * size.y, 0);
 
-    penX = 0;
-    for (size_t offset = 0; offset < effectiveText.size ();) {
-	const auto code = static_cast<FT_ULong> (nextUtf8Codepoint (effectiveText, offset));
+    for (const auto& [code, pen] : glyphs) {
 	if (FT_Load_Char (m_ftFace, code, FT_LOAD_RENDER) != 0) {
 	    continue;
 	}
-
 	const auto& bmp = slot->bitmap;
-	const int originX = penX + slot->bitmap_left;
-	const int originY = maxAscent - slot->bitmap_top;
-
-	for (unsigned int row = 0; row < bmp.rows; ++row) {
-	    for (unsigned int col = 0; col < bmp.width; ++col) {
-		const int dstX = originX + static_cast<int> (col);
-		const int dstY = originY + static_cast<int> (row);
-		if (dstX < 0 || dstX >= width || dstY < 0 || dstY >= height) {
+	const glm::ivec2 origin = glm::ivec2 (glm::round (pen)) + glm::ivec2 (slot->bitmap_left, -slot->bitmap_top);
+	for (int y = 0; y < static_cast<int> (bmp.rows); ++y) {
+	    for (int x = 0; x < static_cast<int> (bmp.width); ++x) {
+		const glm::ivec2 at = origin + glm::ivec2 (x, y);
+		if (at.x < 0 || at.x >= size.x || at.y < 0 || at.y >= size.y) {
 		    continue;
 		}
-		pixels[static_cast<size_t> (dstY) * width + dstX] = bmp.buffer[row * bmp.pitch + col];
+		// Slanted glyphs overlap their neighbour's box
+		auto& pixel = pixels[static_cast<size_t> (at.y) * size.x + at.x];
+		pixel = std::max (pixel, bmp.buffer[y * bmp.pitch + x]);
 	    }
 	}
-
-	penX += slot->advance.x >> 6;
     }
 
     const bool firstUpload = (m_texture == 0);
@@ -411,31 +506,101 @@ void CText::rebuildTextureFrom (const std::string& text) {
     }
     glBindTexture (GL_TEXTURE_2D, m_texture);
     glPixelStorei (GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D (GL_TEXTURE_2D, 0, GL_RED, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, pixels.data ());
+    glTexImage2D (GL_TEXTURE_2D, 0, GL_RED, size.x, size.y, 0, GL_RED, GL_UNSIGNED_BYTE, pixels.data ());
+    // Scenes scale text down a lot, which shimmers without mipmaps
+    glGenerateMipmap (GL_TEXTURE_2D);
     if (firstUpload) {
-	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
 	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
+}
 
-    m_textureSize = { width, height };
-    m_quadSize = { static_cast<float> (width), static_cast<float> (height) };
-    m_lastRenderedText = text;
+void CText::loadFields (const std::vector<PlacedGlyph>& glyphs) {
+    constexpr int kAtlasWidth = 1024;
+    FT_Size textSize = m_ftFace->size;
+    FT_Size fieldSize = nullptr;
+    if (FT_New_Size (m_ftFace, &fieldSize) != 0) {
+	return;
+    }
+    FT_Activate_Size (fieldSize);
+    FT_Set_Pixel_Sizes (m_ftFace, 0, kFieldEmPixels);
 
-    {
-	const float ascender = static_cast<float> (m_ftFace->size->metrics.ascender >> 6);
-	const float descender = static_cast<float> (m_ftFace->size->metrics.descender >> 6);
-	const float lineSpacing = static_cast<float> (m_ftFace->size->metrics.height >> 6);
-	const glm::vec4 glyphBounds
-	    = { 0.0f, static_cast<float> (-maxDescent), static_cast<float> (width), static_cast<float> (maxAscent) };
-	const glm::vec2 aligned = computeTextAlignmentOffset (
-	    m_text.alignment, m_text.verticalalign, glyphBounds, ascender, descender, lineSpacing, 1
-	);
-	m_alignOffset = { aligned.x, -aligned.y };
+    bool added = false;
+    for (const auto& glyph : glyphs) {
+	if (m_fields.contains (glyph.code)) {
+	    continue;
+	}
+	auto& field = m_fields[glyph.code];
+	FT_GlyphSlot slot = m_ftFace->glyph;
+	// From the rendered glyph: FreeType is ten times slower from the outline, and wrong where contours overlap
+	if (FT_Load_Char (m_ftFace, glyph.code, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP | FT_LOAD_RENDER) != 0
+	    || FT_Render_Glyph (slot, FT_RENDER_MODE_SDF) != 0) {
+	    continue;
+	}
+	const auto& bmp = slot->bitmap;
+	const glm::ivec2 size (bmp.width, bmp.rows);
+	if (size.x == 0 || size.y == 0 || size.x > kAtlasWidth) {
+	    continue;
+	}
+	if (m_fieldShelf.x + size.x > kAtlasWidth) {
+	    m_fieldShelf = { 0, m_fieldShelf.y + m_fieldShelfHeight };
+	    m_fieldShelfHeight = 0;
+	}
+	m_fieldShelfHeight = std::max (m_fieldShelfHeight, size.y);
+	m_fieldPixels.resize (static_cast<size_t> (kAtlasWidth) * (m_fieldShelf.y + m_fieldShelfHeight), 0);
+	for (int y = 0; y < size.y; y++) {
+	    std::copy_n (
+		bmp.buffer + y * bmp.pitch, size.x,
+		m_fieldPixels.data () + static_cast<size_t> (m_fieldShelf.y + y) * kAtlasWidth + m_fieldShelf.x
+	    );
+	}
+	field = { .cell = glm::vec4 (m_fieldShelf, m_fieldShelf + size),
+		  .bearing = { slot->bitmap_left, -slot->bitmap_top } };
+	m_fieldShelf.x += size.x;
+	added = true;
     }
 
-    uploadQuadVertices ();
+    FT_Activate_Size (textSize);
+    FT_Done_Size (fieldSize);
+
+    if (!added) {
+	return;
+    }
+    if (m_fieldTexture == 0) {
+	glGenTextures (1, &m_fieldTexture);
+    }
+    glBindTexture (GL_TEXTURE_2D, m_fieldTexture);
+    glPixelStorei (GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D (
+	GL_TEXTURE_2D, 0, GL_RED, kAtlasWidth, static_cast<GLsizei> (m_fieldPixels.size () / kAtlasWidth), 0, GL_RED,
+	GL_UNSIGNED_BYTE, m_fieldPixels.data ()
+    );
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+}
+
+std::vector<CText::Vertex> CText::fieldVertices (const std::vector<PlacedGlyph>& glyphs) {
+    loadFields (glyphs);
+
+    const float scale = static_cast<float> (m_ftFace->size->metrics.y_ppem) / kFieldEmPixels;
+    const glm::vec2 corner = m_alignOffset - m_quadSize * 0.5f;
+    std::vector<Vertex> vertices;
+    vertices.reserve (glyphs.size () * 6);
+    for (const auto& glyph : glyphs) {
+	const auto& [cell, bearing] = m_fields[glyph.code];
+	const glm::vec2 size (cell.z - cell.x, cell.w - cell.y);
+	if (size.x <= 0.0f) {
+	    continue;
+	}
+	for (const glm::vec2 at : { glm::vec2 (0, 0), { 1, 0 }, { 1, 1 }, { 0, 0 }, { 1, 1 }, { 0, 1 } }) {
+	    vertices.push_back ({ .position = corner + glyph.pen + (bearing + at * size) * scale,
+				  .uv = glm::vec2 (cell) + at * size,
+				  .cell = cell });
+	}
+    }
+    return vertices;
 }
 
 void CText::buildShader () {
@@ -471,25 +636,35 @@ void CText::buildShader () {
 
     m_uMVP = glGetUniformLocation (m_program, "uMVP");
     m_uColor = glGetUniformLocation (m_program, "uColor");
-    m_uTexture = glGetUniformLocation (m_program, "uTexture");
+    m_uScreenMVP = glGetUniformLocation (m_program, "uScreenMVP");
+    m_uMode = glGetUniformLocation (m_program, "uMode");
+    m_uEffects = glGetUniformLocation (m_program, "uEffects");
+    m_uSizes = glGetUniformLocation (m_program, "uSizes");
+    m_uOutlineColor = glGetUniformLocation (m_program, "uOutlineColor");
+    m_uShadow = glGetUniformLocation (m_program, "uShadow");
+    m_uShadowOffset = glGetUniformLocation (m_program, "uShadowOffset");
+
+    glUseProgram (m_program);
+    glUniform1i (glGetUniformLocation (m_program, "uTexture"), 0);
+    glUniform1f (glGetUniformLocation (m_program, "uFieldRange"), 2.0f * kFieldSpread / kFieldScale);
+    glUniform1f (glGetUniformLocation (m_program, "uFieldScale"), kFieldScale);
 }
 
-void CText::uploadQuadVertices () {
+void CText::uploadVertices (const std::vector<Vertex>& fields) {
     // Quad centered at the origin, sized in pixels. Scene-space placement is
     // done via the model matrix using the object's origin/scale. VBO contents
     // are re-uploaded whenever the glyph bitmap is rebuilt so the quad always
     // matches the current texture dimensions.
-    const float hx = m_quadSize.x * 0.5f;
-    const float hy = m_quadSize.y * 0.5f;
-    const float ox = m_alignOffset.x;
-    const float oy = m_alignOffset.y;
+    //
     // With vflip=true (Wayland/GLFW), GL y- = screen top. So the quad bottom (y=-hy,
     // lower GL y) appears at screen top. UV.v=0 here = FT glyph top -> shows at screen top
-    const float verts[] = {
-	// pos        // uv
-	-hx + ox, -hy + oy, 0.0f, 0.0f, hx + ox, -hy + oy, 1.0f, 0.0f, hx + ox,  hy + oy, 1.0f, 1.0f,
-	-hx + ox, -hy + oy, 0.0f, 0.0f, hx + ox, hy + oy,  1.0f, 1.0f, -hx + ox, hy + oy, 0.0f, 1.0f,
-    };
+    std::vector<Vertex> vertices;
+    vertices.reserve (6 + fields.size ());
+    for (const glm::vec2 at : { glm::vec2 (0, 0), { 1, 0 }, { 1, 1 }, { 0, 0 }, { 1, 1 }, { 0, 1 } }) {
+	vertices.push_back ({ .position = m_alignOffset + (at - 0.5f) * m_quadSize, .uv = at, .cell = {} });
+    }
+    vertices.insert (vertices.end (), fields.begin (), fields.end ());
+    m_fieldVertexCount = static_cast<GLsizei> (fields.size ());
 
     const bool firstUpload = (m_vao == 0);
     if (firstUpload) {
@@ -498,23 +673,164 @@ void CText::uploadQuadVertices () {
     }
     glBindVertexArray (m_vao);
     glBindBuffer (GL_ARRAY_BUFFER, m_vbo);
-    glBufferData (GL_ARRAY_BUFFER, sizeof (verts), verts, GL_DYNAMIC_DRAW);
+    glBufferData (
+	GL_ARRAY_BUFFER, static_cast<GLsizeiptr> (vertices.size () * sizeof (Vertex)), vertices.data (), GL_DYNAMIC_DRAW
+    );
     if (firstUpload) {
-	glEnableVertexAttribArray (0);
-	glVertexAttribPointer (0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof (float), reinterpret_cast<void*> (0));
-	glEnableVertexAttribArray (1);
-	glVertexAttribPointer (
-	    1, 2, GL_FLOAT, GL_FALSE, 4 * sizeof (float), reinterpret_cast<void*> (2 * sizeof (float))
-	);
+	const auto attribute = [] (const GLuint index, const GLint components, const size_t offset) {
+	    glEnableVertexAttribArray (index);
+	    glVertexAttribPointer (
+		index, components, GL_FLOAT, GL_FALSE, sizeof (Vertex), reinterpret_cast<void*> (offset)
+	    );
+	};
+	attribute (0, 2, offsetof (Vertex, position));
+	attribute (1, 2, offsetof (Vertex, uv));
+	attribute (2, 4, offsetof (Vertex, cell));
     }
     glBindVertexArray (0);
+}
+
+void CText::draw (const glm::mat4& mvp) const {
+    // RGB timelines produce a vec3. Its zero padding is not an alpha channel.
+    const auto& tint = *m_text.color->value;
+    const glm::vec4 color = tint.getType () == WallpaperEngine::Data::Model::DynamicValue::Vec3
+	? glm::vec4 (tint.getVec3 (), 1.0f)
+	: tint.getVec4 ();
+    const float alpha = m_text.alpha->value->getFloat ();
+
+    glUseProgram (m_program);
+    glUniformMatrix4fv (m_uMVP, 1, GL_FALSE, glm::value_ptr (mvp));
+    glActiveTexture (GL_TEXTURE0);
+    glBindVertexArray (m_vao);
+
+    if (m_text.opaquebackground && !m_usesLayer) {
+	const glm::vec3 background = m_text.backgroundcolor->value->getVec3 ();
+	glUniform4f (m_uColor, background.r, background.g, background.b, alpha);
+	glUniform1i (m_uMode, DrawMode_Background);
+	glDrawArrays (GL_TRIANGLES, 0, 6);
+    }
+
+    glUniform4f (m_uColor, color.r, color.g, color.b, color.a * alpha);
+    if (m_usesFields) {
+	const bool outline = m_text.outline->value->getBool ();
+	const bool blur = m_text.blur->value->getBool ();
+	const bool shadow = m_text.dropShadow->value->getBool ();
+	const auto sizes = fitFontEffects (
+	    { .outline = outline ? std::max (m_text.outlineThickness->value->getFloat (), 1.0f) : 0.0f,
+	      .blur = blur ? std::max (m_text.blurSize->value->getFloat (), 0.01f) : 0.0f,
+	      .shadow = shadow ? std::max (m_text.dropShadowSize->value->getFloat (), 0.01f) : 0.0f,
+	      .shadowOffset = m_text.dropShadowOffset->value->getVec2 () },
+	    static_cast<float> (m_ftFace->size->metrics.y_ppem)
+	);
+	const glm::vec3 outlineColor = m_text.outlineColor->value->getVec3 ();
+	const glm::vec4 shadowColor (
+	    m_text.dropShadowColor->value->getVec3 (), m_text.dropShadowOpacity->value->getFloat ()
+	);
+	glUniform3i (m_uEffects, outline, blur, shadow);
+	glUniform4f (m_uSizes, sizes.outline, sizes.blur, sizes.shadow, 0.0f);
+	glUniform3fv (m_uOutlineColor, 1, glm::value_ptr (outlineColor));
+	glUniform4fv (m_uShadow, 1, glm::value_ptr (shadowColor));
+	glUniform2fv (m_uShadowOffset, 1, glm::value_ptr (sizes.shadowOffset));
+	glUniform1i (m_uMode, DrawMode_Field);
+	glBindTexture (GL_TEXTURE_2D, m_fieldTexture);
+	glDrawArrays (GL_TRIANGLES, 6, m_fieldVertexCount);
+    } else {
+	glUniform1i (m_uMode, DrawMode_Coverage);
+	glBindTexture (GL_TEXTURE_2D, m_texture);
+	glDrawArrays (GL_TRIANGLES, 0, 6);
+    }
+    glBindVertexArray (0);
+}
+
+void CText::fitLayer () {
+    glm::vec2 size = m_quadSize;
+    if (m_layerFBO != nullptr) {
+	// The text is stretched over the whole layer, so effects measured in pixels need it to be about its size.
+	// Text that blinks keeps its layer, and so does one other layers read, as they hold on to its FBOs
+	const glm::vec2 fill = size / glm::vec2 (m_layerFBO->getRealWidth (), m_layerFBO->getRealHeight ());
+	const bool blank = m_lastRenderedText.find_first_not_of (" \t\n") == std::string::npos;
+	if (blank || getScene ().isCompositeShared (getId ())
+	    || (glm::compMax (fill) <= 1.0f && glm::compMin (fill) >= 0.75f)) {
+	    return;
+	}
+	// Rebuilding the effects is slow, so text that changes gets some room to grow into
+	GLint maxTextureSize = 0;
+	glGetIntegerv (GL_MAX_TEXTURE_SIZE, &maxTextureSize);
+	size = glm::min (glm::ceil (size * 1.125f), glm::vec2 (maxTextureSize));
+    }
+
+    auto& image = *m_text.layer;
+    m_layer.reset ();
+    m_layerFBO = getScene ().create (
+	image.model->material->passes.front ()->textures.at (0),
+	getScene ().isHdrBloom () ? TextureFormat_RGBA16161616f : TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0f,
+	size, size
+    );
+    image.size = size;
+    image.visible->value->update (m_text.visible->value->getBool (), DynamicValue::UpdateSource::Animation);
+    image.scale->value->update (m_text.scale->value->getVec3 (), DynamicValue::UpdateSource::Animation);
+    m_layer = std::make_unique<CImage> (getScene (), image);
+    m_layer->setup ();
+}
+
+void CText::drawLayer (const glm::mat4& mvp, const ResolvedTransform& transform) {
+    fitLayer ();
+
+    glBindFramebuffer (GL_FRAMEBUFFER, m_layerFBO->getFramebuffer ());
+    glViewport (
+	0, 0, static_cast<GLsizei> (m_layerFBO->getRealWidth ()), static_cast<GLsizei> (m_layerFBO->getRealHeight ())
+    );
+    glColorMask (true, true, true, true);
+
+    const glm::vec2 corner = m_alignOffset - m_quadSize * 0.5f;
+    const glm::mat4 toLayer
+	= glm::ortho (corner.x, corner.x + m_quadSize.x, corner.y, corner.y + m_quadSize.y, -1.0f, 1.0f);
+
+    // Like Wallpaper Engine (FUN_140253d10), start from the background, or else from what is behind the text,
+    // see-through: effects that spread the text's edge mix it with that instead of black
+    if (m_text.opaquebackground) {
+	const glm::vec4 background (m_text.backgroundcolor->value->getVec3 (), m_text.alpha->value->getFloat ());
+	glClearBufferfv (GL_COLOR, 0, glm::value_ptr (background));
+    } else {
+	glDisable (GL_BLEND);
+	glUseProgram (m_program);
+	glUniformMatrix4fv (m_uMVP, 1, GL_FALSE, glm::value_ptr (toLayer));
+	glUniformMatrix4fv (m_uScreenMVP, 1, GL_FALSE, glm::value_ptr (mvp));
+	glUniform1i (m_uMode, DrawMode_Scene);
+	glActiveTexture (GL_TEXTURE0);
+	glBindTexture (GL_TEXTURE_2D, getScene ().getActiveRenderTarget ()->getTextureID (0));
+	glBindVertexArray (m_vao);
+	glDrawArrays (GL_TRIANGLES, 0, 6);
+    }
+
+    glEnable (GL_BLEND);
+    // The same blending again when the image draws the layer (0x140099eb0, 0x140254660), so see-through text
+    // gets fainter with an effect there too
+    glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    draw (toLayer);
+
+    auto& image = *m_text.layer;
+    image.size = m_quadSize;
+    image.scale->value->update (transform.scale, DynamicValue::UpdateSource::Animation);
+    glm::vec3 angles;
+    glm::extractEulerAngleZYX (glm::mat4 (transform.rotation), angles.z, angles.y, angles.x);
+    image.angles->value->update (angles, DynamicValue::UpdateSource::Animation);
+    // the image is placed by its center, in canvas pixels with y up
+    image.origin->value->update (
+	transform.origin
+	    + transform.rotation
+		* glm::vec3 (m_alignOffset.x * transform.scale.x, -m_alignOffset.y * transform.scale.y, 0.0f),
+	DynamicValue::UpdateSource::Animation
+    );
+    m_layer->render ();
 }
 
 void CText::render () {
     if (!m_valid) {
 	return;
     }
-    if (!m_text.visible->value->getBool ()) {
+    // Other layers can read the layer of a hidden text
+    if (!m_text.visible->value->getBool () && !(m_usesLayer && getScene ().isCompositeShared (getId ()))) {
 	return;
     }
 
@@ -522,50 +838,18 @@ void CText::render () {
     std::string str = "Text " + this->getObject ().name + " (" + std::to_string (this->getObject ().id) + ")";
     glPushDebugGroup (GL_DEBUG_SOURCE_APPLICATION, 0, -1, str.c_str ());
 #endif /* DEBUG */
-    std::string renderedText = m_lastRenderedText;
-    if (m_layerHandle != Scripting::kInvalidLayerHandle) {
-	auto& se = this->getScene ().getScriptEngine ();
-	se.tickLayer (
-	    m_layerHandle, static_cast<double> (getScene ().getTime ()),
-	    static_cast<double> (getScene ().getDeltaTime ()), static_cast<double> (getScene ().getFps ())
-	);
-	const std::string current = se.layerText (m_layerHandle);
-	renderedText = current.empty () ? std::string (" ") : current;
-    }
+    // The property module has already run this frame, just like color and alpha.
+    const auto& current = m_text.text->value->getString ();
+    const std::string renderedText = current.empty () ? " " : current;
 
-    const unsigned int pixelSize = computeEffectivePixelSize ();
-    if (pixelSize != m_lastPixelSize) {
-	m_lastPixelSize = pixelSize;
-	FT_Set_Pixel_Sizes (m_ftFace, 0, static_cast<FT_UInt> (m_lastPixelSize));
-	rebuildTextureFrom (renderedText);
-    } else if (renderedText != m_lastRenderedText) {
+    const bool resized = applyPointSize ();
+    const bool usedFields = std::exchange (m_usesFields, wantsFields ());
+    if (resized || usedFields != m_usesFields || renderedText != m_lastRenderedText) {
 	rebuildTextureFrom (renderedText);
     }
 
-    const glm::vec4 color = m_text.color->value->getVec4 ();
-    const float alpha = m_text.alpha->value->getFloat ();
-    const glm::vec3 scale = m_text.scale->value->getVec3 ();
-
-    glm::vec3 origin = m_text.origin->value->getVec3 ();
-    {
-	std::optional<int> parentId = m_text.parent;
-	for (int depth = 0; parentId.has_value () && depth < 8; depth++) {
-	    const auto parent = std::ranges::find_if (this->getScene ().getScene ().objects, [&] (const auto& o) {
-		return o->id == *parentId;
-	    });
-	    if (parent == this->getScene ().getScene ().objects.end ()) {
-		break;
-	    }
-	    const glm::vec3 pOrigin = (*parent)->origin->value->getVec3 ();
-	    const glm::vec3 pScale = (*parent)->groupScale->value->getVec3 ();
-	    const float pAngle = (*parent)->groupAngles->value->getVec3 ().z;
-	    const float c = std::cos (pAngle), sn = std::sin (pAngle);
-	    const glm::vec2 scaled = { origin.x * pScale.x, origin.y * pScale.y };
-	    origin = { pOrigin.x + scaled.x * c - scaled.y * sn, pOrigin.y + scaled.x * sn + scaled.y * c,
-		       pOrigin.z + origin.z };
-	    parentId = (*parent)->parent;
-	}
-    }
+    const auto transform = resolveTransform (m_text);
+    glm::vec3 origin = transform.origin;
 
     static const bool s_textDump = getenv ("LWE_LIGHTDUMP") != nullptr;
     static int s_textDumpCount = 0;
@@ -581,6 +865,15 @@ void CText::render () {
     // The canvas, not the camera's view: zoom narrows the view, and the origin is in canvas pixels
     const float scene_w = static_cast<float> (getScene ().getWidth ());
     const float scene_h = static_cast<float> (getScene ().getHeight ());
+    {
+	const auto uvs = getScene ().getState ().getTextureUVs ();
+	const auto [vtop, vbottom] = std::minmax (uvs.vstart, uvs.vend);
+	const glm::vec4 cropped = glm::max (
+	    glm::vec4 { uvs.ustart * scene_w, vtop * scene_h, (1.0f - uvs.uend) * scene_w, (1.0f - vbottom) * scene_h },
+	    0.0f
+	);
+	origin += glm::vec3 (screenAnchorOffset (m_text.anchor, cropped), 0.0f);
+    }
     const glm::vec3 gl_origin = {
 	origin.x - scene_w * 0.5f,
 	scene_h * 0.5f - origin.y,
@@ -588,35 +881,30 @@ void CText::render () {
     };
 
     glm::mat4 model = glm::translate (glm::mat4 (1.0f), gl_origin);
-    model = glm::scale (model, scale);
-
-    const auto& cam = getScene ().getCamera ();
-    const glm::mat4 view = cam.isOrthogonal () ? cam.getLookAt () : glm::mat4 (1.0f);
-    const glm::mat4 mvp = cam.getScreenProjection () * view * model;
+    model *= Effects::EngineUniforms::rotationAbout (glm::vec3 (0.0f), transform.rotation);
+    model = glm::scale (model, transform.scale);
+    const glm::mat4 mvp = layerProjection (m_text.perspective) * model;
 
     glDisable (GL_DEPTH_TEST);
     glDisable (GL_CULL_FACE);
-    const auto& sceneFBO = *this->getScene ().getFBO ();
-    glBindFramebuffer (GL_FRAMEBUFFER, sceneFBO.getFramebuffer ());
+    if (m_usesLayer) {
+	drawLayer (mvp, { origin, transform.scale, transform.rotation });
+#if !NDEBUG
+	glPopDebugGroup ();
+#endif /* DEBUG */
+	return;
+    }
+    const auto sceneFBO = this->getScene ().getActiveRenderTarget ();
+    glBindFramebuffer (GL_FRAMEBUFFER, sceneFBO->getFramebuffer ());
     glViewport (
-	0, 0, static_cast<GLsizei> (sceneFBO.getRealWidth ()), static_cast<GLsizei> (sceneFBO.getRealHeight ())
+	0, 0, static_cast<GLsizei> (sceneFBO->getRealWidth ()), static_cast<GLsizei> (sceneFBO->getRealHeight ())
     );
-    glColorMask (true, true, true, false);
+    glColorMask (true, true, true, this->getScene ().isRenderingToComposition ());
 
     glEnable (GL_BLEND);
     glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    glUseProgram (m_program);
-    glUniformMatrix4fv (m_uMVP, 1, GL_FALSE, glm::value_ptr (mvp));
-    glUniform4f (m_uColor, color.r, color.g, color.b, color.a * alpha);
-
-    glActiveTexture (GL_TEXTURE0);
-    glBindTexture (GL_TEXTURE_2D, m_texture);
-    glUniform1i (m_uTexture, 0);
-
-    glBindVertexArray (m_vao);
-    glDrawArrays (GL_TRIANGLES, 0, 6);
-    glBindVertexArray (0);
+    draw (mvp);
 #if !NDEBUG
     glPopDebugGroup ();
 #endif /* DEBUG */
