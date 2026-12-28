@@ -15,10 +15,8 @@ export interface Status {
   audio_processing: boolean;
   speed: number;
   fps: number;
-  pid: number;
-  frames: number;
   manual_pause: boolean;
-  current: { id: string; title: string };
+  current: { id: string };
 }
 
 export interface Reply {
@@ -27,7 +25,7 @@ export interface Reply {
   result?: unknown;
 }
 
-const until = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
+export const until = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     const value = await read();
@@ -53,7 +51,7 @@ export class Engine {
   private waiting = new Map<number, (reply: Reply) => void>();
 
   private constructor(
-    readonly dir: string,
+    private readonly dir: string,
     private readonly env: Record<string, string>,
     private readonly sway: ChildProcess,
   ) {}
