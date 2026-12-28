@@ -1,9 +1,8 @@
 /** What decodes and draws, and what happens when it fails, on a computer without a graphics card. */
 import { expect, setDefaultTimeout, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { PNG } from "pngjs";
-import { Engine, SCREENS, until } from "./engine.ts";
+import { Engine, preload, SCREENS, until } from "./engine.ts";
 
 setDefaultTimeout(60_000);
 
@@ -62,9 +61,8 @@ for (const [when, paused] of [["while it draws", false], ["while everything is p
   test(`a video plays again after the driver lost its context ${when}`, async () => {
     const env = { LD_PRELOAD: "", LOSE_CONTEXT: "" };
     const engine = await Engine.open((dir) => {
-      env.LD_PRELOAD = join(dir, "lose-context.so");
+      env.LD_PRELOAD = preload(dir, "lose-context");
       env.LOSE_CONTEXT = join(dir, "lose-context");
-      execFileSync("cc", ["-shared", "-fPIC", join(import.meta.dir, "lose-context.c"), "-ldl", "-o", env.LD_PRELOAD]);
     }, env);
     try {
       expect(await engine.send("show", { id: "mp4" })).toMatchObject({ ok: true });

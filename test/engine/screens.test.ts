@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
-import { COUNT_PICTURES, Engine, SCREENS, type ScreenName, until } from "./engine.ts";
+import { COUNT_PICTURES, Engine, preload, SCREENS, type ScreenName, until } from "./engine.ts";
 
 const [ONE, TWO] = SCREENS;
 let engine: Engine;
@@ -159,6 +159,92 @@ test("a screen that was away gets its own wallpaper back", async () => {
   await plays(TWO);
   expect(await screen(TWO)).toMatchObject({ id: "mp4", volume: 9 });
   expect(await screen(ONE)).toMatchObject({ id: "gif", volume: 20 });
+});
+
+/** Waits until the engine has read one more of these events, which its log has with `COUNT_PICTURES`. */
+const hears = async (event: RegExp, change: () => Promise<void>) => {
+  const before = engine.logged(event);
+  await change();
+  await until(`${event}`, () => engine.logged(event) > before || undefined);
+};
+
+for (const names of [[TWO], SCREENS] as const) {
+  test(`what changes on ${names.length} released screens is there when they come back`, async () => {
+    await open(undefined, COUNT_PICTURES, () => names.flatMap((name) => ["--screen-root", name]));
+    await ok("show", { id: "gif" });
+    await plays(TWO);
+
+    await ok("release-outputs");
+    const surfaces = () => engine.logged(/-> zwlr_layer_shell_v1[@#]\d+\.get_layer_surface\(/g);
+    const made = surfaces();
+    await hears(/ wl_output[@#]\d+\.done\(/g, () => engine.configureScreen(TWO, "resolution", "320x240"));
+    await ok("ping");
+    expect(surfaces()).toBe(made);
+    await ok("acquire-outputs");
+    for (const name of names) await plays(name);
+
+    await ok("release-outputs");
+    await hears(/Wayland output global removed/g, () => engine.plug(TWO, false));
+    // with no screen left there is nothing to bring back, and the next try does
+    if (names.length === 1) expect(await engine.send("acquire-outputs")).toMatchObject({ ok: false });
+    await hears(/ wl_output[@#]\d+\.done\(/g, () => engine.plug(TWO, true));
+    await ok("ping");
+    await ok("acquire-outputs");
+    for (const name of names) await plays(name);
+  });
+}
+
+test("a screen that was unplugged when the others came back gets its wallpaper when it returns", async () => {
+  await open();
+  await ok("show", { id: "gif" });
+  await ok("release-outputs");
+  await engine.plug(TWO, false);
+  await until("the screen to go", () => engine.logged(/Wayland output global removed/g) > 0 || undefined);
+  await ok("acquire-outputs");
+  await plays(ONE);
+  await engine.plug(TWO, true);
+  await connected(true);
+  await plays(TWO);
+});
+
+test("OpenGL is let go in order when a screen goes and when the engine stops", async () => {
+  const env = { LD_PRELOAD: "", STRICT_EGL: "" };
+  await open((dir) => {
+    env.LD_PRELOAD = preload(dir, "strict-egl");
+    env.STRICT_EGL = join(dir, "strict-egl");
+  }, env);
+  const faults = () => (existsSync(env.STRICT_EGL) ? readFileSync(env.STRICT_EGL, "utf8") : "");
+  // a photo beside a video gives up its half of OpenGL, and what is copied for a transition goes with its screen
+  await ok("show", { id: "gif" });
+  await ok("show", { path: engine.file("photo.jpg"), screens: [TWO] });
+  await plays(ONE);
+  await ok("show", { id: "mp4", transition: LONG });
+  await plays(TWO);
+  await engine.plug(TWO, false);
+  await connected(false);
+  await engine.plug(TWO, true);
+  await connected(true);
+  await ok("release-outputs");
+  await ok("acquire-outputs");
+  await plays(ONE);
+  await plays(TWO);
+  expect(await engine.terminate()).toEqual({ code: 0, signal: null });
+  expect(faults()).toBe("");
+});
+
+test("a restart keeps how sound is smoothed, within what can be set", async () => {
+  let dir = "";
+  await open((folder) => void (dir = folder));
+  const smooth = async () => ((await engine.status()) as unknown as { audio_smooth: number }).audio_smooth;
+  await ok("set-tuning", { audio_smooth: 250 });
+  await engine.restart();
+  expect(await smooth()).toBe(250);
+  await engine.restart(async () => {
+    const file = join(dir, "state/lwe/engine/engine-state.json");
+    const state = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...state, tuning: { ...state.tuning, audio_smooth: 9999 } }));
+  });
+  expect(await smooth()).toBe(500);
 });
 
 for (const [why, { pause, resume }] of Object.entries(PAUSES)) {

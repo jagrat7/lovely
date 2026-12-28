@@ -82,6 +82,10 @@ bool WebInstance::open () {
 }
 
 void WebInstance::close () {
+    if (this->m_renderHandler != nullptr) {
+	this->m_renderHandler->detach ();
+    }
+
     if (this->m_browser != nullptr) {
 	this->m_browser->GetHost ()->CloseBrowser (true);
 	this->m_browser = nullptr;
