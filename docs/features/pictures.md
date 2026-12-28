@@ -13,7 +13,7 @@ then costs next to nothing.
 | A still picture is drawn once, without OpenGL | `pictures.test.ts` |
 | An SVG is sharp at any zoom, and can't load other files or anything from the network | `pictures.test.ts` |
 | A plain color fills a screen | `pictures.test.ts` |
-| The padding color fills what any wallpaper leaves empty | `pictures.test.ts` |
+| The padding color fills what any wallpaper leaves empty, and shows behind see-through parts of a picture | `pictures.test.ts` |
 | `nearest` keeps the pixels of pixel art sharp | `pictures.test.ts` |
 | A broken, huge or missing file is refused, and the old wallpaper stays | `engine.tear.ts`, `test/fuzz` |
 
@@ -57,7 +57,7 @@ tools/verify.ts stop
 ```
 
 - The `photo` and `rotated` pictures all show the four quarters as `still` does.
-- `see-through.svg` shows its shapes on black.
+- `see-through.svg` shows its shapes on black, or on `padding_color` when given.
 - `frames` of `moving.avif` grows.
 
 Colors and sharp pixels, on a tall screen so there is room left around a picture:
