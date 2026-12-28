@@ -62,7 +62,7 @@ If something looks wrong, run `status`, then read `engine.log` and `sway.log` in
 - The commands you ran, and the lines of `status` that show the result.
 - The pictures, with their paths, and what you saw in them.
 - Memory before and after, if you could have changed it. Compare like with like: same screens,
-  same wallpaper, same wait.
+  same wallpaper, same wait, and no second engine, which would share the libraries' part.
 - What you could not check. This setup draws on the processor and plays no sound, so it says
   nothing about graphics card memory, speed on a real card, video decoding on the card, sound, or
   desktops other than sway.
