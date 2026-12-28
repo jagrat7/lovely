@@ -312,9 +312,7 @@ WaylandOpenGLDriver::WaylandOpenGLDriver (ApplicationContext& context, Wallpaper
     VideoDriver (app, m_mouseInput), m_output (context, *this), m_requestedExit (false), m_frameCounter (0),
     m_context (context), m_mouseInput (*this) {
     initWaylandRegistry ();
-    initEGL ();
     setupOutputLayerSurfaces ();
-    initGLEW ();
 }
 
 void WaylandOpenGLDriver::initWaylandRegistry () {
@@ -419,8 +417,6 @@ void WaylandOpenGLDriver::onOutputAnnounced (Output::WaylandOutputViewport* view
     viewport->setupLS ();
     this->getOutput ().reset ();
     this->getApp ().screensChanged ();
-    // prime the frame-callback chain for the new surface; the keepalive is the backstop
-    this->getApp ().update (viewport);
 }
 
 void WaylandOpenGLDriver::setupOutputLayerSurfaces () {
@@ -483,15 +479,7 @@ WaylandOpenGLDriver::~WaylandOpenGLDriver () {
 	}
     }
 
-    // stop EGL
-    eglMakeCurrent (EGL_NO_DISPLAY, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-
-    if (m_eglContext.context != EGL_NO_CONTEXT) {
-	eglDestroyContext (m_eglContext.display, m_eglContext.context);
-    }
-
-    eglTerminate (m_eglContext.display);
-    eglReleaseThread ();
+    this->releaseGL ();
 
     // disconnect from wayland display
     if (this->m_waylandContext.display) {
@@ -499,17 +487,45 @@ WaylandOpenGLDriver::~WaylandOpenGLDriver () {
     }
 }
 
-void WaylandOpenGLDriver::dispatchEventQueue () {
-    static bool initialized = false;
+void WaylandOpenGLDriver::startEGL () {
+    if (m_eglContext.context == EGL_NO_CONTEXT) {
+	this->initEGL ();
+    }
+}
 
-    if (!initialized) {
-	initialized = true;
+void WaylandOpenGLDriver::loadGL () {
+    if (!m_glLoaded) {
+	this->initGLEW ();
+	m_glLoaded = true;
+    }
+}
 
-	for (const auto& viewport : this->getOutput ().getViewports () | std::views::values) {
-	    this->getApp ().update (viewport);
-	}
+void WaylandOpenGLDriver::releaseGL () {
+    if (m_eglContext.context == EGL_NO_CONTEXT) {
+	return;
     }
 
+    for (const auto& viewport : this->m_screens) {
+	viewport->teardownEGL ();
+    }
+
+    eglMakeCurrent (m_eglContext.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglDestroyContext (m_eglContext.display, m_eglContext.context);
+    eglTerminate (m_eglContext.display);
+    eglReleaseThread ();
+    m_eglContext = {};
+    m_glLoaded = false;
+}
+
+void WaylandOpenGLDriver::requestRedraw (const std::string& output) {
+    for (const auto& viewport : this->m_screens) {
+	if (viewport->name == output) {
+	    viewport->framePending = viewport->layerSurface != nullptr;
+	}
+    }
+}
+
+void WaylandOpenGLDriver::dispatchEventQueue () {
     // TODO: FRAMETIME CONTROL SHOULD GO BACK TO THE CWALLPAPAERAPPLICATION ONCE ACTUAL PARTICLES ARE IMPLEMENTED
     // TODO: AS THOSE, MORE THAN LIKELY, WILL REQUIRE OF A DIFFERENT PROCESSING RATE
 
@@ -542,9 +558,19 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
 	polled.push_back ({ .fd = fd, .events = POLLIN, .revents = 0 });
     }
 
+    // a paused screen's surface keeps its last frame, unless the surface is new or was resized since
+    const auto needsFrame = [this] (const Output::WaylandOutputViewport& viewport) -> bool {
+	return !viewport.callbackInitialized || this->getApp ().getScreens ().needsFrame (viewport.name);
+    };
+
     // The timeout is always bounded so the keepalive below gets a tick even with the API
-    // off and the callback chain dead; 100 ms with the API keeps command latency low.
-    const int ready = poll (polled.data (), polled.size (), apiFds.empty () ? 2000 : 100);
+    // off and the callback chain dead; 100 ms with the API keeps command latency low. Still
+    // pictures need neither: whatever changes one wakes the poll.
+    const bool pending = std::ranges::any_of (this->m_screens, [&needsFrame] (const auto* viewport) {
+	return viewport->framePending && needsFrame (*viewport);
+    });
+    const int timeout = pending ? 0 : apiFds.empty () || !this->getApp ().needsGpu () ? 2000 : 100;
+    const int ready = poll (polled.data (), polled.size (), timeout);
 
     if (ready < 0 && errno != EINTR) {
 	wl_display_cancel_read (display);
@@ -574,10 +600,6 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
     }
 
     bool sceneRendered = false;
-    // a paused screen's surface keeps its last frame, unless the surface is new or was resized since
-    const auto needsFrame = [this] (const Output::WaylandOutputViewport& viewport) -> bool {
-	return !viewport.callbackInitialized || this->getApp ().getScreens ().needsFrame (viewport.name);
-    };
 
     if (!m_requestedExit) {
 	for (const auto& viewport : this->getOutput ().getViewports () | std::views::values) {
@@ -604,7 +626,7 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
     if (!m_requestedExit && this->getApp ().secondsSinceLastRender () > 2.0) {
 	for (const auto& viewport : this->getOutput ().getViewports () | std::views::values) {
 	    if (const auto* wlViewport = dynamic_cast<Output::WaylandOutputViewport*> (viewport);
-		wlViewport != nullptr && !needsFrame (*wlViewport)) {
+		!this->getApp ().needsGpu (viewport->name) || (wlViewport != nullptr && !needsFrame (*wlViewport))) {
 		continue;
 	    }
 

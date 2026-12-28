@@ -58,6 +58,12 @@ public:
     virtual bool releaseOutputSurfaces () { return false; }
     /** Recreate the surfaces released above; the caller rebuilds wallpapers after. */
     virtual bool acquireOutputSurfaces () { return false; }
+    /** Whether the outputs can show a picture drawn on the CPU, without OpenGL */
+    [[nodiscard]] virtual bool canShowPixels () const { return false; }
+    /** Draws this output on the next pass, for drivers that only draw what changes */
+    virtual void requestRedraw (const std::string& output) { }
+    /** Gives OpenGL and its memory back; making an output current starts it again. No GL object may be left. */
+    virtual void releaseGL () { }
     /**
      * @return The size of the framebuffer available for the driver
      */

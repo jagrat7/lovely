@@ -1,0 +1,66 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace WallpaperEngine::Data::Assets {
+/**
+ * A picture shown straight from its file: JPEG, PNG, BMP, GIF or WebP, still or animated.
+ * Decoded on the CPU; positions and sizes are those of the picture the right way up.
+ */
+class PictureFile {
+public:
+    /** A part of the picture, in its own pixels. */
+    struct Part {
+	int x;
+	int y;
+	int width;
+	int height;
+    };
+
+    /**
+     * Reads the file by its content, never by its name. Null for a video, which mpv plays;
+     * the error says why a file can't be shown.
+     */
+    static std::expected<std::shared_ptr<PictureFile>, std::string> open (const std::filesystem::path& path);
+
+    ~PictureFile ();
+
+    [[nodiscard]] const std::filesystem::path& path () const { return this->m_path; }
+    [[nodiscard]] int width () const { return this->m_width; }
+    [[nodiscard]] int height () const { return this->m_height; }
+    [[nodiscard]] bool animated () const { return this->m_animated; }
+
+    /**
+     * The part of the picture scaled to width x height, one 0xFFRRGGBB per pixel and over the
+     * background colour where it is transparent. Decodes again after dropPixels, and throws
+     * when the file can't be read any more.
+     */
+    [[nodiscard]] std::vector<uint32_t> draw (const Part& part, int width, int height);
+
+    /** Moves on to the next frame, or from the last one to the first. */
+    void advance ();
+    /** @return How long the frame on show stays, in seconds; only for an animated picture */
+    [[nodiscard]] double frameTime () const;
+
+    /** Frees the decoded picture; drawing it again reads the file again. */
+    void dropPixels ();
+
+private:
+    struct Decoder;
+
+    explicit PictureFile (std::filesystem::path path);
+    /** decodes the first frame; empty on success, else why not */
+    std::string load ();
+
+    std::filesystem::path m_path;
+    std::unique_ptr<Decoder> m_decoder;
+    int m_width = 0;
+    int m_height = 0;
+    bool m_animated = false;
+};
+} // namespace WallpaperEngine::Data::Assets

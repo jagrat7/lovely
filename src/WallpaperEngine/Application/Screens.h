@@ -28,7 +28,7 @@ namespace WallpaperEngine::Application {
 struct Look {
     /** The settings a wallpaper is built with; changing one means building it again */
     struct Build {
-	/** The wallpaper's folder; empty shows nothing */
+	/** The wallpaper's folder, or a picture or video file; empty shows nothing */
 	std::filesystem::path path;
 	Render::WallpaperState::TextureUVsScaling scaling = Render::WallpaperState::TextureUVsScaling::DefaultUVs;
 	TextureFlags clamp = TextureFlags_ClampUVs;
@@ -73,6 +73,7 @@ struct LoadedWallpaper {
     /** Never reused, so a client can tell that a screen kept its wallpaper */
     uint32_t id = 0;
     Data::Model::ProjectUniquePtr project;
+    /** Null for a still picture that is drawn without OpenGL, see WallpaperApplication::needsGpu */
     std::unique_ptr<Render::CWallpaper> wallpaper;
 };
 
