@@ -1,7 +1,7 @@
 # Finding what uses memory and time
 
-heaptrack shows what holds memory. Tracy shows where a frame's time goes. Run either on a
-release build: compiler optimizations change both answers.
+heaptrack shows what holds memory. Tracy shows where a frame's time goes. Use the `dev`
+build from [Testing](testing.md), which is as fast as a release.
 
 In a new shell, run the engine on a private sway screen, so nothing appears on your desktop:
 

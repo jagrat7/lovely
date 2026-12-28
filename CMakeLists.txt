@@ -570,6 +570,7 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Data/Assets/Package.h
     src/WallpaperEngine/Data/Assets/PictureFile.cpp
     src/WallpaperEngine/Data/Assets/PictureFile.h
+    src/WallpaperEngine/Data/Assets/PictureDecoder.h
     src/WallpaperEngine/Data/Model/Types.h
     src/WallpaperEngine/Data/Model/Project.h
     src/WallpaperEngine/Data/Model/Wallpaper.h
@@ -741,7 +742,6 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${LZ4_LIBRARY}
     ${SDL2_LIBRARIES}
     ${CMAKE_DL_LIBS}
-    ${FFMPEG_LIBRARIES}
     ${PULSEAUDIO_LIBRARY}
     Freetype::Freetype
     ${WAYLAND_LIBRARIES}
@@ -846,7 +846,7 @@ add_executable(linux-wallpaperengine
 
 target_link_libraries (linux-wallpaperengine PUBLIC linux-wallpaperengine-lib)
 
-# the players, opened by PlaybackLibraries.cpp when a wallpaper first needs one
+# what needs mpv or FFmpeg, opened by PlaybackLibraries.cpp when a wallpaper needs it
 add_library(lwe-video MODULE
     src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
     src/WallpaperEngine/VideoPlayback/MPV/MemoryStreamProtocol.cpp)
@@ -854,7 +854,12 @@ target_link_libraries(lwe-video PRIVATE linux-wallpaperengine-lib ${MPV_LIBRARY}
 add_library(lwe-sound MODULE
     src/WallpaperEngine/Audio/AudioStream.cpp)
 target_link_libraries(lwe-sound PRIVATE linux-wallpaperengine-lib ${FFMPEG_LIBRARIES})
-foreach(player lwe-video lwe-sound)
+add_library(lwe-picture MODULE
+    src/WallpaperEngine/Data/Assets/PictureDecoder.cpp)
+target_link_libraries(lwe-picture PRIVATE linux-wallpaperengine-lib ${FFMPEG_LIBRARIES})
+# symbols marked unique would keep it loaded after its last picture
+target_compile_options(lwe-picture PRIVATE -fno-gnu-unique)
+foreach(player lwe-video lwe-sound lwe-picture)
     set_target_properties(${player} PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY ${TARGET_OUTPUT_DIRECTORY})
     REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(${player})
     add_dependencies(linux-wallpaperengine ${player})
@@ -954,7 +959,7 @@ endif()
 install(TARGETS linux-wallpaperengine
     RUNTIME DESTINATION . COMPONENT lwe
 )
-install(TARGETS linux-wallpaperengine-lib lwe-video lwe-sound
+install(TARGETS linux-wallpaperengine-lib lwe-video lwe-sound lwe-picture
     LIBRARY DESTINATION . COMPONENT lwe
 )
 
@@ -968,6 +973,7 @@ install(DIRECTORY ${TARGET_OUTPUT_DIRECTORY}/ DESTINATION . COMPONENT lwe
     PATTERN "liblinux-wallpaperengine-lib.so" EXCLUDE
     PATTERN "lwe-video.so" EXCLUDE
     PATTERN "lwe-sound.so" EXCLUDE
+    PATTERN "lwe-picture.so" EXCLUDE
     PATTERN "lwe-web-helper" EXCLUDE
     PATTERN "lwe-web-service" EXCLUDE
     PATTERN "lwe_bc7enc" EXCLUDE

@@ -1,28 +1,37 @@
 #include "WallpaperEngine/Audio/AudioStream.h"
+#include "WallpaperEngine/Data/Assets/PictureDecoder.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/VideoPlayback/MPV/GLPlayer.h"
 
 #include <dlfcn.h>
 #include <filesystem>
 
-// mpv and ffmpeg pull in some 200 libraries, about 25 MB per process. Most wallpapers play
-// neither video nor sound, so each player is a library of its own, opened on first use.
+// mpv and FFmpeg pull in some 200 libraries, about 25 MB per process. Most wallpapers need
+// neither, so what does is in libraries of its own, opened on first use.
 
 namespace {
-void* load (const char* library, const char* function) {
+void* open (const char* library) {
     // beside this library, by full path: a preloaded tool that wraps dlopen would lose the RUNPATH
     Dl_info self {};
-    dladdr (reinterpret_cast<void*> (&load), &self);
+    dladdr (reinterpret_cast<void*> (&open), &self);
     const auto path = std::filesystem::path (self.dli_fname).replace_filename (library);
-    // never closed: some of the 200 can't be
     void* handle = dlopen (path.c_str (), RTLD_NOW | RTLD_LOCAL);
-    void* symbol = handle != nullptr ? dlsym (handle, function) : nullptr;
 
-    if (symbol == nullptr) {
+    if (handle == nullptr) {
 	sLog.exception ("Cannot load ", library, ": ", dlerror ());
     }
 
-    return symbol;
+    return handle;
+}
+
+template <typename Function> Function* find (void* library, const char* function) {
+    void* symbol = dlsym (library, function);
+
+    if (symbol == nullptr) {
+	sLog.exception ("Cannot find ", function, ": ", dlerror ());
+    }
+
+    return reinterpret_cast<Function*> (symbol);
 }
 } // namespace
 
@@ -32,7 +41,8 @@ GLPlayerUniquePtr createPlayer (
     const int64_t baseHeight, const GLuint fbo
 ) {
     using Create = GLPlayer*(RenderContext&, GLuint, VideoSource&&, int64_t, int64_t, GLuint);
-    static auto* create = reinterpret_cast<Create*> (load ("lwe-video.so", "lweCreatePlayer"));
+    // never closed: mpv's libraries start threads and can't all be unloaded
+    static auto* create = find<Create> (open ("lwe-video.so"), "lweCreatePlayer");
     return GLPlayerUniquePtr (create (context, outputTexture, std::move (source), baseWidth, baseHeight, fbo));
 }
 } // namespace WallpaperEngine::VideoPlayback::MPV
@@ -40,7 +50,16 @@ GLPlayerUniquePtr createPlayer (
 namespace WallpaperEngine::Audio {
 AudioStream* createAudioStream (AudioContext& context, const ReadStreamSharedPtr& buffer) {
     using Create = AudioStream*(AudioContext&, const ReadStreamSharedPtr&);
-    static auto* create = reinterpret_cast<Create*> (load ("lwe-sound.so", "lweCreateAudioStream"));
+    static auto* create = find<Create> (open ("lwe-sound.so"), "lweCreateAudioStream");
     return create (context, buffer);
 }
 } // namespace WallpaperEngine::Audio
+
+namespace WallpaperEngine::Data::Assets {
+std::shared_ptr<PictureDecoder> createPictureDecoder () {
+    const std::shared_ptr<void> library (open ("lwe-picture.so"), dlclose);
+    auto* create = find<PictureDecoder*()> (library.get (), "lweCreatePictureDecoder");
+    // the deleter holds the library, so it closes once the decoder is gone
+    return { create (), [library] (PictureDecoder* decoder) { delete decoder; } };
+}
+} // namespace WallpaperEngine::Data::Assets

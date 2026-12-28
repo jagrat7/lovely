@@ -55,12 +55,14 @@ file. The steps are in
 
 ## When a build goes wrong
 
-- **It stops starting after a system update.** The engine is tied to the version of
-  ffmpeg it was built with. When your distribution moves to a new major version (8 to 9
-  changes `libavcodec.so.62` to `.63`, and so on), the program no longer starts. An
-  engine that is already running hides this until it restarts. Run both build commands
-  again. Don't skip the first one: CMake remembers the full path of some libraries, SDL2
-  among them, and the build can fail looking for a file that is gone.
+- **Videos, sounds or picture files stop working after a system update.** The engine is
+  tied to the version of ffmpeg it was built with. When your distribution moves to a new
+  major version (8 to 9 changes `libavcodec.so.62` to `.63`, and so on), the engine still
+  starts and scenes still play, but whatever needs ffmpeg is refused with
+  `Cannot load lwe-video.so`, `lwe-sound.so` or `lwe-picture.so`. An engine that has
+  already loaded one of them hides this until it restarts. Run both build commands again.
+  Don't skip the first one: CMake remembers the full path of some libraries, SDL2 among
+  them, and the build can fail looking for a file that is gone.
 - **`undefined vkCreateXlibSurfaceKHR`.** CEF ships its own cut-down `libvulkan.so.1`,
   which can get in the way of the system's when mpv uses Vulkan. The first build command
   deletes that copy, so a normal build needs nothing from you.

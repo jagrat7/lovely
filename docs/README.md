@@ -15,6 +15,7 @@ New here? Start with the [front page](../README.md).
 
 - [Building](building.md)
 - [Testing](testing.md)
+- [Finding what uses memory and time](profiling.md)
 - [How it differs from upstream](differences-from-upstream.md)
 - [Architecture](ARCHITECTURE.md): how the pieces fit together, and where to start reading
 - [Fork map](FORK-MAP.md): every change and where it is in the code, every option and
