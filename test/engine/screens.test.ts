@@ -126,6 +126,21 @@ test("a screen that was away gets its own wallpaper back", async () => {
   expect(await screen(ONE)).toMatchObject({ id: "gif", volume: 20 });
 });
 
+test("a paused wallpaper is redrawn when a screen returns", async () => {
+  await open();
+  await ok("show", { id: "gif" });
+  await ok("pause");
+  await until("the wallpaper to pause", async () => ((await screen(ONE)).paused ? true : undefined));
+  const before = (await screen(TWO)).frames;
+
+  await engine.plug(TWO, false);
+  await until("the screen to unplug", async () => ((await screen(TWO)).connected ? undefined : true));
+  await engine.plug(TWO, true);
+  await until("the screen to replug", async () => ((await screen(TWO)).connected ? true : undefined));
+  await until("the paused wallpaper to appear", async () => ((await screen(TWO)).frames > before ? true : undefined));
+  expect(await screen(TWO)).toMatchObject({ paused: true, id: "gif", connected: true });
+});
+
 test("a state file from before separate screens goes to every screen", async () => {
   await open((dir) => {
     mkdirSync(join(dir, "state/lwe/engine"), { recursive: true });

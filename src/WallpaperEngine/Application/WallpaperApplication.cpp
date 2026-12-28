@@ -1341,6 +1341,10 @@ void WallpaperApplication::render () {
 
     if (this->m_isPaused) {
 	usleep (FULLSCREEN_CHECK_WAIT_TIME);
+	// Keep the compositor alive while resting. The event wait is bounded by the
+	// driver's normal idle timeout, and lets a new or resized output receive its
+	// held frame without advancing the wallpaper.
+	m_videoDriver->dispatchEventQueue ();
 	// a paused wallpaper's clock stands still for as long as this lasts
 	this->m_screens.tick (m_videoDriver->getRenderTime ());
 	if (this->pauseWanted ()) {
