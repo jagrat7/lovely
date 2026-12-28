@@ -894,9 +894,13 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
 	// ensure rendering is complete before reading
 	glFinish ();
 
-	// the scene target may be clamped below the canvas, so the read is sized by the target
-	const int readWidth = static_cast<int> (wallpaper->getFBO ()->getRealWidth ());
-	const int readHeight = static_cast<int> (wallpaper->getFBO ()->getRealHeight ());
+	// the scene target may be clamped below the canvas, and a video resizes it to its own size, so the
+	// read is sized by the texture itself
+	int readWidth = 0;
+	int readHeight = 0;
+	glBindTexture (GL_TEXTURE_2D, wallpaper->getWallpaperTexture ());
+	glGetTexLevelParameteriv (GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &readWidth);
+	glGetTexLevelParameteriv (GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &readHeight);
 	const auto bufferSize = readWidth * readHeight * 3;
 	auto* buffer = new uint8_t[bufferSize];
 
