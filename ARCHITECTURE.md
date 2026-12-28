@@ -199,10 +199,10 @@ project first, then invokes `applyShowCore`
 2. Apply per-show args (color correction, speed, properties, volume, scaling, clamp,
    skip sets, fullscreen policy) - scaling/clamp are written **before** the rebuild
    because they key the mirror groups (WallpaperApplication.cpp::applyShowCore).
-3. Rebuild everything: tear down scenes, evict sole-owner cache textures, reload,
-   rebuild (`rebuildForCurrentBackgrounds`, WallpaperApplication.cpp::rebuildForCurrentBackgrounds).
-4. On any exception, restore the 14 snapshotted previous settings and rebuild the old
-   set (WallpaperApplication.cpp::applyShowCore). A failed show never leaves a half-applied state.
+3. Load and build the new wallpapers beside the ones on screen, then free the old ones
+   (`rebuildForCurrentBackgrounds`, WallpaperApplication.cpp::rebuildForCurrentBackgrounds).
+4. On any exception, free the half-built set, put the old one back as it was, still
+   playing, and restore the previous settings (WallpaperApplication.cpp::applyShowCore). A failed show never leaves a half-applied state.
 5. On success, record the show as the current one (`m_current`: id, args, and the
    client's opaque `ui_id`, which `status` echoes back so a client can match the
    wallpaper on screen to its own item).
