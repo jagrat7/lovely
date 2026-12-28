@@ -47,8 +47,6 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_MAXSIZE: 1G
-      # glslang builds with a precompiled header, which ccache only accepts with these
-      CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - name: Install what checkout and the cache need
         run: sed -i "s/archive.ubuntu/azure.archive.ubuntu/" /etc/apt/sources.list.d/ubuntu.sources && apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd unzip
@@ -85,7 +83,8 @@ jobs:
           mkdir -p build/cef build/${{ matrix.preset }}
           ln -s ../cef build/${{ matrix.preset }}/cef
           ccache --zero-stats
-          cmake --preset ${{ matrix.preset }} -G Ninja -Wno-dev
+          # ccache can't reuse files built with a precompiled header, as glslang's are
+          cmake --preset ${{ matrix.preset }} -G Ninja -Wno-dev -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
           cmake --build --preset ${{ matrix.preset }}
 
       # also after a failed or cancelled build, so the next run doesn't start over
