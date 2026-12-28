@@ -78,8 +78,7 @@ for (const [when, paused] of [["while it draws", false], ["while everything is p
       await playing(engine);
 
       expect(await engine.send("release-outputs")).toMatchObject({ ok: true });
-      expect((await engine.status()).graphics).toBeNull();
-      expect(engine.usesOpenGL()).toBe(false);
+      await until("OpenGL to go", async () => ((await engine.status()).graphics === null && !engine.usesOpenGL()) || undefined);
       expect(await engine.send("acquire-outputs")).toMatchObject({ ok: true });
       await playing(engine);
 
