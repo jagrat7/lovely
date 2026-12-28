@@ -232,6 +232,21 @@ test("OpenGL is let go in order when a screen goes and when the engine stops", a
   expect(faults()).toBe("");
 });
 
+test("a restart keeps how sound is smoothed, within what can be set", async () => {
+  let dir = "";
+  await open((folder) => void (dir = folder));
+  const smooth = async () => ((await engine.status()) as unknown as { audio_smooth: number }).audio_smooth;
+  await ok("set-tuning", { audio_smooth: 250 });
+  await engine.restart();
+  expect(await smooth()).toBe(250);
+  await engine.restart(async () => {
+    const file = join(dir, "state/lwe/engine/engine-state.json");
+    const state = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...state, tuning: { ...state.tuning, audio_smooth: 9999 } }));
+  });
+  expect(await smooth()).toBe(500);
+});
+
 for (const [why, { pause, resume }] of Object.entries(PAUSES)) {
   test.skipIf(why !== "by the user" && !Bun.which("foot"))(`a screen that returns while paused ${why} gets its picture back, drawn once, and one for a new size`, async () => {
     await open(undefined, COUNT_PICTURES);

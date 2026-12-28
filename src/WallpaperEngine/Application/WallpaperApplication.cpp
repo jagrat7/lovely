@@ -2233,7 +2233,8 @@ void WallpaperApplication::persistRuntimeState () const {
     state["fullscreen_ignore"] = this->m_context.settings.render.fullscreenPauseIgnoreAppIds;
     state["tuning"] = { { "classic_k", g_LweClassicDivisor },
 			{ "classic_exp", g_LweFalloffExp },
-			{ "audio_gain", g_LweAudioGain } };
+			{ "audio_gain", g_LweAudioGain },
+			{ "audio_smooth", g_LweAudioSmoothMs } };
     state["app_condition"] = { { "names", this->m_appCondition.names }, { "behavior", this->m_appCondition.behavior } };
 
     static bool warned = false;
@@ -2312,6 +2313,10 @@ void WallpaperApplication::restoreRuntimeState () {
 
 	    if (tuning.contains ("audio_gain")) {
 		g_LweAudioGain = std::clamp (tuning["audio_gain"].get<float> (), 0.1f, 20.0f);
+	    }
+
+	    if (tuning.contains ("audio_smooth")) {
+		g_LweAudioSmoothMs = std::clamp (tuning["audio_smooth"].get<float> (), 0.0f, 500.0f);
 	    }
 	}
 
