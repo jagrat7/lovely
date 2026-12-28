@@ -113,6 +113,8 @@ void CFBO::createGL (const uint32_t textureWidth, const uint32_t textureHeight) 
 
     // ensure first framebuffer is okay
     if (glCheckFramebufferStatus (GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+	glDeleteTextures (1, &this->m_texture);
+	glDeleteFramebuffers (1, &this->m_framebuffer);
 	sLog.exception ("Framebuffers are not properly set");
     }
 
