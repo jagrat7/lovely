@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
-import { COUNT_PICTURES, Engine, SCREENS, type ScreenName, until } from "./engine.ts";
+import { COUNT_PICTURES, Engine, preload, SCREENS, type ScreenName, until } from "./engine.ts";
 
 const [ONE, TWO] = SCREENS;
 let engine: Engine;
@@ -205,6 +205,31 @@ test("a screen that was unplugged when the others came back gets its wallpaper w
   await engine.plug(TWO, true);
   await connected(true);
   await plays(TWO);
+});
+
+test("OpenGL is let go in order when a screen goes and when the engine stops", async () => {
+  const env = { LD_PRELOAD: "", STRICT_EGL: "" };
+  await open((dir) => {
+    env.LD_PRELOAD = preload(dir, "strict-egl");
+    env.STRICT_EGL = join(dir, "strict-egl");
+  }, env);
+  const faults = () => (existsSync(env.STRICT_EGL) ? readFileSync(env.STRICT_EGL, "utf8") : "");
+  // a photo beside a video gives up its half of OpenGL, and what is copied for a transition goes with its screen
+  await ok("show", { id: "gif" });
+  await ok("show", { path: engine.file("photo.jpg"), screens: [TWO] });
+  await plays(ONE);
+  await ok("show", { id: "mp4", transition: LONG });
+  await plays(TWO);
+  await engine.plug(TWO, false);
+  await connected(false);
+  await engine.plug(TWO, true);
+  await connected(true);
+  await ok("release-outputs");
+  await ok("acquire-outputs");
+  await plays(ONE);
+  await plays(TWO);
+  expect(await engine.terminate()).toEqual({ code: 0, signal: null });
+  expect(faults()).toBe("");
 });
 
 for (const [why, { pause, resume }] of Object.entries(PAUSES)) {
