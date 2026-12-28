@@ -394,7 +394,8 @@ the engine entirely.) Anchors in section 2.6.
 | `src/WallpaperEngine/Scripting/` | QuickJS engine, modules, builtins.js; **new**: LocalStorageObject, VectorModule |
 | `src/WallpaperEngine/Audio/`, `Input/`, `VideoPlayback/` | drivers; **new**: NullAudioDriver, PointerMoveGate |
 | `src/WallpaperEngine/Logging/` | logging base (`Log.h`/`.cpp`); **new**: InstrumentRegistry (runtime-toggleable log gates) |
-| `src/WallpaperEngine/Testing/Cases/` | Catch2 suite (run `build/output/tests`; ctest is not wired) |
+| `src/WallpaperEngine/Testing/Cases/` | Catch2 suite, run with `ctest --preset dev` |
+| `test/engine/` | Tear tests that drive the real daemon over its socket on a private screen |
 | `src/web-service-main.cpp`, `src/web-helper-main.cpp` | **new** - binaries owning CEF |
 | `tools/texcomp/`, `tools/web-frame-probe.cpp` | **new** - BC7 encoder shim; web-stack integration probe |
 

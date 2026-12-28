@@ -1,0 +1,14 @@
+{
+  "name": "lovely-engine-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tear test engine.tear.ts --runs 25 --jobs 1",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "0.4.0",
+    "@types/bun": "^1.2.0",
+    "typescript": "^5.9.0"
+  }
+}
