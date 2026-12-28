@@ -3,7 +3,7 @@
 heaptrack shows what holds memory. Tracy shows where a frame's time goes. Run either on a
 release build: compiler optimizations change both answers.
 
-Run the engine on a private sway screen, so nothing appears on your desktop:
+In a new shell, run the engine on a private sway screen, so nothing appears on your desktop:
 
 ```
 export LAB=$(mktemp -d); mkdir -m 700 $LAB/run; mkdir -p $LAB/data/lwe $LAB/assets
