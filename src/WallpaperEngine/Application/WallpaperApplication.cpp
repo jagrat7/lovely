@@ -173,13 +173,22 @@ Screens::Loader WallpaperApplication::loader () {
     };
 }
 
-std::expected<void, std::string> WallpaperApplication::changeScreens (const Screens::Looks& looks, const bool reload) {
+std::expected<void, std::string> WallpaperApplication::changeScreens (
+    const Screens::Looks& looks, const bool reload, const std::optional<Transition>& transition
+) {
     if (!this->makeAnyViewportCurrent () && reload) {
 	return std::unexpected ("no active viewport to switch on");
     }
 
     const auto before = this->m_screens.loaded ();
+    auto changes = transition.has_value ()
+	? this->m_screens.prepare (looks, *transition, this->m_videoDriver->getOutput ())
+	: Screens::Changes {};
     auto result = this->m_screens.change (looks, reload, this->loader ());
+
+    if (result) {
+	this->m_screens.begin (std::move (changes));
+    }
 
     if (!result || before != this->m_screens.loaded ()) {
 	const auto evicted = this->m_renderContext->evictUnusedTextures ();
@@ -1895,7 +1904,10 @@ void WallpaperApplication::apiShow (
 	}
     }
 
-    if (const auto shown = this->changeScreens (looks, true); !shown) {
+    const auto transition
+	= args.contains ("transition") ? Transition::fromJson (args["transition"]) : std::optional<Transition> {};
+
+    if (const auto shown = this->changeScreens (looks, true, transition); !shown) {
 	sLog.error ("API: show failed for ", path->string (), ": ", shown.error (), "; nothing changed");
 	this->m_commandServer->respond (
 	    client, Api::CommandDispatcher::failure (requestId, "show failed: " + shown.error ())

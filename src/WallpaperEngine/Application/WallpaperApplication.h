@@ -140,7 +140,9 @@ private:
     /** Builds the wallpaper of a project already read; the caller holds the Screens::Scope of its look */
     void buildWallpaper (LoadedWallpaper& loaded, const Look& look, const Screens::Screen& screen);
     /** Screens::change with a GL context, and the memory the old wallpapers used given back */
-    std::expected<void, std::string> changeScreens (const Screens::Looks& looks, bool reload);
+    std::expected<void, std::string> changeScreens (
+	const Screens::Looks& looks, bool reload, const std::optional<Transition>& transition = std::nullopt
+    );
     /** Changes the named screens, wallpapers kept where they can be; the refusal when select gave one */
     std::expected<void, std::string> editScreens (
 	const std::expected<std::vector<std::string>, std::string>& names, const std::function<void (Look&)>& edit

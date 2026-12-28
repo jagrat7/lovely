@@ -91,6 +91,41 @@ std::string validateScreens (const std::string& cmd, const json& args) {
     return "";
 }
 
+std::string validateTransition (const json& transition) {
+    static const std::set<std::string> TYPES = { "none", "fade", "wipe", "wave", "grow" };
+    const auto inside = [] (const json& value, const double low, const double high) -> bool {
+	return value.is_number () && value.get<double> () >= low && value.get<double> () <= high;
+    };
+
+    if (!transition.is_object ()) {
+	return "args.transition must be an object";
+    }
+
+    if (!transition.contains ("type") || !transition["type"].is_string ()
+	|| !TYPES.contains (transition["type"].get<std::string> ())) {
+	return "args.transition.type must be one of none/fade/wipe/wave/grow";
+    }
+
+    if (transition.contains ("duration_ms") && !inside (transition["duration_ms"], 0, 60000)) {
+	return "args.transition.duration_ms must be a number in 0..60000";
+    }
+
+    if (transition.contains ("angle") && !inside (transition["angle"], -360, 360)) {
+	return "args.transition.angle must be a number of degrees in -360..360";
+    }
+
+    if (transition.contains ("position")) {
+	const auto& position = transition["position"];
+
+	if (!position.is_array () || position.size () != 2 || !inside (position[0], 0, 1)
+	    || !inside (position[1], 0, 1)) {
+	    return "args.transition.position must be [x, y] with both in 0..1";
+	}
+    }
+
+    return "";
+}
+
 std::string validateShowArgs (const json& args) {
     if (args.contains ("cc")) {
 	const auto& cc = args["cc"];
@@ -197,6 +232,12 @@ std::string validateShowArgs (const json& args) {
 
     if (args.contains ("fit")) {
 	if (const auto error = validateFit (args["fit"], "args.fit"); !error.empty ()) {
+	    return error;
+	}
+    }
+
+    if (args.contains ("transition")) {
+	if (const auto error = validateTransition (args["transition"]); !error.empty ()) {
 	    return error;
 	}
     }

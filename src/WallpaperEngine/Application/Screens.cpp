@@ -152,19 +152,28 @@ Look Look::shown (const Look& launch, const std::filesystem::path& path, const n
 
     next.show = { .id = path.filename ().string (), .uiId = args.value ("ui_id", ""), .args = args };
     next.show.args.erase ("screens");
+    // how it came on is over by the time it is saved
+    next.show.args.erase ("transition");
     return next;
 }
 
 LoadedWallpaper::LoadedWallpaper () = default;
 LoadedWallpaper::~LoadedWallpaper () = default;
 
-HeldFrame::HeldFrame (const glm::ivec4& viewport, const GLuint framebuffer) : m_size (viewport.z, viewport.w) {
+HeldFrame::HeldFrame (const glm::ivec2& size) : m_size (size) {
     glGenTextures (1, &this->m_texture);
     glBindTexture (GL_TEXTURE_2D, this->m_texture);
     glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_size.x, this->m_size.y, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     glGenFramebuffers (1, &this->m_framebuffer);
     glBindFramebuffer (GL_DRAW_FRAMEBUFFER, this->m_framebuffer);
     glFramebufferTexture2D (GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, this->m_texture, 0);
+}
+
+HeldFrame::HeldFrame (const glm::ivec4& viewport, const GLuint framebuffer) :
+    HeldFrame (glm::ivec2 { viewport.z, viewport.w }) {
     glBindFramebuffer (GL_READ_FRAMEBUFFER, framebuffer);
     glDisable (GL_SCISSOR_TEST);
     glBlitFramebuffer (
@@ -391,6 +400,10 @@ std::expected<void, std::string> Screens::change (const Looks& looks, const bool
 	    screen.title.clear ();
 	}
 
+	if (reload || wallpaper != screen.loaded) {
+	    screen.change.reset ();
+	}
+
 	if (wallpaper != screen.loaded) {
 	    screen.loaded = std::move (wallpaper);
 	    screen.lastFrame = 0;
@@ -403,11 +416,41 @@ std::expected<void, std::string> Screens::change (const Looks& looks, const bool
     return {};
 }
 
+Screens::Changes Screens::prepare (
+    const Looks& looks, const Transition& transition, const Render::Drivers::Output::Output& output
+) {
+    Changes result;
+
+    for (const auto& name : looks | std::views::keys) {
+	auto& screen = this->m_screens.at (name);
+	auto& change = *(result[name] = std::make_unique<Change> (transition));
+
+	for (const auto& [outputName, viewport] : output.getViewports ()) {
+	    if (std::ranges::contains (screen.outputs, outputName)) {
+		const glm::ivec4 area { 0, 0, viewport->viewport.z, viewport->viewport.w };
+		const auto& from = change.from.try_emplace (outputName, glm::ivec2 { area.z, area.w }).first->second;
+		this->paint (screen, *viewport, area, output.renderVFlip (), from.framebuffer ());
+	    }
+	}
+    }
+
+    return result;
+}
+
+void Screens::begin (Changes changes) {
+    for (auto& [name, change] : changes) {
+	auto& screen = this->m_screens.at (name);
+	screen.held.clear ();
+	screen.change = std::move (change);
+    }
+}
+
 void Screens::unload () {
     this->m_released = true;
 
     for (auto& screen : this->m_screens | std::views::values) {
 	screen.held.clear ();
+	screen.change.reset ();
 	screen.loaded.reset ();
     }
 }
@@ -452,6 +495,16 @@ void Screens::setFrozen (const bool frozen) {
 
 void Screens::setOutputs (std::set<std::string> outputs) {
     this->m_outputs = std::move (outputs);
+
+    // one that is unplugged halfway comes back with only the new wallpaper on it
+    for (const auto& screen : this->m_screens | std::views::values) {
+	if (screen.change != nullptr) {
+	    std::erase_if (screen.change->from, [this] (const auto& from) {
+		return !this->m_outputs.contains (from.first);
+	    });
+	}
+    }
+
     this->sync ();
 }
 
@@ -533,45 +586,95 @@ void Screens::tick (const float renderTime) {
     for (const auto* loaded : this->loaded ()) {
 	loaded->wallpaper->tick (seconds);
     }
+
+    // nothing is drawn while suspended, so a transition waits too
+    for (const auto& screen : this->m_screens | std::views::values) {
+	if (screen.change != nullptr && !this->m_suspended) {
+	    screen.change->clock.tick (seconds);
+	}
+    }
+}
+
+namespace {
+void drawBlack (const glm::ivec4& viewport, const GLuint framebuffer) {
+    glBindFramebuffer (GL_FRAMEBUFFER, framebuffer);
+    glColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    GLfloat previousClearColor[4];
+    glGetFloatv (GL_COLOR_CLEAR_VALUE, previousClearColor);
+    glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
+    glEnable (GL_SCISSOR_TEST);
+    glScissor (viewport.x, viewport.y, viewport.z, viewport.w);
+    glClear (GL_COLOR_BUFFER_BIT);
+    glDisable (GL_SCISSOR_TEST);
+    glClearColor (previousClearColor[0], previousClearColor[1], previousClearColor[2], previousClearColor[3]);
+}
+
+/** A screen that only presents a shared wallpaper can come before the one that draws it */
+bool hasPicture (const LoadedWallpaper& loaded) {
+    return loaded.wallpaper->getFramesDrawn () > 0 && loaded.wallpaper->hasPicture ();
+}
+} // namespace
+
+void Screens::paint (
+    Screen& screen, const Render::Drivers::Output::OutputViewport& output, const glm::ivec4& viewport, const bool vflip,
+    const GLuint framebuffer
+) {
+    if (screen.paused) {
+	if (const auto held = screen.held.find (output.name); held != screen.held.end ()) {
+	    held->second.draw (viewport, framebuffer);
+	    return;
+	}
+    }
+
+    if (screen.loaded == nullptr) {
+	drawBlack (viewport, framebuffer);
+	return;
+    }
+
+    auto& wallpaper = *screen.loaded->wallpaper;
+    const auto& look = screen.look;
+    const Scope scope (this->m_context, look, this->m_recorder);
+    wallpaper.setFit ({ .zoom = look.fit.zoom, .panX = look.fit.panX, .panY = look.fit.panY });
+    wallpaper.setColorCorrection (look.cc);
+    wallpaper.setDestinationFramebuffer (framebuffer);
+    wallpaper.render (viewport, vflip, output.globalPosition, output.logicalSize, output.name);
+
+    if (screen.change == nullptr) {
+	return;
+    }
+
+    auto& [clock, pass, from] = *screen.change;
+    clock.drawn (hasPicture (*screen.loaded));
+
+    if (clock.done ()) {
+	from.erase (output.name);
+    } else if (const auto old = from.find (output.name); old != from.end ()) {
+	pass.draw (old->second.texture (), viewport, vflip, framebuffer, clock.progress ());
+    }
 }
 
 void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const bool vflip, const GLuint framebuffer) {
     auto* screen = this->onOutput (output.name);
 
-    if (screen != nullptr && screen->paused) {
-	if (const auto held = screen->held.find (output.name); held != screen->held.end ()) {
-	    held->second.draw (output.viewport, framebuffer);
-	    return;
-	}
+    if (screen == nullptr) {
+	drawBlack (output.viewport, framebuffer);
+	return;
     }
 
-    if (screen != nullptr && screen->loaded != nullptr) {
-	auto& wallpaper = *screen->loaded->wallpaper;
-	const auto& look = screen->look;
-	const Scope scope (this->m_context, look, this->m_recorder);
-	wallpaper.setFit ({ .zoom = look.fit.zoom, .panX = look.fit.panX, .panY = look.fit.panY });
-	wallpaper.setColorCorrection (look.cc);
-	wallpaper.setDestinationFramebuffer (framebuffer);
-	wallpaper.render (output.viewport, vflip, output.globalPosition, output.logicalSize, output.name);
+    this->paint (*screen, output, output.viewport, vflip, framebuffer);
 
-	if (const auto drawn = wallpaper.getFramesDrawn (); drawn != screen->lastFrame) {
+    if (screen->change != nullptr && screen->change->from.empty ()) {
+	screen->change.reset ();
+    }
+
+    if (screen->loaded != nullptr) {
+	if (const auto drawn = screen->loaded->wallpaper->getFramesDrawn (); drawn != screen->lastFrame) {
 	    screen->lastFrame = drawn;
 	    screen->frames++;
 	}
-    } else {
-	glBindFramebuffer (GL_FRAMEBUFFER, framebuffer);
-	glColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-	GLfloat previousClearColor[4];
-	glGetFloatv (GL_COLOR_CLEAR_VALUE, previousClearColor);
-	glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
-	glEnable (GL_SCISSOR_TEST);
-	glScissor (output.viewport.x, output.viewport.y, output.viewport.z, output.viewport.w);
-	glClear (GL_COLOR_BUFFER_BIT);
-	glDisable (GL_SCISSOR_TEST);
-	glClearColor (previousClearColor[0], previousClearColor[1], previousClearColor[2], previousClearColor[3]);
     }
 
-    if (screen != nullptr && screen->paused
+    if (screen->paused && screen->change == nullptr
 	&& (screen->loaded == nullptr || screen->loaded->wallpaper->hasPicture ())) {
 	screen->held.try_emplace (output.name, output.viewport, framebuffer);
     }
@@ -614,6 +717,7 @@ nlohmann::json Screens::status () const {
 	entry["connected"] = this->m_outputs.contains (name);
 	entry["load"] = screen.loaded != nullptr ? screen.loaded->id : 0;
 	entry["frames"] = screen.frames;
+	entry["transition"] = screen.change != nullptr;
     }
 
     return result;

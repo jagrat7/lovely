@@ -390,6 +390,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Application/LweCommand.h
     src/WallpaperEngine/Application/Screens.cpp
     src/WallpaperEngine/Application/Screens.h
+    src/WallpaperEngine/Application/Transition.cpp
+    src/WallpaperEngine/Application/Transition.h
     src/WallpaperEngine/Application/WallpaperApplication.cpp
     src/WallpaperEngine/Application/WallpaperApplication.h
 
@@ -498,6 +500,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/CWallpaper.h
     src/WallpaperEngine/Render/CWallpaper.cpp
     src/WallpaperEngine/Render/OverlayLabel.cpp
+    src/WallpaperEngine/Render/TransitionPass.cpp
+    src/WallpaperEngine/Render/TransitionPass.h
     src/WallpaperEngine/Render/MipResidency.cpp
 
     src/WallpaperEngine/Render/LoadQuality.cpp
@@ -690,6 +694,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/StatePaths.cpp
         src/WallpaperEngine/Testing/Cases/FitWindow.cpp
         src/WallpaperEngine/Testing/Cases/CommandDispatcher.cpp
+        src/WallpaperEngine/Testing/Cases/Transition.cpp
         src/WallpaperEngine/Testing/Cases/FlagValues.cpp
         src/WallpaperEngine/Testing/Cases/ArgvFlags.cpp
         src/WallpaperEngine/Testing/Cases/DebugSwitches.cpp

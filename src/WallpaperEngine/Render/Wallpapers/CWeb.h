@@ -33,7 +33,11 @@ public:
     [[nodiscard]] int getHeight () const override { return this->m_height; }
 
     void setSize (int width, int height);
-    [[nodiscard]] bool hasPicture () const override { return this->m_frameGeneration != 0; }
+    /** The browser paints an empty page before the wallpaper has loaded, which does not count */
+    [[nodiscard]] bool hasPicture () const override {
+	return this->m_frameGeneration != 0
+	    && (this->m_helper.isPageLoaded (this->m_instanceId) || this->m_helper.didLoadFail (this->m_instanceId));
+    }
     void notifyPropertyChanged (const std::string& key);
 
 protected:
