@@ -4,6 +4,7 @@ import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Pointer } from "./pointer.ts";
 
 const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
 const FILES = fileURLToPath(new URL("./files", import.meta.url));
@@ -68,6 +69,11 @@ const exited = (child: ChildProcess) =>
     ? Promise.resolve()
     : new Promise<void>((resolve) => child.once("exit", () => resolve()));
 
+/** A see-through 4x4 cursor in the Xcursor format: older sways draw the cursor into what grim captures. */
+const NO_CURSOR = Uint32Array.of(
+  0x72756358, 16, 0x10000, 1, 0xfffd0002, 24, 28, 36, 0xfffd0002, 24, 1, 4, 4, 0, 0, 0, ...Array<number>(16).fill(0),
+);
+
 /**
  * The real engine as a daemon, on a sway of its own that no screen shows. Everything it
  * reads or writes is in one temporary folder, so it never touches the desktop's wallpaper.
@@ -89,14 +95,15 @@ export class Engine {
     return join(this.dir, "files", name);
   }
 
-  /** `prepare` can put files in the temporary folder before the engine first starts. */
-  static async open(prepare: (dir: string) => void = () => {}): Promise<Engine> {
+  /** `prepare` can put files in the temporary folder before the engine first starts; `extra` is added to the environment. */
+  static async open(prepare: (dir: string) => void = () => {}, extra: Record<string, string> = {}): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
-    for (const name of ["config", "state", "cache", "data/lwe", "assets"]) mkdirSync(at(name), { recursive: true });
+    for (const name of ["config", "state", "cache", "data/lwe", "assets", "cursors/none/cursors"]) mkdirSync(at(name), { recursive: true });
     mkdirSync(at("runtime"), { mode: 0o700 });
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
+    for (const name of ["default", "left_ptr"]) writeFileSync(at(`cursors/none/cursors/${name}`), NO_CURSOR);
     cpSync(FILES, at("files"), { recursive: true });
     for (const name of ["large.png", "photo.webp", "video.jpg"]) {
       cpSync(join(FILES, name), at(`files/broken-${name}`));
@@ -128,6 +135,9 @@ export class Engine {
       WLR_RENDERER: "pixman",
       LIBGL_ALWAYS_SOFTWARE: "1",
       SDL_AUDIODRIVER: "dummy",
+      XCURSOR_PATH: at("cursors"),
+      XCURSOR_THEME: "none",
+      ...extra,
     };
     const log = openSync(at("sway.log"), "a");
     // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
@@ -220,6 +230,11 @@ export class Engine {
 
   private swaySocket(): string {
     return readdirSync(this.env.XDG_RUNTIME_DIR!).find((file) => file.startsWith("sway-ipc."))!;
+  }
+
+  /** Plugs in a mouse. */
+  pointer(): Promise<Pointer> {
+    return Pointer.open(join(this.env.XDG_RUNTIME_DIR!, this.env.WAYLAND_DISPLAY!));
   }
 
   /** Quits the engine and starts it again on the same saved state, as a service restart does. */
