@@ -82,6 +82,10 @@ for (const [when, paused] of [["while it draws", false], ["while everything is p
       expect(engine.usesOpenGL()).toBe(false);
       expect(await engine.send("acquire-outputs")).toMatchObject({ ok: true });
       await playing(engine);
+
+      // the same again so soon may never end, so the engine does
+      await Bun.write(env.LOSE_CONTEXT, "");
+      await until("the engine to stop", async () => !(await engine.send("status")).ok || undefined);
     } finally {
       await engine.close();
     }
