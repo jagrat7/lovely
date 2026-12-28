@@ -28,6 +28,8 @@ export interface ScreenStatus {
   /** Which loaded wallpaper it shows; 0 for none, equal on screens that share one, new after a rebuild */
   load: number;
   frames: number;
+  /** Whether it is still on its way from what it showed before */
+  transition: boolean;
 }
 
 /** The parts of the engine's `status` reply the tests read. */
@@ -38,6 +40,7 @@ export interface Status {
   speed: number;
   fps: number;
   manual_pause: boolean;
+  outputs: { state: "live" | "released" };
   fit: { zoom: number };
   current: { id: string };
   screens: Record<ScreenName, ScreenStatus>;
@@ -139,15 +142,23 @@ export const startSway = async (dir: string, env: Record<string, string>, config
 export class Engine {
   private engine?: ChildProcess;
   private client?: Client;
+  private readonly unplugged = new Set<ScreenName>();
 
   private constructor(
     private readonly dir: string,
     private readonly env: Record<string, string>,
     private readonly sway: ChildProcess,
+    private readonly screens: string[],
   ) {}
 
-  /** `prepare` can put files in the temporary folder before the engine first starts. */
-  static async open(prepare: (dir: string) => void = () => {}): Promise<Engine> {
+  /**
+   * `prepare` can put files in the temporary folder before the engine first starts, and `screens` are the flags that
+   * say what goes where, from the folder with the wallpapers.
+   */
+  static async open(
+    prepare: (dir: string) => void = () => {},
+    screens: (library: string) => string[] = () => SCREENS.flatMap((name) => ["--screen-root", name]),
+  ): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
@@ -170,7 +181,7 @@ export class Engine {
       SDL_AUDIODRIVER: "dummy",
     };
     const sway = await startSway(dir, env, "output HEADLESS-1 resolution 320x180\noutput HEADLESS-2 resolution 240x320\nxwayland disable\n");
-    const self = new Engine(dir, env, sway);
+    const self = new Engine(dir, env, sway, screens(at("data/lwe/wallpapers")));
     try {
       await self.start();
     } catch (error) {
@@ -184,7 +195,7 @@ export class Engine {
     const log = openSync(join(this.dir, "engine.log"), "a");
     const engine = spawn(
       ENGINE,
-      ["--daemon", ...SCREENS.flatMap((name) => ["--screen-root", name]), "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
+      ["--daemon", ...this.screens, "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
       { env: this.env, stdio: ["ignore", log, log] },
     );
     this.engine = engine;
@@ -202,13 +213,24 @@ export class Engine {
     return reply.result as Status;
   }
 
-  /** Plugs a screen in or out. */
-  async plug(screen: ScreenName, plugged: boolean): Promise<void> {
-    const sway = spawn("swaymsg", ["-q", "output", screen, plugged ? "enable" : "disable"], {
+  /** Tells the private sway something, as swaymsg does. */
+  async compositor(...command: string[]): Promise<void> {
+    const swaymsg = spawn("swaymsg", ["-q", ...command], {
       env: { ...this.env, SWAYSOCK: join(this.env.XDG_RUNTIME_DIR!, this.swaySocket()) },
     });
-    await exited(sway);
-    if (sway.exitCode !== 0) throw new Error(`swaymsg could not ${plugged ? "enable" : "disable"} ${screen}`);
+    await exited(swaymsg);
+    if (swaymsg.exitCode !== 0) throw new Error(`sway refused ${command.join(" ")}`);
+  }
+
+  /** Plugs a screen in or out. */
+  async plug(screen: ScreenName, plugged: boolean): Promise<void> {
+    await this.compositor("output", screen, plugged ? "enable" : "disable");
+    if (plugged) this.unplugged.delete(screen);
+    else this.unplugged.add(screen);
+  }
+
+  plugged(screen: ScreenName): boolean {
+    return !this.unplugged.has(screen);
   }
 
   private swaySocket(): string {

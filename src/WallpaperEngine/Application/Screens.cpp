@@ -438,6 +438,11 @@ Screens::Changes Screens::prepare (
 
 void Screens::begin (Changes changes) {
     for (auto& [name, change] : changes) {
+	// an unplugged screen has nothing to go on from
+	if (change->from.empty ()) {
+	    continue;
+	}
+
 	auto& screen = this->m_screens.at (name);
 	screen.held.clear ();
 	screen.change = std::move (change);
