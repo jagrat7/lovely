@@ -57,6 +57,8 @@ On top of portghost-dev's engine, described in the next section:
 - **Puppets.** Bones are resolved by name, model files are parsed with bounds
   checks so every animation clip loads, and animation layers blend as authored:
   additive and override layers, with their weights.
+- **Transitions.** A new wallpaper can fade, wipe, wave or grow over the old one, as in
+  [awww](https://codeberg.org/LGFae/awww), whether they are scenes, videos, web pages or pictures.
 - **No playlists in the engine.** The client decides what to show and when, so
   the lane system (rotation, schedules, timed advance) and the `lwe-ui` control
   panel are gone. Upstream's `--playlist` and `--steamplaylist` stay.
@@ -227,9 +229,10 @@ ctest --preset dev
 cd test/engine && bun install && LOVELY_ENGINE=../../build/dev/output/linux-wallpaperengine bun run test
 ```
 
-That also compares the scenes in `test/engine/scenes` to approved pictures. After
-changing how something looks on purpose, run `LOVELY_APPROVE=1 bun run pictures` and
-check the new pictures before committing them.
+That also compares the scenes in `test/engine/scenes`, and a transition of each kind, to
+approved pictures. After changing how something looks on purpose, run
+`LOVELY_APPROVE=1 bun run pictures` or `LOVELY_APPROVE=1 bun run frames` and check the new
+pictures before committing them. The web page test also needs Xwayland and is skipped without it.
 
 The `sanitize` preset runs the unit tests with memory-error checks. `test/fuzz` feeds
 broken files to the code that reads wallpapers; its `CMakeLists.txt` says how to run it.
@@ -291,6 +294,12 @@ can drive it:
 ```
 { printf '{"id":1,"cmd":"status"}\n'; sleep 1; } | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/lwe/engine.sock"
 { printf '{"id":2,"cmd":"show","args":{"id":"1311951951"}}\n'; sleep 5; } | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/lwe/engine.sock"
+```
+
+A `show` can bring the new wallpaper on with a transition: `fade`, `wipe`, `wave` or `grow`.
+
+```
+{ printf '{"id":3,"cmd":"show","args":{"id":"1311951951","transition":{"type":"wipe","duration_ms":600,"angle":30}}}\n'; sleep 5; } | socat - "UNIX-CONNECT:$XDG_RUNTIME_DIR/lwe/engine.sock"
 ```
 
 Replies come back as JSON lines with the same `id`; long commands answer

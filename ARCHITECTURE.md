@@ -212,6 +212,12 @@ while its wallpaper is built or drawn, and `Screens.cpp::draw` draws one output.
 own clock (`CWallpaper.cpp::tick`); `g_Time` is that clock while it draws. A paused screen keeps a copy
 of its last frame (`Screens.h::HeldFrame`) and is not drawn again until it changes.
 
+**Transitions.** A show can ask for a fade, wipe, wave or grow. The engine copies what the screen shows, swaps
+the wallpaper as above, and draws what is left of the copy over the new one until it is gone
+(`Screens.cpp::prepare`, `Render/TransitionPass.cpp::draw`). The old wallpaper is not kept: at most one is in
+memory per screen, however often a transition is interrupted. Its clock (`Application/Transition.h::TransitionClock`)
+waits for the new wallpaper's first picture. The Transitions entry in docs/FORK-MAP.md has the rest.
+
 ### 2.5 What to show next is the client's call
 
 The engine has no lane system: no socket playlists, rotation verbs, schedule or
@@ -399,7 +405,7 @@ the engine entirely.) Anchors in section 2.6.
 | `src/WallpaperEngine/Audio/`, `Input/`, `VideoPlayback/` | drivers; **new**: NullAudioDriver, PointerMoveGate |
 | `src/WallpaperEngine/Logging/` | logging base (`Log.h`/`.cpp`); **new**: InstrumentRegistry (runtime-toggleable log gates) |
 | `src/WallpaperEngine/Testing/Cases/` | Catch2 suite, run with `ctest --preset dev` |
-| `test/engine/` | Tear tests that drive the real daemon over its socket on a private screen, and picture tests of the scenes it draws |
+| `test/engine/` | Tear tests that drive the real daemon over its socket on a private screen, and picture tests of the scenes and transitions it draws |
 | `test/fuzz/` | libFuzzer targets for the package, texture and model readers |
 | `src/web-service-main.cpp`, `src/web-helper-main.cpp` | **new** - binaries owning CEF |
 | `tools/texcomp/`, `tools/web-frame-probe.cpp` | **new** - BC7 encoder shim; web-stack integration probe |

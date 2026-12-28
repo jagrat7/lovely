@@ -181,11 +181,18 @@ std::expected<void, std::string> WallpaperApplication::changeScreens (
     }
 
     const auto before = this->m_screens.loaded ();
-    auto changes = transition.has_value ()
-	? this->m_screens.prepare (
-	      looks, *transition, this->m_videoDriver->getOutput (), this->m_destinationFramebuffer
-	  )
-	: Screens::Changes {};
+    Screens::Changes changes;
+
+    if (transition.has_value ()) {
+	try {
+	    changes = this->m_screens.prepare (
+		looks, *transition, this->m_videoDriver->getOutput (), this->m_destinationFramebuffer
+	    );
+	} catch (const std::exception& e) {
+	    return std::unexpected (e.what ());
+	}
+    }
+
     auto result = this->m_screens.change (looks, reload, this->loader ());
 
     if (result) {

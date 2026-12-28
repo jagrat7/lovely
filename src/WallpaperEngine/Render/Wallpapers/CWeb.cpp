@@ -186,7 +186,9 @@ void CWeb::renderFrame (const glm::ivec4& viewport) {
 	    this->allocateTexture ();
 	}
 
-	const bool painted = this->m_frames.consume ([this] (const void* pixels, const uint32_t width, const uint32_t height) {
+	const bool painted = this->m_frames.consume ([this] (
+							 const void* pixels, const uint32_t width, const uint32_t height
+						     ) {
 	    glBindTexture (GL_TEXTURE_2D, this->getWallpaperTexture ());
 	    glTexSubImage2D (
 		GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei> (width), static_cast<GLsizei> (height), GL_BGRA,
