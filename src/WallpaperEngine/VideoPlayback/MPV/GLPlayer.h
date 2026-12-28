@@ -11,6 +11,8 @@
 #include <variant>
 
 namespace WallpaperEngine::VideoPlayback::MPV {
+/** What decodes a video, for `status`: "software" or mpv's name for the decoder, and "auto", "explicit" or "fallback"
+ */
 struct DecoderStatus {
     std::string usingDecoder;
     std::string why;
@@ -61,6 +63,7 @@ public:
 
     virtual void render () const;
 
+    /** None until the video opened */
     [[nodiscard]] virtual std::optional<DecoderStatus> decoderStatus () const;
     virtual int getWidth () const;
     virtual int getHeight () const;

@@ -322,16 +322,18 @@ void GLPlayer::init () {
     // off whenever the stubs are active; both flip together on LWE_MPV_REALSYNC
     mpv_set_option_string (this->m_handle, "vd-lavc-dr", useRealMpvSync () ? "auto" : "no");
 
-    // libmpv probes every interop backend up front, even CUDA on Intel and software decode.
-    const auto& hwdec = Application::Config::get ().hwdec;
-    const auto* vendor = reinterpret_cast<const char*> (glGetString (GL_VENDOR));
-    const bool software = hwdec.value == "no" || (hwdec.source == "default" && this->getContext ().softwareGL ());
-    if (software) {
-	mpv_set_option_string (this->m_handle, "gpu-hwdec-interop", "no");
-    } else if (
-	hwdec.value == "vaapi" || (hwdec.source == "default" && vendor && std::string_view (vendor) == "Intel")
-    ) {
-	mpv_set_option_string (this->m_handle, "gpu-hwdec-interop", "vaapi");
+    std::string hwdec = Application::Config::get ().hwdec.value;
+
+    if (hwdec == "auto") {
+	// mpv's own auto also tries decoders that copy every frame back, which costs more than the CPU decoding it
+	const auto* vendor = reinterpret_cast<const char*> (glGetString (GL_VENDOR));
+	const bool nvidia = vendor != nullptr && std::string_view (vendor).starts_with ("NVIDIA");
+	hwdec = this->getContext ().softwareGL () ? "no" : nvidia ? "nvdec" : "vaapi";
+    }
+
+    // mpv would start CUDA on any computer that has it, even to decode on the CPU
+    if (hwdec == "no" || hwdec == "vaapi") {
+	mpv_set_option_string (this->m_handle, "gpu-hwdec-interop", hwdec.c_str ());
     }
 
     if (mpv_initialize (this->m_handle) < 0) {
@@ -339,7 +341,7 @@ void GLPlayer::init () {
     }
     mpv_observe_property (this->m_handle, 1, "hwdec-current", MPV_FORMAT_STRING);
 
-    mpv_set_property_string (this->m_handle, "hwdec", software ? "no" : hwdec.value.c_str ());
+    mpv_set_property_string (this->m_handle, "hwdec", hwdec.c_str ());
     // LWE: cap the NVDEC decode-ahead pool (libmpv default 6 -> 2) to trim ~160MB of hw-decode VRAM;
     // ignored under software decode. Override with LWE_MPV_EXTRA_FRAMES.
     const char* efMode = getenv ("LWE_MPV_EXTRA_FRAMES");
@@ -351,10 +353,9 @@ void GLPlayer::init () {
 
     // initialize gl context for mpv
     mpv_opengl_init_params gl_init_params { get_proc_address, this };
-    const auto display = software ? mpv_render_param {} : this->getContext ().getDriver ().mpvDisplay ();
     mpv_render_param params[] = { { MPV_RENDER_PARAM_API_TYPE, const_cast<char*> (MPV_RENDER_API_TYPE_OPENGL) },
 				  { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params },
-				  display,
+				  this->getContext ().getDriver ().mpvDisplay (),
 				  { MPV_RENDER_PARAM_INVALID, nullptr } };
 
     if (mpv_render_context_create (&this->m_renderContext, this->m_handle, params) < 0) {

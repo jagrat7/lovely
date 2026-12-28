@@ -475,7 +475,7 @@ void WallpaperApplication::ensureAudioForProject (const Project& project) {
     this->m_audioContext->setDriver (*this->m_audioDriver);
 }
 
-bool WallpaperApplication::makeAnyViewportCurrent () const {
+bool WallpaperApplication::makeAnyViewportCurrent () {
     if (!this->m_renderContext) {
 	return false;
     }
@@ -487,10 +487,37 @@ bool WallpaperApplication::makeAnyViewportCurrent () const {
     }
 
     if (this->m_renderContext->usesGL ()) {
-	this->startGL ();
+	try {
+	    this->startGL ();
+	} catch (const Render::Drivers::VideoDriver::ContextLost&) {
+	    this->rebuildGL ();
+	}
     }
 
     return true;
+}
+
+void WallpaperApplication::rebuildGL () {
+    const auto now = std::chrono::steady_clock::now ();
+
+    // a wallpaper that breaks the driver would do it again and again
+    if (this->m_contextLost.has_value () && now - *this->m_contextLost < std::chrono::minutes (1)) {
+	sLog.exception ("The graphics driver lost its OpenGL context twice within a minute, stopping");
+    }
+
+    this->m_contextLost = now;
+    sLog.error ("The graphics driver lost its OpenGL context, loading the wallpapers again");
+    this->m_screens.unload ();
+    this->m_renderContext->releaseGL ();
+    this->m_videoDriver->releaseGL ();
+
+    if (const auto rebuilt = this->m_screens.reload (this->loader ()); !rebuilt) {
+	sLog.error ("Cannot load every wallpaper again: ", rebuilt.error ());
+    }
+
+    for (const auto& output : this->m_videoDriver->getOutput ().getViewports () | std::views::keys) {
+	this->m_videoDriver->requestRedraw (output);
+    }
 }
 
 void WallpaperApplication::startGL () const {
@@ -2888,20 +2915,7 @@ void WallpaperApplication::update (Render::Drivers::Output::OutputViewport* view
 	try {
 	    this->m_renderContext->render (viewport);
 	} catch (const Render::Drivers::VideoDriver::ContextLost&) {
-	    if (this->m_recoveredContext) {
-		sLog.exception ("OpenGL context lost again after recovery");
-	    }
-	    this->m_recoveredContext = true;
-	    sLog.error ("OpenGL context lost, rebuilding wallpapers");
-	    this->m_screens.unload ();
-	    this->m_renderContext->releaseGL ();
-	    this->m_videoDriver->releaseGL ();
-	    if (const auto rebuilt = this->m_screens.reload (this->loader ()); !rebuilt) {
-		sLog.exception ("Could not restore wallpapers: ", rebuilt.error ());
-	    }
-	    for (const auto& output : this->m_videoDriver->getOutput ().getViewports () | std::views::keys) {
-		this->m_videoDriver->requestRedraw (output);
-	    }
+	    this->rebuildGL ();
 	}
     } else {
 	this->drawStill (viewport);

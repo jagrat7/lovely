@@ -203,9 +203,9 @@ TEST_CASE ("Config reads LWE_TEXDETAIL: only auto is auto once set", "[config]")
     CHECK (Config::get ().texdetailAuto.source == "env");
 }
 
-TEST_CASE ("Config reads LWE_HWDEC: any non-empty string, else direct decoders", "[config]") {
+TEST_CASE ("Config reads LWE_HWDEC: any non-empty string, else auto", "[config]") {
     EnvGuard env ("LWE_HWDEC");
-    CHECK (Config::get ().hwdec.value == "vaapi,nvdec");
+    CHECK (Config::get ().hwdec.value == "auto");
     CHECK (Config::get ().hwdec.source == "default");
 
     env.set ("vaapi");
@@ -213,13 +213,13 @@ TEST_CASE ("Config reads LWE_HWDEC: any non-empty string, else direct decoders",
     CHECK (Config::get ().hwdec.source == "env");
 
     env.set ("");
-    CHECK (Config::get ().hwdec.value == "vaapi,nvdec");
+    CHECK (Config::get ().hwdec.value == "auto");
     CHECK (Config::get ().hwdec.source == "default");
 
     const char* sample = " ";
 
     env.set (sample);
-    CHECK (Config::get ().hwdec.value == std::string ((sample != nullptr && *sample) ? sample : "vaapi,nvdec"));
+    CHECK (Config::get ().hwdec.value == std::string ((sample != nullptr && *sample) ? sample : "auto"));
     CHECK (Config::get ().hwdec.source == "env");
 }
 

@@ -78,8 +78,7 @@ static Config fromEnvironment () {
     if (const char* hwdecMode = getenv ("LWE_HWDEC"); hwdecMode && *hwdecMode) {
 	config.hwdec = { hwdecMode, "env", hwdecMode };
     } else {
-	// Direct decoders only. mpv's auto also tries copy-back before software.
-	config.hwdec = { "vaapi,nvdec", "default", "" };
+	config.hwdec = { "auto", "default", "" };
     }
 
     config.cc = { { 1.0f, 1.0f, 1.0f, 0.0f }, "default", "" };

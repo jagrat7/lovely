@@ -61,23 +61,23 @@ void RenderContext::startGL () {
 	const auto* name = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
 	this->m_renderer = name ? name : "unknown";
 	if (this->softwareGL ()) {
-	    sLog.out ("Using software GL (", this->m_renderer, ")");
+	    sLog.out ("No graphics card to draw with, using the CPU: ", this->m_renderer);
 	}
     }
 }
 
 bool RenderContext::softwareGL () const {
-    return m_renderer.contains ("llvmpipe") || m_renderer.contains ("softpipe")
-	|| m_renderer.contains ("Software Rasterizer");
+    return this->m_renderer.contains ("llvmpipe") || this->m_renderer.contains ("softpipe");
 }
 
 nlohmann::json RenderContext::graphics () const {
     if (!this->usesGL ()) {
 	return nullptr;
     }
+
     const bool software = this->softwareGL ();
     const char* why = software ? "fallback" : getenv ("DRI_PRIME") ? "DRI_PRIME" : "auto";
-    return { { "using", software ? "software-gl" : "gpu" }, { "why", why }, { "renderer", m_renderer } };
+    return { { "using", software ? "software-gl" : "gpu" }, { "why", why }, { "renderer", this->m_renderer } };
 }
 
 void RenderContext::releaseGL () {
