@@ -4,6 +4,7 @@
 
 #include "CWallpaper.h"
 #include "RenderContext.h"
+#include "Shaders/GLSLContext.h"
 
 #include "WallpaperEngine/Data/Model/Project.h"
 #include "WallpaperEngine/Logging/Log.h"
@@ -71,6 +72,14 @@ void RenderContext::setWallpaper (const std::string& display, std::shared_ptr<CW
 }
 
 void RenderContext::clearWallpapers () { this->m_wallpapers.clear (); }
+
+void RenderContext::releaseShaderCompilers () {
+    Shaders::GLSLContext::releaseBuiltIns ();
+
+    if (glReleaseShaderCompiler != nullptr) {
+	glReleaseShaderCompiler ();
+    }
+}
 
 size_t RenderContext::evictUnusedTextures () { return this->m_textureCache->evictUnused (); }
 

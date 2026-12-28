@@ -43,6 +43,8 @@ namespace Render {
 	void clearWallpapers ();
 	/** drop sole-owner texture cache entries; see TextureCache::evictUnused. Needs a current GL context */
 	size_t evictUnusedTextures ();
+	/** frees what compiling shaders left behind, for once the wallpapers are built. Needs a current GL context */
+	void releaseShaderCompilers ();
 	void setPause (bool newState) const;
 	/** fan a playback-speed change to every wallpaper (mpv-backed ones consume it) */
 	void setPlaybackSpeed (float speed) const;

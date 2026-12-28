@@ -535,6 +535,7 @@ void WallpaperApplication::advancePlaylist (
 	    // a playlist advance carries no show args: the fit is identity
 	    this->m_fit = {};
 	    this->applyFitWindow ();
+	    this->m_renderContext->releaseShaderCompilers ();
 	}
 
 	this->m_context.settings.general.screenBackgrounds[screen] = nextPath;
@@ -1175,6 +1176,7 @@ void WallpaperApplication::buildWallpapers () {
     }
 
     this->applyFitWindow ();
+    this->m_renderContext->releaseShaderCompilers ();
 }
 
 void WallpaperApplication::setupOpenGLDebugging () {
