@@ -6,8 +6,8 @@
 #include "Steam/FileSystem/FileSystem.h"
 #include "WallpaperEngine/Application/ApplicationState.h"
 #include "WallpaperEngine/Application/Config.h"
-#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Application/FullscreenPolicy.h"
+#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Assets/AssetLoadException.h"
 #include "WallpaperEngine/Audio/Drivers/Detectors/PulseAudioPlayingDetector.h"
 #include "WallpaperEngine/Audio/Drivers/NullAudioDriver.h"
@@ -30,6 +30,7 @@
 #include "WallpaperEngine/Data/Model/Property.h"
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
+#include "WallpaperEngine/Render/Wallpapers/CVideo.h"
 #include "WallpaperEngine/Render/Wallpapers/CWeb.h"
 
 #include "WallpaperEngine/Debugging/CallStack.h"
@@ -1414,20 +1415,13 @@ void WallpaperApplication::processApiRequests () {
 	}
 
 	// every verb that changes durable state re-persists it; readers/diagnostics do not
-	static const std::set<std::string> MUTATING_VERBS = { "show",
-							      "pause",
-							      "resume",
-							      "set-fps",
-							      "set-speed",
-							      "set-volume",
-							      "set-mouse",
-							      "set-audio",
-							      "set-parallax",
-							      "set-particles",
-							      "set-fullscreen",
-							      "set-fullscreen-ignore",
-							      "set-tuning",
-							      "set-app-conditions",
+	static const std::set<std::string> MUTATING_VERBS = { "show",           "pause",
+							      "resume",         "set-fps",
+							      "set-speed",      "set-volume",
+							      "set-mouse",      "set-audio",
+							      "set-parallax",   "set-particles",
+							      "set-fullscreen", "set-fullscreen-ignore",
+							      "set-tuning",     "set-app-conditions",
 							      "set-fit" };
 
 	if (MUTATING_VERBS.find (outcome.command->cmd) != MUTATING_VERBS.end ()) {
@@ -1918,7 +1912,15 @@ nlohmann::json WallpaperApplication::apiStatus () const {
     const auto& routing = gpuRoutingState ();
     result["graphics"]
 	= { { "using", routing.graphicsUsing }, { "why", routing.graphicsWhy }, { "renderer", routing.renderer } };
-    result["video_decoding"] = { { "using", routing.videoUsing }, { "why", routing.videoWhy } };
+    result["video_decoding"] = nullptr;
+    for (const auto& wallpaper : this->m_renderContext->getWallpapers () | std::views::values) {
+	if (const auto* video = dynamic_cast<const Render::Wallpapers::CVideo*> (wallpaper.get ()); video != nullptr) {
+	    if (const auto status = video->decoderStatus (); status.has_value ()) {
+		result["video_decoding"] = { { "using", status->usingDecoder }, { "why", status->why } };
+	    }
+	    break;
+	}
+    }
     result["parallax"] = !this->m_context.settings.mouse.disableparallax;
     result["particles"] = !this->m_context.settings.general.disableParticles;
     {

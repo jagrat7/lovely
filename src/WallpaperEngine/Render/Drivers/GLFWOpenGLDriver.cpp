@@ -1,9 +1,9 @@
-#include <algorithm>
 #include "GLFWOpenGLDriver.h"
 #include "VideoFactories.h"
 #include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/Output/GLFWWindowOutput.h"
+#include <algorithm>
 #ifdef ENABLE_X11
 #include "WallpaperEngine/Render/Drivers/Output/X11Output.h"
 #endif
@@ -174,6 +174,8 @@ void GLFWOpenGLDriver::dispatchEventQueue () {
 void* GLFWOpenGLDriver::getProcAddress (const char* name) const {
     return reinterpret_cast<void*> (glfwGetProcAddress (name));
 }
+
+void* GLFWOpenGLDriver::mpvDisplay () const { return glfwGetX11Display (); }
 
 GLFWwindow* GLFWOpenGLDriver::getWindow () const { return this->m_window; }
 

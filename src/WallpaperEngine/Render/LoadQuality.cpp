@@ -1,10 +1,8 @@
 #include "LoadQuality.h"
 
-#include <algorithm>
 #include <cstdlib>
 
 #include "WallpaperEngine/Application/Config.h"
-#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Logging/Log.h"
 
 namespace WallpaperEngine::Render::LoadQuality {
@@ -15,8 +13,6 @@ float ssfactor (std::optional<float> perShow) {
 
     if (perShow.has_value ()) {
 	f = *perShow;
-    } else if (env.source == "default" && Application::gpuRoutingState ().softwareGL) {
-	f = std::min (f, Application::softwareSceneScale ());
     } else if (!logged && static_cast<float> (atof (env.raw.c_str ())) > 4.0f) {
 	logged = true;
 	sLog.error ("LWE_SSFACTOR=", env.raw, " is above 4; using 4");

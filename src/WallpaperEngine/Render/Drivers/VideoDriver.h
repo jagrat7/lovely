@@ -75,6 +75,9 @@ public:
      * @return GetProcAddress for this video driver
      */
     [[nodiscard]] virtual void* getProcAddress (const char* name) const = 0;
+    /** Native display handle needed by mpv for direct hardware decode interop. */
+    [[nodiscard]] virtual const char* mpvDisplayType () const { return nullptr; }
+    [[nodiscard]] virtual void* mpvDisplay () const { return nullptr; }
     /**
      * Process events on the driver and renders a frame
      */

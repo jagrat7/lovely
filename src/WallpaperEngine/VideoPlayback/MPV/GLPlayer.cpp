@@ -1,7 +1,6 @@
 #include "GLPlayer.h"
 
 #include "WallpaperEngine/Application/Config.h"
-#include "WallpaperEngine/Application/GpuRouting.h"
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <algorithm>
@@ -10,6 +9,7 @@
 #include <mpv/render_gl.h>
 #include <mpv/stream_cb.h>
 #include <thread>
+#include <vector>
 
 using namespace WallpaperEngine::VideoPlayback::MPV;
 
@@ -171,6 +171,19 @@ void GLPlayer::render () const {
 	    break;
 	}
 
+	if (event->event_id == MPV_EVENT_PROPERTY_CHANGE) {
+	    const auto& property = *static_cast<const mpv_event_property*> (event->data);
+	    if (property.format == MPV_FORMAT_STRING) {
+		const std::string decoder = *static_cast<char**> (property.data);
+		if (!decoder.empty () && decoder != this->m_decoder) {
+		    this->m_decoder = decoder;
+		    const auto status = this->decoderStatus ();
+		    sLog.out ("Video decoding: ", status->usingDecoder, " (", status->why, ")");
+		}
+	    }
+	    continue;
+	}
+
 	if (event->event_id != MPV_EVENT_VIDEO_RECONFIG) {
 	    continue;
 	}
@@ -191,7 +204,6 @@ void GLPlayer::render () const {
 
 	this->m_width = width;
 	this->m_height = height;
-	this->updateDecoderRoute ();
 	// reconfigure the texture
 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
 	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -211,38 +223,18 @@ void GLPlayer::render () const {
 				  { MPV_RENDER_PARAM_INVALID, nullptr } };
 
     glColorMask (true, true, true, true);
-    const int renderResult = mpv_render_context_render (this->m_renderContext, params);
-    if (renderResult < 0 && !this->m_decoderFallback && Application::Config::get ().hwdec.value != "no") {
-	// Keep the last complete frame while mpv switches this file to software decode.
-	// auto-safe normally performs this transition itself, this covers drivers that
-	// fail after the first successful hardware frame.
-	this->m_decoderFallback = true;
-	this->m_decoderRouteLogged = true;
-	mpv_set_property_string (this->m_handle, "hwdec", "no");
-	Application::observeVideoDecoder ("software", true);
-	sLog.error ("Video hardware decode failed, falling back to software for this file");
-    }
+    mpv_render_context_render (this->m_renderContext, params);
 }
 
-void GLPlayer::updateDecoderRoute () const {
-    if (this->m_decoderRouteLogged || this->m_handle == nullptr) {
-	return;
+std::optional<DecoderStatus> GLPlayer::decoderStatus () const {
+    if (this->m_decoder.empty ()) {
+	return std::nullopt;
     }
-
-    char* current = mpv_get_property_string (this->m_handle, "hwdec-current");
-    const std::string decoder = current != nullptr ? current : "";
-    if (current != nullptr) {
-	mpv_free (current);
-    }
-
-    if (decoder.empty ()) {
-	return;
-    }
-
-    this->m_decoderRouteLogged = true;
-    const bool fallback = Application::Config::get ().hwdec.value != "no" && decoder == "no";
-    Application::observeVideoDecoder (decoder == "no" ? "software" : decoder, fallback);
-    sLog.out ("Video routing: ", decoder == "no" ? "software" : decoder, fallback ? " (fallback)" : "");
+    const auto& hwdec = Application::Config::get ().hwdec;
+    const bool software = this->m_decoder == "no";
+    const bool fallback = software && hwdec.value != "no";
+    return DecoderStatus { software ? "software" : this->m_decoder,
+			   fallback ? "fallback" : hwdec.source == "default" ? "auto" : "explicit" };
 }
 
 int GLPlayer::getWidth () const { return this->m_width; }
@@ -325,6 +317,7 @@ void GLPlayer::init () {
     if (mpv_initialize (this->m_handle) < 0) {
 	sLog.exception ("Could not initialize mpv context");
     }
+    mpv_observe_property (this->m_handle, 1, "hwdec-current", MPV_FORMAT_STRING);
 
     mpv_set_property_string (this->m_handle, "hwdec", Application::Config::get ().hwdec.value.c_str ());
     // LWE: cap the NVDEC decode-ahead pool (libmpv default 6 -> 2) to trim ~160MB of hw-decode VRAM;
@@ -338,11 +331,20 @@ void GLPlayer::init () {
 
     // initialize gl context for mpv
     mpv_opengl_init_params gl_init_params { get_proc_address, this };
-    mpv_render_param params[] { { MPV_RENDER_PARAM_API_TYPE, const_cast<char*> (MPV_RENDER_API_TYPE_OPENGL) },
-				{ MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params },
-				{ MPV_RENDER_PARAM_INVALID, nullptr } };
+    std::vector<mpv_render_param> params { { MPV_RENDER_PARAM_API_TYPE,
+					     const_cast<char*> (MPV_RENDER_API_TYPE_OPENGL) },
+					   { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params } };
+    const auto& driver = this->getContext ().getDriver ();
+    if (driver.mpvDisplayType () != nullptr && driver.mpvDisplay () != nullptr) {
+	if (strcmp (driver.mpvDisplayType (), "wayland") == 0) {
+	    params.push_back ({ MPV_RENDER_PARAM_WL_DISPLAY, driver.mpvDisplay () });
+	} else if (strcmp (driver.mpvDisplayType (), "x11") == 0) {
+	    params.push_back ({ MPV_RENDER_PARAM_X11_DISPLAY, driver.mpvDisplay () });
+	}
+    }
+    params.push_back ({ MPV_RENDER_PARAM_INVALID, nullptr });
 
-    if (mpv_render_context_create (&this->m_renderContext, this->m_handle, params) < 0) {
+    if (mpv_render_context_create (&this->m_renderContext, this->m_handle, params.data ()) < 0) {
 	sLog.exception ("Failed to initialize MPV's GL context");
     }
 
@@ -387,6 +389,7 @@ void GLPlayer::play () {
 }
 
 void GLPlayer::stop () {
+    this->m_decoder.clear ();
     // clean up mpv and get it ready to start again at some point
     if (this->m_renderContext) {
 	mpv_render_context_free (this->m_renderContext);

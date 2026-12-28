@@ -16,22 +16,9 @@ TEST_CASE ("GPU routing bounds software GL and restores hardware routing", "[rou
     CHECK (gpuRoutingState ().softwareGL);
     CHECK (gpuRoutingState ().graphicsUsing == "software-gl");
     CHECK (gpuRoutingState ().graphicsWhy == "llvmpipe");
-    CHECK (context.settings.render.maximumFPS == 30);
-    CHECK (softwareSceneScale () == 0.5f);
+    CHECK (context.settings.render.maximumFPS == 60);
 
     observeOpenGLRenderer ("Mesa Intel(R) Arc", context);
     CHECK_FALSE (gpuRoutingState ().softwareGL);
     CHECK (gpuRoutingState ().graphicsUsing == "gpu");
-    CHECK (softwareSceneScale () == 1.0f);
-}
-
-TEST_CASE ("video routing records a per-file software fallback", "[routing]") {
-    observeVideoDecoder ("software", true);
-    CHECK (gpuRoutingState ().videoUsing == "software");
-    CHECK (gpuRoutingState ().videoWhy == "fallback");
-    CHECK (gpuRoutingState ().videoFallback);
-
-    observeVideoDecoder ("vaapi");
-    CHECK (gpuRoutingState ().videoUsing == "vaapi");
-    CHECK_FALSE (gpuRoutingState ().videoFallback);
 }

@@ -77,6 +77,8 @@ public:
     uint32_t getFrameCounter () const override;
     void dispatchEventQueue () override;
     [[nodiscard]] void* getProcAddress (const char* name) const override;
+    [[nodiscard]] const char* mpvDisplayType () const override { return "wayland"; }
+    [[nodiscard]] void* mpvDisplay () const override { return m_waylandContext.display; }
 
     void onLayerClose (Output::WaylandOutputViewport*);
     [[nodiscard]] bool canReleaseOutputSurfaces () const override { return true; }

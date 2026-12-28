@@ -78,7 +78,7 @@ static Config fromEnvironment () {
     if (const char* hwdecMode = getenv ("LWE_HWDEC"); hwdecMode && *hwdecMode) {
 	config.hwdec = { hwdecMode, "env", hwdecMode };
     } else {
-	config.hwdec = { "auto-safe", "default", "" };
+	config.hwdec = { "no", "default", "" };
     }
 
     config.cc = { { 1.0f, 1.0f, 1.0f, 0.0f }, "default", "" };

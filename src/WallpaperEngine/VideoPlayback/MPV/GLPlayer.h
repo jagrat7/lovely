@@ -6,9 +6,15 @@
 #include <GL/glew.h>
 #include <mpv/client.h>
 #include <mpv/render.h>
+#include <optional>
 #include <string>
 
 namespace WallpaperEngine::VideoPlayback::MPV {
+struct DecoderStatus {
+    std::string usingDecoder;
+    std::string why;
+};
+
 class GLPlayer : public Helpers::ContextAware {
     friend struct MemoryStreamProtocol;
 
@@ -52,6 +58,7 @@ public:
 
     int getWidth () const;
     int getHeight () const;
+    [[nodiscard]] std::optional<DecoderStatus> decoderStatus () const;
 
 private:
     void prepareGL ();
@@ -60,7 +67,6 @@ private:
     void setSource (MemoryStreamProtocolUniquePtr source);
     void setSource (const std::filesystem::path& file);
     void stop ();
-    void updateDecoderRoute () const;
 
 protected:
     bool m_doWeOwnFramebuffer;
@@ -78,8 +84,7 @@ protected:
     std::optional<std::filesystem::path> m_file;
     std::optional<MemoryStreamProtocolUniquePtr> m_stream;
     uint32_t m_usageCount = 0;
-    mutable bool m_decoderRouteLogged = false;
-    mutable bool m_decoderFallback = false;
+    mutable std::string m_decoder;
 };
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;

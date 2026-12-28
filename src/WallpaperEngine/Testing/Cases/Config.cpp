@@ -203,9 +203,9 @@ TEST_CASE ("Config reads LWE_TEXDETAIL: only auto is auto once set", "[config]")
     CHECK (Config::get ().texdetailAuto.source == "env");
 }
 
-TEST_CASE ("Config reads LWE_HWDEC: any non-empty string, else auto-safe", "[config]") {
+TEST_CASE ("Config reads LWE_HWDEC: any non-empty string, else no", "[config]") {
     EnvGuard env ("LWE_HWDEC");
-    CHECK (Config::get ().hwdec.value == "auto-safe");
+    CHECK (Config::get ().hwdec.value == "no");
     CHECK (Config::get ().hwdec.source == "default");
 
     env.set ("vaapi");
@@ -213,7 +213,7 @@ TEST_CASE ("Config reads LWE_HWDEC: any non-empty string, else auto-safe", "[con
     CHECK (Config::get ().hwdec.source == "env");
 
     env.set ("");
-    CHECK (Config::get ().hwdec.value == "auto-safe");
+    CHECK (Config::get ().hwdec.value == "no");
     CHECK (Config::get ().hwdec.source == "default");
 
     const char* sample = " ";
