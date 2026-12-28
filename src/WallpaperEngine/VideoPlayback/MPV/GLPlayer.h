@@ -11,10 +11,11 @@
 #include <variant>
 
 namespace WallpaperEngine::VideoPlayback::MPV {
-/** What decodes a video, for `status`: "software" or mpv's name for the decoder, and "auto", "explicit" or "fallback"
- */
+/** What decodes a video, for `status` */
 struct DecoderStatus {
+    /** "software", or mpv's name for the graphics card's decoder */
     std::string usingDecoder;
+    /** "auto", "explicit" or "fallback" */
     std::string why;
 };
 

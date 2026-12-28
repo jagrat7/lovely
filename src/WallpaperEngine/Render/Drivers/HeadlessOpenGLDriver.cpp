@@ -49,7 +49,7 @@ EGLDisplay openHeadlessDisplay () {
 	return display != EGL_NO_DISPLAY && eglInitialize (display, nullptr, nullptr) == EGL_TRUE;
     };
 
-    // Device enumeration bypasses Mesa's GPU selection. Let Mesa honor explicit overrides.
+    // going through the devices would pass over the card these ask Mesa for
     const bool surfaceless = getPlatformDisplay && hasExtension (clientExtensions, "EGL_MESA_platform_surfaceless");
     const bool overrideDevice = surfaceless && (getenv ("DRI_PRIME") || getenv ("LIBGL_ALWAYS_SOFTWARE"));
     if (!overrideDevice && getPlatformDisplay && hasExtension (clientExtensions, "EGL_EXT_platform_device")) {

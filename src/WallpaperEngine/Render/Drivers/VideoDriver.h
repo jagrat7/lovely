@@ -25,6 +25,7 @@ namespace Detectors {
 
 class VideoDriver {
 public:
+    /** The driver was reset or slept, and everything in OpenGL is gone */
     struct ContextLost : std::runtime_error {
 	ContextLost () : std::runtime_error ("OpenGL context lost") { }
     };
@@ -87,7 +88,7 @@ public:
      * @return GetProcAddress for this video driver
      */
     [[nodiscard]] virtual void* getProcAddress (const char* name) const = 0;
-    /** Native display for direct hardware decoding, if supported. */
+    /** The display mpv needs to decode on the graphics card (VA-API), none if there is none */
     [[nodiscard]] virtual mpv_render_param mpvDisplay () const { return {}; }
     /**
      * Process events on the driver and renders a frame
