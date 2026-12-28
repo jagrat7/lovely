@@ -6,12 +6,13 @@ pkgdesc="Lovely, a Wallpaper Engine renderer for Linux"
 arch=('x86_64')
 url="https://github.com/jagrat7/lovely"
 license=('GPL-3.0-only')
-depends=('lz4' 'ffmpeg' 'mpv' 'glfw' 'glew' 'glu' 'libglvnd' 'libpulse' 'dbus' 'freetype2'
-         'sdl2-compat' 'zlib' 'wayland' 'libx11' 'libxext' 'libxrandr' 'libxfixes' 'libxcb'
+# librsvg is opened by name to draw SVG wallpapers, so no built file links it
+depends=('lz4' 'ffmpeg' 'mpv' 'glfw' 'glew' 'libglvnd' 'libpulse' 'dbus' 'freetype2'
+         'sdl2-compat' 'librsvg' 'wayland' 'libx11' 'libxext' 'libxrandr' 'libxfixes' 'libxcb'
          'libcups' 'at-spi2-core' 'nss' 'libxcomposite' 'libxdamage' 'nspr'
          'alsa-lib' 'libxkbcommon' 'mesa' 'pango' 'cairo' 'expat' 'glib2' 'systemd-libs'
          'glibc' 'libgcc' 'libstdc++')
-makedepends=('git' 'cmake>=3.30' 'glm' 'libxxf86vm' 'wayland-protocols' 'ispc')
+makedepends=('git' 'cmake>=3.30' 'glm' 'zlib' 'libxxf86vm' 'wayland-protocols' 'ispc')
 provides=("$_pkgname")
 conflicts=("$_pkgname")
 source=("${pkgname}::git+${url}.git#branch=main")
@@ -24,6 +25,9 @@ pkgver() {
 
 build() {
     cd "$pkgname"
+    # CEF sets its own level with -U and -D, which can't undo makepkg's -Wp, spelling and fails on -Werror
+    CFLAGS="${CFLAGS/-Wp,-D_FORTIFY_SOURCE/-D_FORTIFY_SOURCE}"
+    CXXFLAGS="${CXXFLAGS/-Wp,-D_FORTIFY_SOURCE/-D_FORTIFY_SOURCE}"
     cmake --preset release -DCMAKE_INSTALL_PREFIX="/opt/$_pkgname"
     cmake --build --preset release
 }
