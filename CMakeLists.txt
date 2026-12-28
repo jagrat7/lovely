@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.12)
-project(linux-wallpaperengine)
+cmake_minimum_required(VERSION 3.30)
+project(linux-wallpaperengine LANGUAGES C CXX)
 
 # prevent installing to /usr by default so we don't bork anything
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
@@ -7,7 +7,13 @@ if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
 endif()
 
 set_property(GLOBAL PROPERTY OS_FOLDERS ON)
-set(CMAKE_CXX_STANDARD 20)
+# Releases are built with GCC 14, the newest whose libstdc++ Ubuntu 24.04 ships, so
+# C++26 features that need a later compiler (contracts, reflection) can't be used yet
+set(CMAKE_CXX_STANDARD 26)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
+    message(FATAL_ERROR "GCC 14 or newer is needed (found ${CMAKE_CXX_COMPILER_VERSION}); on Ubuntu 24.04 install g++-14 and set CC=gcc-14 CXX=g++-14")
+endif()
 set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMakeModules")
 set(OpenGL_GL_PREFERENCE "LEGACY")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
@@ -46,6 +52,19 @@ find_package(LZ4 REQUIRED)
 find_package(FFMPEG REQUIRED)
 find_package(PulseAudio REQUIRED)
 find_package(Freetype REQUIRED)
+
+# header-only, so a system copy and the pinned download build the same engine
+find_package(glm CONFIG QUIET)
+if(NOT glm_FOUND)
+    include(FetchContent)
+    set(GLM_BUILD_LIBRARY OFF CACHE BOOL "" FORCE)
+    set(GLM_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(glm
+        GIT_REPOSITORY https://github.com/g-truc/glm.git
+        GIT_TAG 0af55ccecd98d4e5a8d1fad7de25ba429d60e863 # 1.0.1
+        SYSTEM)
+    FetchContent_MakeAvailable(glm)
+endif()
 
 set(ENABLE_OPT OFF)
 set(SPIRV_CROSS_FORCE_PIC ON)
@@ -141,7 +160,7 @@ list(REMOVE_ITEM CEF_CXX_COMPILER_FLAGS -fno-rtti)
 list(REMOVE_ITEM CEF_CXX_COMPILER_FLAGS -std=c++17)
 list(REMOVE_ITEM CEF_COMPILER_FLAGS -fvisibility=hidden)
 list(REMOVE_ITEM CEF_COMPILER_FLAGS -fvisibility-inlines-hidden)
-list(APPEND CEF_CXX_COMPILER_FLAGS -std=c++20)
+list(APPEND CEF_CXX_COMPILER_FLAGS -std=c++26)
 list(APPEND CEF_EXE_LINKER_FLAGS -rdynamic)
 # remove the vulkan library from the files to copy so it doesn't fail after removing it
 list(REMOVE_ITEM CEF_BINARY_FILES libvulkan.so.1)
@@ -642,7 +661,6 @@ if(BUILD_TESTING)
 
         ${COMMON_SOURCES}
 
-        src/WallpaperEngine/Testing/Cases/Example.cpp
         src/WallpaperEngine/Testing/Render/TestingOpenGLDriver.cpp
         src/WallpaperEngine/Testing/Render/TestingOpenGLDriver.h
         src/WallpaperEngine/Testing/Input/TestingMouseInput.cpp
@@ -710,6 +728,7 @@ add_library(
 
 target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${OPENGL_LIBRARIES}
+    glm::glm
     GLEW::GLEW
     ${ZLIB_LIBRARIES}
     ${LZ4_LIBRARY}
@@ -734,6 +753,7 @@ if (BUILD_TESTING)
     target_link_libraries (tests PRIVATE
         Catch2::Catch2WithMain
         ${OPENGL_LIBRARIES}
+        glm::glm
         GLEW::GLEW
         ${ZLIB_LIBRARIES}
         ${LZ4_LIBRARY}
@@ -827,6 +847,10 @@ target_link_libraries (linux-wallpaperengine PUBLIC linux-wallpaperengine-lib)
 if (BUILD_TESTING)
     # the help test runs the engine binary, so building the tests builds it first
     add_dependencies (tests linux-wallpaperengine)
+
+    # one ctest entry: the cases share fixed paths under /tmp, so they can't run side by side
+    enable_testing()
+    add_test(NAME unit COMMAND tests)
 endif()
 
 add_executable(lwe-web-helper

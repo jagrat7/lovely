@@ -41,7 +41,7 @@ jobs:
       - name: Install what checkout and the cache need
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Read VERSION and the CEF version
         id: meta
@@ -63,7 +63,7 @@ jobs:
 
       # CMake downloads CEF into build/cef and skips the download when the archive is there
       - name: Cache the CEF download
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             build/cef/*.tar.bz2
@@ -73,7 +73,7 @@ jobs:
       - name: Build, bundle and smoke-test the tarball
         run: bash packaging/release/build.sh
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.meta.outputs.name }}
           path: dist/
@@ -96,9 +96,9 @@ jobs:
             expat fontconfig freetype2 harfbuzz zlib zstd xz bzip2 lz4 pcre2 libffi \
             util-linux-libs libgcrypt libgpg-error libcap
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build.outputs.name }}
           path: dist
@@ -115,7 +115,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build.outputs.name }}
           path: dist
