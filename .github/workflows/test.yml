@@ -48,6 +48,7 @@ jobs:
 
       - name: Install the build and test dependencies
         run: |
+          apt-get install -y -qq --no-install-recommends xwayland # the browser for web pages needs an X server
           bash packaging/release/dependencies.sh
           apt-get install -y -qq --no-install-recommends ccache ninja-build sway libgl1-mesa-dri libegl-mesa0
 
