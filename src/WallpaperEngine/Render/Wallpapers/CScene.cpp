@@ -212,7 +212,7 @@ CScene::CScene (
     const auto order = renderOrder (scene->objects, [this] (const int id) { return this->m_objects.contains (id); });
 
     for (const int id : order.ids) {
-	this->m_objectsByRenderOrder.emplace_back (this->m_objects.at (id));
+	this->m_objectsByRenderOrder.emplace_back (this->m_objects.at (id).get ());
     }
 
     const float bloomBaseW = static_cast<float> (this->m_sceneFBO->getRealWidth ());
@@ -411,7 +411,7 @@ CScene::~CScene () {
     this->m_bloomObject = nullptr;
 
     for (const auto& val : this->m_objects | std::views::values) {
-	delete val;
+	
     }
 
     this->m_objectsByRenderOrder.clear ();
@@ -595,13 +595,13 @@ Render::CObject* CScene::createObject (const Object& object) {
 
     // ensure the item is not loaded already
     if (const auto current = this->m_objects.find (object.id); current != this->m_objects.end ()) {
-	return current->second;
+	return current->second.get ();
     }
 
     renderObject = this->dispatchObjectType (object);
 
     if (renderObject != nullptr) {
-	this->m_objects.emplace (renderObject->getId (), renderObject);
+	this->m_objects.emplace (renderObject->getId (), std::unique_ptr<CObject> (renderObject));
 
 	const auto queueIfAnimated = [this, renderObject] (const UserSettingUniquePtr& setting) {
 	    if (setting != nullptr && setting->value != nullptr && setting->value->getAnimation ().has_value ()) {
@@ -1441,7 +1441,7 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	    if (parentIt == this->m_objects.end ()) {
 		break;
 	    }
-	    if (auto* image = dynamic_cast<Objects::CImage*> (parentIt->second);
+	    if (auto* image = dynamic_cast<Objects::CImage*> (parentIt->second.get ());
 		image != nullptr && image->isCompositionLayer () && image->getCompositionFBO () != nullptr) {
 		return image;
 	    }

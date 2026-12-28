@@ -15,8 +15,10 @@ export interface Status {
   audio_processing: boolean;
   speed: number;
   fps: number;
+  pid: number;
+  frames: number;
   manual_pause: boolean;
-  current: { id: string };
+  current: { id: string; title: string };
 }
 
 export interface Reply {
@@ -51,7 +53,7 @@ export class Engine {
   private waiting = new Map<number, (reply: Reply) => void>();
 
   private constructor(
-    private readonly dir: string,
+    readonly dir: string,
     private readonly env: Record<string, string>,
     private readonly sway: ChildProcess,
   ) {}

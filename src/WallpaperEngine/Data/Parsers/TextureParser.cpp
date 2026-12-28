@@ -152,7 +152,6 @@ MipmapSharedPtr TextureParser::parseMipmap (
 	result->height = mipHeight;
 	result->uncompressedSize = file.nextInt ();
 	result->compressedSize = file.nextInt ();
-	result->compression = (result->uncompressedSize != result->compressedSize) ? 1 : 0;
 
 	validateMipmapPayloadBounds (*result, file);
 	validateRawPixelBytes (*result, header);

@@ -84,7 +84,10 @@ rawTexture (uint32_t format, uint32_t width, uint32_t height, const std::string&
     return b;
 }
 
-std::string rawGLTexture (uint32_t format, uint32_t width, uint32_t height, const std::string& payload) {
+std::string rawGLTexture (
+    uint32_t format, uint32_t width, uint32_t height, const std::string& payload, uint32_t compression = 0,
+    uint32_t decoded = 0, uint32_t levels = 1
+) {
     std::string b;
     magic (b, "TEXV0005");
     magic (b, "TEXI0001");
@@ -99,11 +102,11 @@ std::string rawGLTexture (uint32_t format, uint32_t width, uint32_t height, cons
     u32 (b, 1);
     u32 (b, uint32_t (FIF_UNKNOWN));
     u32 (b, 0);
-    u32 (b, 1);
-    u32 (b, 0);
-    u32 (b, 0);
-    u32 (b, 1);
-    u32 (b, uint32_t (payload.size ()));
+    u32 (b, levels);
+    u32 (b, width);
+    u32 (b, height);
+    u32 (b, compression);
+    u32 (b, decoded);
     u32 (b, uint32_t (payload.size ()));
     b += payload;
     return b;
@@ -227,6 +230,41 @@ TEST_CASE ("PackageParser bounds the declared file count") {
 	u32 (b, 0xFFFFFFFF);
 
 	REQUIRE_THROWS (PackageParser::parse (streamOf (b)));
+    }
+}
+
+TEST_CASE ("TEXB0004 raw GL uses the compression flag on every mip") {
+    SECTION ("the decoded size field is unused for a stored byte") {
+	const auto texture = TextureParser::parse (*reader (rawGLTexture (TextureFormat_R8, 1, 1, "x", 0, 2)));
+	const auto& mip = texture->images.at (0).front ();
+	CHECK (mip->uncompressedSize == 1);
+	CHECK (mip->uncompressedData[0] == 'x');
+	CHECK_FALSE (mip->compressedData);
+    }
+
+    SECTION ("a literal LZ4 block followed by a stored mip") {
+	auto bytes = rawGLTexture (TextureFormat_R8, 2, 1, "\x20xy", 1, 2, 2);
+	for (const auto field : { 1, 1, 0, 0, 1 }) {
+	    u32 (bytes, field);
+	}
+	bytes += 'z';
+	const auto texture = TextureParser::parse (*reader (bytes));
+	const auto& mips = texture->images.at (0);
+	REQUIRE (mips.size () == 2);
+	CHECK (mips.front ()->compressedData != nullptr);
+	CHECK (mips.front ()->uncompressedData[1] == 'y');
+	CHECK (mips.back ()->uncompressedData[0] == 'z');
+    }
+
+    SECTION ("equal lengths do not excuse invalid LZ4 or a short decode") {
+	REQUIRE_THROWS (TextureParser::parse (*reader (rawGLTexture (TextureFormat_R8, 1, 1, "x", 1, 1))));
+	REQUIRE_THROWS (TextureParser::parse (*reader (rawGLTexture (TextureFormat_R8, 1, 1, "\x10x", 1, 2))));
+    }
+
+    SECTION ("a stored mip still needs all its bytes") {
+	auto bytes = rawGLTexture (TextureFormat_R8, 1, 1, "x");
+	bytes.pop_back ();
+	REQUIRE_THROWS (TextureParser::parse (*reader (bytes)));
     }
 }
 

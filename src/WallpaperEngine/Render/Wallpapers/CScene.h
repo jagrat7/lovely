@@ -207,7 +207,7 @@ private:
      *  this under fit and stretch, and under fill and default until one side meets it; 0 or below leaves it as is */
     float m_ssfactor = 1.0f;
     float m_clampComposites = 1.0f;
-    std::map<int, CObject*> m_objects = {};
+    std::map<int, std::unique_ptr<CObject>> m_objects = {};
     std::shared_ptr<const CFBO> m_compositionRenderTarget = nullptr;
     void tickAnimations ();
     void simulateParticles ();
