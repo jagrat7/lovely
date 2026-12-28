@@ -1914,6 +1914,17 @@ void CScene::reportPoolHighWater () const {
     }
 }
 
+void CScene::setAudioVolume (const int volume) {
+    CWallpaper::setAudioVolume (volume);
+
+    // a paused scene draws no frame that would pick it up
+    for (auto* object : this->m_objectsByRenderOrder) {
+	if (dynamic_cast<Objects::CSound*> (object) != nullptr) {
+	    object->render ();
+	}
+    }
+}
+
 int CScene::getWidth () const { return this->m_canvasWidth; }
 
 int CScene::getHeight () const { return this->m_canvasHeight; }

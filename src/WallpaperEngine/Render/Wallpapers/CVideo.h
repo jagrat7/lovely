@@ -25,6 +25,7 @@ public:
     void setPause (bool newState) override;
     void setPlaybackSpeed (float speed) override;
     void setAudioVolume (int volume) override;
+    [[nodiscard]] bool hasPicture () const override;
 
 protected:
     void renderFrame (const glm::ivec4& viewport) override;

@@ -221,6 +221,27 @@ TEST_CASE ("show requires args.id", "[dispatcher]") {
     CHECK_FALSE (CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"id":42}})").command.has_value ());
 }
 
+TEST_CASE ("show takes the absolute path of a file instead of an id", "[dispatcher]") {
+    const auto outcome = CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"path":"/home/me/a b.jpg"}})");
+    REQUIRE (outcome.command.has_value ());
+    CHECK (outcome.command->args["path"] == "/home/me/a b.jpg");
+
+    for (const std::string path : { "a.jpg", "./a.jpg", "../a.jpg", "~/a.jpg", "", "file:///a.jpg", "/a\\u0000.jpg" }) {
+	INFO (path);
+	const auto line = R"({"id":1,"cmd":"show","args":{"path":")" + path + R"("}})";
+	CHECK_FALSE (CommandDispatcher::parse (line).command.has_value ());
+    }
+
+    CHECK_FALSE (CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"path":7}})").command.has_value ());
+    CHECK_FALSE (
+	CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"id":"1","path":"/a.jpg"}})").command.has_value ()
+    );
+    // the other arguments are checked as for an id
+    CHECK_FALSE (
+	CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"path":"/a.jpg","volume":999}})").command.has_value ()
+    );
+}
+
 TEST_CASE ("diagnostic verbs validate their shapes", "[dispatcher]") {
     // set-skip: wholesale replace, [] clears
     CHECK (CommandDispatcher::parse (R"({"id":1,"cmd":"set-skip","args":{"ids":[27,539]}})").command.has_value ());
@@ -443,4 +464,26 @@ TEST_CASE ("response builders produce the documented shapes", "[dispatcher]") {
     const auto fail = json::parse (CommandDispatcher::failure (5, "nope"));
     CHECK (fail["ok"] == false);
     CHECK (fail["error"] == "nope");
+}
+
+TEST_CASE ("a command can name the screens it is for", "[dispatcher]") {
+    const auto parse = [] (const std::string& cmd, const std::string& args) {
+	return CommandDispatcher::parse (R"({"id":1,"cmd":")" + cmd + R"(","args":)" + args + "}");
+    };
+
+    CHECK (parse ("clear", "{}").command.has_value ());
+    CHECK (parse ("clear", R"({"screens":["DP-1"]})").command.has_value ());
+    CHECK (parse ("pause", R"({"screens":["DP-1","HDMI-A-1"]})").command.has_value ());
+    CHECK (parse ("show", R"({"id":"abc","screens":["DP-1"]})").command.has_value ());
+
+    for (const auto* screens : { "[]", "\"DP-1\"", "[1]", "[\"\"]", "null" }) {
+	CAPTURE (screens);
+	CHECK_FALSE (parse ("pause", std::string (R"({"screens":)") + screens + "}").command.has_value ());
+    }
+
+    // what belongs to the whole engine is refused rather than quietly applied to every screen
+    CHECK_FALSE (parse ("set-fps", R"({"fps":30,"screens":["DP-1"]})").command.has_value ());
+    CHECK_FALSE (parse ("show", R"({"id":"abc","automute":true,"screens":["DP-1"]})").command.has_value ());
+    CHECK_FALSE (parse ("show", R"({"id":"abc","fullscreen_behavior":"off","screens":["DP-1"]})").command.has_value ());
+    CHECK (parse ("show", R"({"id":"abc","automute":true})").command.has_value ());
 }

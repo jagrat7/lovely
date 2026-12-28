@@ -3,7 +3,7 @@
 **Audience.** A developer who knows upstream linux-wallpaperengine (or C++ graphics
 code generally) and wants to understand this fork: what it does differently, why those
 choices were made, how the pieces fit, and where the code is. Read top to bottom once;
-after that, use `docs/FORK-MAP.md` (the companion document) as the per-capability reference
+after that, use [`FORK-MAP.md`](FORK-MAP.md) (the companion document) as the per-capability reference
 with `file::token` anchors.
 
 **Conventions.** Paths are relative to the repository root. Anchors (`File.ext::token`) refer to this
@@ -35,7 +35,7 @@ This fork turns that into a small system of cooperating processes:
 │                                                                          │
 │  - daemon mode: boots with surfaces up, restores its own persisted       │
 │    state (wallpaper, settings), or waits idle for work                   │
-│  - command API: 24 verbs, strictly validated, id-correlated replies      │
+│  - command API: 25 verbs, strictly validated, id-correlated replies      │
 │  - renders scenes/video into offscreen FBOs, presents to layer surfaces  │
 │  - owns all GL, all wallpaper state, the fullscreen policy, the          │
 │    running-apps rule, and the VRAM residency machinery                   │
@@ -99,7 +99,7 @@ Three properties matter:
 - **The poll set is the Wayland fd plus every command-API fd**
   (`getApiWakeFds`, WaylandOpenGLDriver.cpp::dispatchEventQueue). A socket command wakes the loop even when the compositor
   is completely silent.
-- **The timeout is always bounded**: 100 ms with the API up, 2000 ms without (WaylandOpenGLDriver.cpp::dispatchEventQueue).
+- **The timeout is always bounded**: 100 ms with the API up, 2000 ms without or while only still pictures are on screen (WaylandOpenGLDriver.cpp::dispatchEventQueue).
   Nothing ever sleeps forever.
 - **`POLLERR|POLLHUP|POLLNVAL` on the display fd requests exit** (WaylandOpenGLDriver.cpp::dispatchEventQueue) instead of
   spinning on a dead compositor.
@@ -150,8 +150,9 @@ New directory `src/WallpaperEngine/Api/`, two classes:
   `{"id": int, "cmd": verb, "args": {...}}`. Every verb and argument is validated
   before any handler runs (`Api/CommandDispatcher.cpp::parse`); nesting depth is pre-capped
   to stop parser stack exhaustion (Api/CommandDispatcher.cpp::parse); wallpaper ids must match
-  `[A-Za-z0-9_-]{1,64}`, so no wire input can be path-shaped (Api/CommandDispatcher.cpp::validBackgroundId). The 24 verbs
-  and their argument contracts are tabulated in docs/FORK-MAP.md chapters 1 and 8.
+  `[A-Za-z0-9_-]{1,64}`, so no id can be path-shaped (Api/CommandDispatcher.cpp::validBackgroundId);
+  a `show` of a file names its absolute path in `path` instead. The 25 verbs
+  and their argument contracts are tabulated in [`FORK-MAP.md`](FORK-MAP.md) chapters 1 and 8.
 
 Replies follow an **accepted-then-done** pattern: a long command (`show`) acks immediately and send `done`/`failure` with the same id when the
 multi-second work finishes, so a client can tell "never heard you" from "working on
@@ -160,7 +161,7 @@ it" (schema comment, `CommandDispatcher.h::Command::Api`).
 The handlers live in `WallpaperApplication.cpp` (`handleApiCommand`, WallpaperApplication.cpp::handleApiCommand) and
 are deliberately the thick part: the Api/ classes stay pure transport+validation, the
 app owns all state changes. This is the fork's single largest body of new code and the
-main porting cost (see the cherry-pick guide in docs/FORK-MAP.md).
+main porting cost (see the cherry-pick guide in [`FORK-MAP.md`](FORK-MAP.md)).
 
 ### 2.3 Daemon mode and the boot sequence
 
@@ -171,7 +172,7 @@ requirement. A daemon boot registers every screen's layer surface with an **empt
 path** (`--screen-root` with no wallpaper), so outputs exist and the loop runs.
 
 The daemon then restores its own state. Every mutating verb persists the durable
-state (the current show with its args, pause, fps, volume, toggles, policies) to
+state (each screen's show with its args, pause, volume and toggles, plus fps and policies) to
 `$XDG_STATE_HOME/lwe/engine/engine-state.json` via temp+rename, and an idle daemon boot
 replays it through the same core paths a client `show` takes
 (`persistRuntimeState` WallpaperApplication.cpp::persistRuntimeState, `restoreRuntimeState` WallpaperApplication.cpp::restoreRuntimeState). A crash or restart
@@ -190,22 +191,28 @@ systemd starts the engine at graphical-session; no client needs to exist.
 
 ### 2.4 `show`: the hot swap
 
-`show` is the heart of the system. Every caller resolves the id and preflights the
-project first, then invokes `applyShowCore`
-(`WallpaperApplication.cpp::applyShowCore`):
+`show` is the heart of the system (`WallpaperApplication.cpp::apiShow`):
 
-1. Resolve the id against the lwe library roots, then the Steam workshop - never a raw
-   path (`resolveLibraryBackground`, WallpaperApplication.cpp::resolveLibraryBackground). Preflight-parse the project.
-2. Apply per-show args (color correction, speed, properties, volume, scaling, clamp,
-   skip sets, fullscreen policy) - scaling/clamp are written **before** the rebuild
-   because they key the mirror groups (WallpaperApplication.cpp::applyShowCore).
-3. Rebuild everything: tear down scenes, evict sole-owner cache textures, reload,
-   rebuild (`rebuildForCurrentBackgrounds`, WallpaperApplication.cpp::rebuildForCurrentBackgrounds).
-4. On any exception, restore the 14 snapshotted previous settings and rebuild the old
-   set (WallpaperApplication.cpp::applyShowCore). A failed show never leaves a half-applied state.
-5. On success, record the show as the current one (`m_current`: id, args, and the
-   client's opaque `ui_id`, which `status` echoes back so a client can match the
-   wallpaper on screen to its own item).
+1. Find the screens the args name (`Screens.cpp::select`; all of them without `screens`), then resolve
+   the id against the lwe library roots, then the Steam workshop
+   (`resolveLibraryBackground`, WallpaperApplication.cpp::resolveLibraryBackground). Preflight-parse the project.
+   A `show` with `path` decodes that file instead (`Data/Assets/PictureFile.cpp::open`).
+2. Work out each screen's next `Look` from the args (`Screens.cpp::shown`): color correction, speed,
+   properties, volume, scaling, clamp, skip sets, quality. What the args leave out is as launched.
+3. Load the wallpaper once, and only then swap it in and let the old one go (`Screens.cpp::change`).
+   A failed show throws before the swap, so every screen keeps the wallpaper it was playing.
+4. The look keeps the show (id, args, and the client's opaque `ui_id`, which `status` echoes back so a
+   client can match the wallpaper on screen to its own item).
+
+**Screens.** `Application/Screens.h::Screens` is the one owner of what every screen shows, how it plays
+and the wallpapers in memory. A `Look` has three parts: what a wallpaper is built with, what it reads
+while it runs, and what each screen has to itself (volume, color, fit). Screens that agree on the first
+two share one `LoadedWallpaper`, so a mirror decodes once; a `set-*` for one of them gives that screen
+its own. `Screens.cpp::sync` tells every wallpaper what its screens now ask for (paused, speed, volume,
+which screen sets its pace), `Screens::Scope` puts a screen's look in the settings the renderer reads
+while its wallpaper is built or drawn, and `Screens.cpp::draw` draws one output. Each wallpaper has its
+own clock (`CWallpaper.cpp::tick`); `g_Time` is that clock while it draws. A paused screen keeps a copy
+of its last frame (`Screens.h::HeldFrame`) and is not drawn again until it changes.
 
 ### 2.5 What to show next is the client's call
 
@@ -288,6 +295,17 @@ it is `stop` - on the Wayland desktop the fullscreen/app-condition policies rele
 outputs (section 2.6; elsewhere stop pauses),
 and a client can stop the engine process outright.
 
+### 2.8 Still pictures: no GPU at all
+
+What moves is drawn with OpenGL; what doesn't is drawn once on the CPU. One function
+decides, `WallpaperApplication.cpp::needsGpu`. A still picture, or an empty screen, on
+Wayland goes through shared memory: decode, scale to the screen's pixels, commit, and free
+everything as soon as the compositor has its copy (`drawStill`, `settleStills`,
+`WaylandOutputViewport.cpp::showPixels`). OpenGL starts when an output is first made
+current and is torn down whole, driver memory included, when the last wallpaper that needs
+it goes; a daemon that boots to a photo never loads it. The file is read again when the fit,
+size or screens change. Everywhere else `CPicture` draws the same picture with OpenGL.
+
 ---
 
 ## 3. The web stack: CEF out of the engine
@@ -332,9 +350,7 @@ The `wp<workshopId>` URL scheme universe is enumerated from the wallpaper librar
 spawn and baked into the service's config, so a helper can only ever serve wallpapers
 that were in the library when it started. Each wallpaper's scheme serves only its own
 folder, its scene.pkg when that is a real package file inside the folder, and the assets
-folder, never the process's working folder (`AssetLocator.cpp::setupWebAssetLocator`); the
-generated service runs the engine and the web service in their own runtime folder,
-`$XDG_RUNTIME_DIR/lwe-engine`.
+folder, never the process's working folder (`AssetLocator.cpp::setupWebAssetLocator`).
 
 ---
 
@@ -358,8 +374,7 @@ per-wallpaper settings belong to the client. The engine binary run under the nam
 client sends `show` with resolved args -> socket ->
 `WallpaperApplication.processApiRequests` (the per-pass drain point), which loops
 `CommandServer.drain` -> `CommandDispatcher.parse` (validates) -> `handleApiCommand` ->
-ack `accepted` -> `applyShowCore` (args, rebuild, rollback on failure, record as
-current) -> `done` -> the client sees the new `current` in the next `status` poll. Anchors in section 2.2-2.4.
+ack `accepted` -> `Screens::change` (load, then swap; nothing changes on failure) -> `done` -> the client sees the new `current` in the next `status` poll. Anchors in section 2.2-2.4.
 
 **A web wallpaper frame.**
 CEF paints offscreen in the service -> `RenderHandler` copies into the shm back slot ->
@@ -387,7 +402,7 @@ the engine entirely.) Anchors in section 2.6.
 | `src/WallpaperEngine/Api/` | **new** - command socket transport + validation |
 | `src/WallpaperEngine/WebHelper/` | **new** - protocol, shm frames, spawn gate, client/server |
 | `src/WallpaperEngine/Application/` | app context (flags/settings), WallpaperApplication: all daemon handlers, lifecycle |
-| `src/WallpaperEngine/Render/` | scenes, textures, FBOs, camera, drivers; **new**: MipResidency, OverlayLabel |
+| `src/WallpaperEngine/Render/` | scenes, textures, FBOs, camera, drivers; **new**: MipResidency, OverlayLabel, StillPicture |
 | `src/WallpaperEngine/Render/Objects/` | renderables; **new**: CModel, CLight, PuppetModel |
 | `src/WallpaperEngine/Render/Shaders/` | GLSL assembly incl. the generated LightingV1 module |
 | `src/WallpaperEngine/Data/` | parsers, models, BinaryReader/MemoryStream; **new**: AnimationTimeline, Sha256 |
@@ -461,16 +476,16 @@ compiles:
 1. `src/WallpaperEngine/Api/CommandDispatcher.h` - the wire contract, 55 lines.
 2. `WaylandOpenGLDriver.cpp::dispatchEventQueue` - the loop.
 3. `WallpaperApplication.cpp::show` - what happens every pass; then
-   `handleApiCommand` (WallpaperApplication.cpp::handleApiCommand) and `applyShowCore` (WallpaperApplication.cpp::applyShowCore).
+   `handleApiCommand` (WallpaperApplication.cpp::handleApiCommand) and what a show arg means to `Look::shown` (Screens.cpp::shown).
 4. `WebHelper/Protocol.h` and `FrameContract.h` - the web stack's two contracts.
 5. `CScene.cpp` ctor (CScene.cpp::LWE_NOBLOOM; the assembly body starts at CScene.cpp::CScene) - how a scene comes
    together (bloom ladder, lights, clamping); then `renderFrame`.
 6. `Application/LweCommand.cpp` - the smallest client of the socket.
 
-After that, docs/FORK-MAP.md gets you from any capability name to its code.
+After that, [`FORK-MAP.md`](FORK-MAP.md) gets you from any capability name to its code.
 
 ---
 
-*Companion document: `docs/FORK-MAP.md` - the per-capability reference with full switch,
+*Companion document: [`FORK-MAP.md`](FORK-MAP.md) - the per-capability reference with full switch,
 verb, and env-var tables and the cherry-pick guide. If this narrative and the code
 ever disagree, the code is right; the anchors are where to check.*

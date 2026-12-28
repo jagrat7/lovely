@@ -100,10 +100,10 @@ void AlbumTexture::load () const {
     this->m_width = 0;
     this->m_height = 0;
 
-    for (const auto& project : this->getContext ().getApp ().getBackgrounds () | std::views::values) {
+    for (const auto* loaded : this->getContext ().getApp ().getScreens ().loaded ()) {
 	try {
 	    // try to open the file in any of the asset locators
-	    auto contents = project->assetLocator->read ("$mediaThumbnail");
+	    auto contents = loaded->project->assetLocator->read ("$mediaThumbnail");
 
 	    int width, height, channels;
 

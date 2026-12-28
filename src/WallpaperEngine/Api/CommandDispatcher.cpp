@@ -1,6 +1,7 @@
 #include "CommandDispatcher.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <set>
 
@@ -10,6 +11,7 @@ using json = nlohmann::json;
 namespace {
 const std::set<std::string> KNOWN_VERBS = { "status",
 					    "show",
+					    "clear",
 					    "quit",
 					    "set-skip",
 					    "list-objects",
@@ -56,6 +58,44 @@ std::string validateFit (const json& fit, const std::string& prefix) {
 		|| pan.get<double> () > 1.0) {
 		return prefix + "." + field + " must be a number in -1..1";
 	    }
+	}
+    }
+
+    return "";
+}
+
+bool validFilePath (const json& path) {
+    if (!path.is_string ()) {
+	return false;
+    }
+
+    // a zero byte would end the path early for the system
+    const auto& text = path.get_ref<const std::string&> ();
+    return text.starts_with ('/') && text.size () < PATH_MAX && !text.contains ('\0');
+}
+
+// Which screens a command is for. Only the names' shape is checked here; the engine knows which exist.
+std::string validateScreens (const std::string& cmd, const json& args) {
+    static const std::set<std::string> PER_SCREEN
+	= { "show",      "clear",     "pause",        "resume",        "set-volume", "set-speed",
+	    "set-mouse", "set-audio", "set-parallax", "set-particles", "set-fit",    "set-skip" };
+
+    if (!PER_SCREEN.contains (cmd)) {
+	return cmd + " is for every screen and takes no args.screens";
+    }
+
+    const auto& screens = args["screens"];
+    const auto named = [] (const json& screen) -> bool {
+	return screen.is_string () && !screen.get<std::string> ().empty () && screen.get<std::string> ().size () <= 64;
+    };
+
+    if (!screens.is_array () || screens.empty () || screens.size () > 32 || !std::ranges::all_of (screens, named)) {
+	return "args.screens must be an array of 1 to 32 screen names";
+    }
+
+    for (const auto* key : { "automute", "fullscreen_pause", "fullscreen_behavior" }) {
+	if (args.contains (key)) {
+	    return std::string ("args.") + key + " is for every screen; send it without args.screens";
 	}
     }
 
@@ -302,12 +342,26 @@ CommandDispatcher::ParseOutcome CommandDispatcher::parse (const std::string& lin
 	args = request["args"];
     }
 
-    if (cmd == "show") {
-	if (!args.contains ("id") || !args["id"].is_string ()) {
-	    return { .command = std::nullopt, .errorResponse = failure (id, "show requires a string args.id") };
+    if (args.contains ("screens")) {
+	if (const auto error = validateScreens (cmd, args); !error.empty ()) {
+	    return { .command = std::nullopt, .errorResponse = failure (id, error) };
 	}
+    }
 
-	if (!validBackgroundId (args["id"].get<std::string> ())) {
+    if (cmd == "show") {
+	if (args.contains ("path")) {
+	    if (args.contains ("id")) {
+		return { .command = std::nullopt,
+			 .errorResponse = failure (id, "show takes args.id or args.path, not both") };
+	    }
+
+	    if (!validFilePath (args["path"])) {
+		return { .command = std::nullopt,
+			 .errorResponse = failure (id, "args.path must be the absolute path of a file") };
+	    }
+	} else if (!args.contains ("id") || !args["id"].is_string ()) {
+	    return { .command = std::nullopt, .errorResponse = failure (id, "show requires a string args.id") };
+	} else if (!validBackgroundId (args["id"].get<std::string> ())) {
 	    // deliberately does not echo the offending value back into a JSON string
 	    return { .command = std::nullopt, .errorResponse = failure (id, "args.id must match [A-Za-z0-9_-]{1,64}") };
 	}

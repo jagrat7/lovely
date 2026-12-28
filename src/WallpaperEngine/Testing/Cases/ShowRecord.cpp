@@ -21,6 +21,15 @@ TEST_CASE ("a show record round-trips through json", "[show]") {
     CHECK (back.args == record.args);
 }
 
+TEST_CASE ("a show of a file round-trips through json", "[show]") {
+    const ShowRecord record { .path = "/a.jpg", .args = { { "path", "/a.jpg" } } };
+    const auto back = showRecordFromJson (toJson (record));
+
+    CHECK (back.id.empty ());
+    CHECK (back.path == "/a.jpg");
+    CHECK (back.args == record.args);
+}
+
 TEST_CASE ("the show on screen loads from a state file that still carries lane fields", "[show]") {
     const auto state = parse (
 	R"({"version":2,"current":{"id":"222","ui_id":"222","args":{"id":"222","speed":1.5}},)"
@@ -81,18 +90,4 @@ TEST_CASE ("a fit from a hand-edited value cannot escape the contract", "[show]"
     CHECK (mistyped.zoom == 1.0f);
     CHECK (mistyped.panX == 0.0f);
     CHECK (mistyped.panY == 0.0f);
-}
-
-TEST_CASE ("the title kept at a release names the wallpaper while no project is loaded", "[show]") {
-    ShownTitle kept;
-    REQUIRE (statusTitle (kept, "1505438974", std::nullopt).empty ());
-
-    keepTitle (kept, "1505438974", std::string ("Deep Space"));
-    REQUIRE (statusTitle (kept, "1505438974", std::nullopt) == "Deep Space");
-    REQUIRE (statusTitle (kept, "2105138680", std::nullopt).empty ());
-    REQUIRE (statusTitle (kept, "1505438974", std::string ("Loaded")) == "Loaded");
-
-    // a release with nothing loaded keeps the earlier title
-    keepTitle (kept, "2105138680", std::nullopt);
-    REQUIRE (statusTitle (kept, "1505438974", std::nullopt) == "Deep Space");
 }

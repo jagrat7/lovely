@@ -40,8 +40,8 @@ TextureCache::TextureCache (RenderContext& context) : Helpers::ContextAware (con
     this->m_currentThumbnail->load ();
 
     // add these to the cache and return the right one
-    this->store ("$mediaThumbnail", this->m_currentThumbnail);
-    this->store ("$mediaPreviousThumbnail", this->m_previousThumbnail);
+    this->m_textureCache.insert_or_assign ({ nullptr, "$mediaThumbnail" }, this->m_currentThumbnail);
+    this->m_textureCache.insert_or_assign ({ nullptr, "$mediaPreviousThumbnail" }, this->m_previousThumbnail);
 
     this->m_mediaCallback = this->getContext ().getMediaSource ().addAlbumArtListener (
 	[this] (const Media::MediaSource::MediaInfo& data) {
@@ -58,58 +58,49 @@ TextureCache::TextureCache (RenderContext& context) : Helpers::ContextAware (con
 
 TextureCache::~TextureCache () { this->m_mediaCallback (); }
 
-std::shared_ptr<const TextureProvider> TextureCache::resolve (const std::string& filename) {
+std::shared_ptr<const TextureProvider> TextureCache::resolve (const Project& project, const std::string& filename) {
     // one texture per form: a show that asks for raw uploads or the authored chain is not
     // handed the compressed or capped texture another show loaded under the same name
     const auto& quality = this->getContext ().getApp ().getContext ().settings.render.quality;
-    const std::string key = cacheKey (
-	filename, LoadQuality::texcomp (quality.texcomp), LoadQuality::texdetailAuto (quality.texdetail)
-    );
+    const Key key {
+	filename.starts_with ('$') ? nullptr : &project,
+	cacheKey (filename, LoadQuality::texcomp (quality.texcomp), LoadQuality::texdetailAuto (quality.texdetail)),
+    };
 
     if (const auto found = this->m_textureCache.find (key); found != this->m_textureCache.end ()) {
 	return found->second;
     }
 
-    // search for the texture in all the different containers just in case
-    for (const auto& project : this->getContext ().getApp ().getBackgrounds () | std::views::values) {
-	try {
-	    const auto contents = project->assetLocator->texture (filename);
-	    auto stream = BinaryReader (contents);
+    const auto contents = project.assetLocator->texture (filename);
+    auto stream = BinaryReader (contents);
 
-	    // Create metadata loader lambda that captures the assetLocator
-	    // so we need to construct the full path here
-	    auto metadataLoader = [&project] (const std::string& metaFilename) -> std::string {
-		std::filesystem::path fullPath = std::filesystem::path ("materials") / metaFilename;
-		return project->assetLocator->readString (fullPath);
-	    };
+    // Create metadata loader lambda that captures the assetLocator
+    // so we need to construct the full path here
+    auto metadataLoader = [&project] (const std::string& metaFilename) -> std::string {
+	std::filesystem::path fullPath = std::filesystem::path ("materials") / metaFilename;
+	return project.assetLocator->readString (fullPath);
+    };
 
-	    auto parsedTexture = TextureParser::parse (stream, filename, metadataLoader);
-	    // mip residency: the scene-load reference map decided this texture's
-	    // cappability before anything resolved; the cap itself resolves LIVE from
-	    // the current outputs at this moment (hotplug-fresh, never launch-cached);
-	    // 0 = full chain (default path)
-	    const int capDim = MipResidency::cappable (filename)
-		? MipResidency::capDimension (MipResidency::largestOutputDimension (this->getContext ()))
-		: 0;
-	    auto texture = std::make_shared<CTexture> (this->getContext (), std::move (parsedTexture), capDim);
+    auto parsedTexture = TextureParser::parse (stream, filename, metadataLoader);
+    // mip residency: the scene-load reference map decided this texture's
+    // cappability before anything resolved; the cap itself resolves LIVE from
+    // the current outputs at this moment (hotplug-fresh, never launch-cached);
+    // 0 = full chain (default path)
+    const int capDim = MipResidency::cappable (filename)
+	? MipResidency::capDimension (MipResidency::largestOutputDimension (this->getContext ()))
+	: 0;
+    auto texture = std::make_shared<CTexture> (this->getContext (), std::move (parsedTexture), capDim);
 
 #if !NDEBUG
-	    glObjectLabel (GL_TEXTURE, texture->getTextureID (0), -1, filename.c_str ());
+    glObjectLabel (GL_TEXTURE, texture->getTextureID (0), -1, filename.c_str ());
 #endif
 
-	    if (getenv ("LWE_AUDIT") != nullptr) {
-		sLog.out ("LWE-AUDIT texture resolve '", filename, "' -> texid=", texture->getTextureID (0));
-	    }
-	    this->store (key, texture);
-
-	    return texture;
-	} catch (AssetLoadException&) {
-	    // ignored, this happens if we're looking at the wrong background
-	}
+    if (getenv ("LWE_AUDIT") != nullptr) {
+	sLog.out ("LWE-AUDIT texture resolve '", filename, "' -> texid=", texture->getTextureID (0));
     }
+    this->m_textureCache.insert_or_assign (key, texture);
 
-    // TODO: FILL IN WITH A CHECKERED PATTERN TEXTURE INSTEAD?
-    throw AssetLoadException ("Cannot find file", filename, std::error_code ());
+    return texture;
 }
 
 std::string TextureCache::cacheKey (const std::string& filename, const bool texcomp, const bool detailAuto) {
@@ -117,10 +108,6 @@ std::string TextureCache::cacheKey (const std::string& filename, const bool texc
 	return filename;
     }
     return filename + (texcomp ? "" : "|raw") + (detailAuto ? "" : "|full");
-}
-
-void TextureCache::store (const std::string& name, std::shared_ptr<const TextureProvider> texture) {
-    this->m_textureCache.insert_or_assign (name, texture);
 }
 
 size_t TextureCache::evictUnused () {
@@ -133,7 +120,7 @@ size_t TextureCache::evictUnused () {
 	    evicted++;
 	} else {
 	    if (dump) {
-		sLog.out ("LWE-TEXCACHE survivor ", it->first, " refs=", it->second.use_count ());
+		sLog.out ("LWE-TEXCACHE survivor ", it->first.second, " refs=", it->second.use_count ());
 	    }
 	    ++it;
 	}

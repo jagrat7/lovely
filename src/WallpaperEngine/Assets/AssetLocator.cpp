@@ -361,6 +361,12 @@ AssetLocatorUniquePtr WallpaperEngine::Assets::setupAssetLocator (
     return std::make_unique<AssetLocator> (std::move (container));
 }
 
+AssetLocatorUniquePtr WallpaperEngine::Assets::setupFileAssetLocator (const std::filesystem::path& file) {
+    auto container = std::make_unique<Container> ();
+    container->mount (file.parent_path (), "/");
+    return std::make_unique<AssetLocator> (std::move (container));
+}
+
 AssetLocatorUniquePtr
 WallpaperEngine::Assets::setupWebAssetLocator (const std::string& bg, const std::filesystem::path& assetsPath) {
     auto container = std::make_unique<Container> ();

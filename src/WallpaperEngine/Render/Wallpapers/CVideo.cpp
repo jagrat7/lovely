@@ -54,6 +54,8 @@ void CVideo::renderFrame (const glm::ivec4& viewport) {
 const Data::Model::Video& CVideo::getVideo () const { return *this->getWallpaperData ().as<Data::Model::Video> (); }
 
 void CVideo::setPause (bool newState) {
+    CWallpaper::setPause (newState);
+
     if (newState) {
 	this->m_player->setPaused ();
     } else {
@@ -61,12 +63,18 @@ void CVideo::setPause (bool newState) {
     }
 }
 
-void CVideo::setPlaybackSpeed (const float speed) { this->m_player->setSpeed (speed); }
+void CVideo::setPlaybackSpeed (const float speed) {
+    CWallpaper::setPlaybackSpeed (speed);
+    this->m_player->setSpeed (speed);
+}
 
 void CVideo::setAudioVolume (const int volume) {
+    CWallpaper::setAudioVolume (volume);
     const auto& audioSettings = this->getContext ().getApp ().getContext ().settings.audio;
     this->m_player->setVolume (audioSettings.enabled ? volume * 100.0 / 128.0 : 0.0);
 }
+
+bool CVideo::hasPicture () const { return this->m_player->hasPicture (); }
 
 int CVideo::getWidth () const { return this->m_player ? this->m_player->getWidth () : 16; }
 

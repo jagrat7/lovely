@@ -1,12 +1,19 @@
 #include "WaylandOutputViewport.h"
 #include "WallpaperEngine/Logging/Log.h"
 
+#include <cerrno>
 #include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #define class _class
 #define namespace _namespace
 #define static
 extern "C" {
+#include "fractional-scale-v1-protocol.h"
+#include "viewporter-protocol.h"
 #include "wlr-layer-shell-unstable-v1-protocol.h"
 #include "xdg-output-unstable-v1-protocol.h"
 #include "xdg-shell-protocol.h"
@@ -22,10 +29,14 @@ static void handleLSConfigure (void* data, zwlr_layer_surface_v1* surface, uint3
     const auto viewport = static_cast<WaylandOutputViewport*> (data);
     viewport->size = { w, h };
     viewport->logicalSize = { w, h };
-    viewport->viewport = { 0, 0, viewport->size.x * viewport->scale, viewport->size.y * viewport->scale };
     viewport->resize ();
 
     zwlr_layer_surface_v1_ack_configure (surface, serial);
+
+    // stretches the last picture over the new size until the next one is drawn
+    if (viewport->surfaceViewport) {
+	wl_surface_commit (viewport->surface);
+    }
 }
 
 static void handleLSClosed (void* data, zwlr_layer_surface_v1* surface) {
@@ -99,6 +110,13 @@ static void description (void* data, wl_output* wl_output, const char* descripti
     // ignored
 }
 
+static void preferredScale (void* data, wp_fractional_scale_v1* object, uint32_t scale) {
+    const auto viewport = static_cast<WaylandOutputViewport*> (data);
+
+    viewport->fractionalScale = static_cast<int> (scale);
+    viewport->resize ();
+}
+
 static void surfaceFrameCallback (void* data, struct wl_callback* cb, uint32_t time) {
     const auto viewport = static_cast<WaylandOutputViewport*> (data);
 
@@ -109,6 +127,13 @@ static void surfaceFrameCallback (void* data, struct wl_callback* cb, uint32_t t
 }
 
 constexpr struct wl_callback_listener frameListener = { .done = surfaceFrameCallback };
+
+constexpr struct wp_fractional_scale_v1_listener fractionalScaleListener = { .preferred_scale = preferredScale };
+
+// the compositor has made its own copy: the picture stays on screen without the buffer
+static void pixelsReleased (void* data, wl_buffer* buffer) { wl_buffer_destroy (buffer); }
+
+constexpr wl_buffer_listener pixelsListener = { .release = pixelsReleased };
 
 constexpr wl_output_listener outputListener
     = { .geometry = geometry, .mode = mode, .done = done, .scale = scale, .name = name, .description = description };
@@ -187,7 +212,46 @@ void WaylandOutputViewport::teardownSurfaces () {
     }
 
     this->pointer = nullptr;
+    this->teardownEGL ();
 
+    if (this->layerSurface) {
+	zwlr_layer_surface_v1_destroy (this->layerSurface);
+	this->layerSurface = nullptr;
+    }
+
+    if (this->fractionalScaleObject) {
+	wp_fractional_scale_v1_destroy (this->fractionalScaleObject);
+	this->fractionalScaleObject = nullptr;
+    }
+
+    if (this->surfaceViewport) {
+	wp_viewport_destroy (this->surfaceViewport);
+	this->surfaceViewport = nullptr;
+    }
+
+    this->fractionalScale = 0;
+
+    if (this->surface) {
+	wl_surface_destroy (this->surface);
+	this->surface = nullptr;
+    }
+
+    this->framePending = false;
+    this->m_layout = {};
+    this->callbackInitialized = false;
+    this->rendering = false;
+}
+
+void WaylandOutputViewport::setupEGL () {
+    m_driver->startEGL ();
+    const glm::ivec2 pixels = this->pixelSize ();
+    eglWindow = wl_egl_window_create (surface, pixels.x, pixels.y);
+    eglSurface = m_driver->getEGLContext ()->eglCreatePlatformWindowSurfaceEXT (
+	m_driver->getEGLContext ()->display, m_driver->getEGLContext ()->config, eglWindow, nullptr
+    );
+}
+
+void WaylandOutputViewport::teardownEGL () {
     if (this->eglSurface) {
 	eglDestroySurface (m_driver->getEGLContext ()->display, this->eglSurface);
 	this->eglSurface = nullptr;
@@ -198,24 +262,19 @@ void WaylandOutputViewport::teardownSurfaces () {
 	this->eglWindow = nullptr;
     }
 
-    if (this->layerSurface) {
-	zwlr_layer_surface_v1_destroy (this->layerSurface);
-	this->layerSurface = nullptr;
-    }
-
-    if (this->surface) {
-	wl_surface_destroy (this->surface);
-	this->surface = nullptr;
-    }
-
-    this->framePending = false;
-    this->callbackInitialized = false;
     this->swapIntervalConfigured = false;
-    this->rendering = false;
 }
 
 void WaylandOutputViewport::setupLS () {
     surface = wl_compositor_create_surface (m_driver->getWaylandContext ()->compositor);
+
+    const auto* context = m_driver->getWaylandContext ();
+    if (context->viewporter && context->fractionalScaleManager) {
+	surfaceViewport = wp_viewporter_get_viewport (context->viewporter, surface);
+	fractionalScaleObject
+	    = wp_fractional_scale_manager_v1_get_fractional_scale (context->fractionalScaleManager, surface);
+	wp_fractional_scale_v1_add_listener (fractionalScaleObject, &fractionalScaleListener, this);
+    }
 
     zwlr_layer_shell_v1_layer wlrLayer;
     switch (m_driver->getApp ().getContext ().settings.render.wayland.layer) {
@@ -269,14 +328,6 @@ void WaylandOutputViewport::setupLS () {
     wl_surface_commit (surface);
     wl_display_roundtrip (m_driver->getWaylandContext ()->display);
 
-    eglWindow = wl_egl_window_create (surface, size.x * scale, size.y * scale);
-    eglSurface = m_driver->getEGLContext ()->eglCreatePlatformWindowSurfaceEXT (
-	m_driver->getEGLContext ()->display, m_driver->getEGLContext ()->config, eglWindow, nullptr
-    );
-    wl_surface_commit (surface);
-    wl_display_roundtrip (m_driver->getWaylandContext ()->display);
-    wl_display_flush (m_driver->getWaylandContext ()->display);
-
     static const int XCURSORSIZE = [] {
 	const char* env = getenv ("XCURSOR_SIZE");
 	const long parsed = env ? strtol (env, nullptr, 10) : 0;
@@ -297,19 +348,16 @@ void WaylandOutputViewport::setupLS () {
 	sLog.exception ("Failed to get a cursor surface");
     }
 
-    if (eglMakeCurrent (
-	    m_driver->getEGLContext ()->display, eglSurface, eglSurface, m_driver->getEGLContext ()->context
-	)
-	== EGL_FALSE) {
-	sLog.exception ("Failed to make egl current");
-    }
-
     this->m_driver->getOutput ().reset ();
 }
 
 WaylandOpenGLDriver* WaylandOutputViewport::getDriver () const { return this->m_driver; }
 
 void WaylandOutputViewport::makeCurrent () {
+    if (this->surface != nullptr && this->eglSurface == nullptr) {
+	this->setupEGL ();
+    }
+
     const EGLBoolean result = eglMakeCurrent (
 	m_driver->getEGLContext ()->display, eglSurface, eglSurface, m_driver->getEGLContext ()->context
     );
@@ -318,6 +366,8 @@ void WaylandOutputViewport::makeCurrent () {
 	sLog.error ("Couldn't make egl current");
 	return;
     }
+
+    m_driver->loadGL ();
 
     // Swap interval 0: never let eglSwapBuffers block. Pacing comes from frame
     // callbacks (plus the FPS cap), never from swap throttling - and a blocking swap on
@@ -355,18 +405,105 @@ void WaylandOutputViewport::swapOutput () {
 
     frameCallback = wl_surface_frame (surface);
     wl_callback_add_listener (frameCallback, &frameListener, this);
+    // before the swap: it commits the new buffer, which must not show at the old scale
+    if (!surfaceViewport) {
+	wl_surface_set_buffer_scale (surface, scale);
+    }
     eglSwapBuffers (m_driver->getEGLContext ()->display, this->eglSurface);
-    wl_surface_set_buffer_scale (surface, scale);
     wl_surface_damage_buffer (surface, 0, 0, INT32_MAX, INT32_MAX);
     wl_surface_commit (surface);
 }
 
-void WaylandOutputViewport::resize () {
-    if (!this->eglWindow) {
+double WaylandOutputViewport::pixelScale () const { return fractionalScale > 0 ? fractionalScale / 120.0 : scale; }
+
+glm::ivec2 WaylandOutputViewport::pixelSize () const {
+    return fractionalScale > 0 ? scaledSize (size, fractionalScale) : size * scale;
+}
+
+glm::ivec2 WaylandOutputViewport::scaledSize (const glm::ivec2 size, const int scale120) {
+    return (size * scale120 + 60) / 120;
+}
+
+void WaylandOutputViewport::showPixels (const DrawPixels& draw) {
+    const glm::ivec2 pixels = this->pixelSize ();
+    const int width = pixels.x;
+    const int height = pixels.y;
+    const size_t bytes = static_cast<size_t> (width) * height * sizeof (uint32_t);
+
+    if (this->surface == nullptr || bytes == 0) {
 	return;
     }
 
-    wl_egl_window_resize (this->eglWindow, this->size.x * this->scale, this->size.y * this->scale, 0, 0);
+    const int fd = memfd_create ("lovely-picture", MFD_CLOEXEC);
+    // allocated up front: running out of memory while drawing would kill the engine
+    const int error = fd < 0 ? errno : posix_fallocate (fd, 0, static_cast<off_t> (bytes));
+    void* memory = error == 0 ? mmap (nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED;
+
+    if (memory == MAP_FAILED) {
+	const int reason = error == 0 ? errno : error;
+
+	if (fd >= 0) {
+	    close (fd);
+	}
+
+	sLog.exception ("no shared memory for a ", width, "x", height, " screen: ", std::strerror (reason));
+    }
+
+    try {
+	draw ({ static_cast<uint32_t*> (memory), bytes / sizeof (uint32_t) }, width, height);
+    } catch (...) {
+	munmap (memory, bytes);
+	close (fd);
+	throw;
+    }
+
+    munmap (memory, bytes);
+    wl_shm_pool* pool = wl_shm_create_pool (m_driver->getWaylandContext ()->shm, fd, static_cast<int32_t> (bytes));
+    wl_buffer* buffer = wl_shm_pool_create_buffer (
+	pool, 0, width, height, width * static_cast<int> (sizeof (uint32_t)), WL_SHM_FORMAT_XRGB8888
+    );
+    wl_shm_pool_destroy (pool);
+    close (fd);
+    wl_buffer_add_listener (buffer, &pixelsListener, nullptr);
+
+    // before the commit: EGL may have tied the surface to a kind of buffer this isn't
+    this->teardownEGL ();
+
+    if (this->frameCallback) {
+	wl_callback_destroy (this->frameCallback);
+	this->frameCallback = nullptr;
+    }
+
+    wl_surface_attach (this->surface, buffer, 0, 0);
+
+    if (!this->surfaceViewport) {
+	wl_surface_set_buffer_scale (this->surface, this->scale);
+    }
+
+    wl_surface_damage_buffer (this->surface, 0, 0, INT32_MAX, INT32_MAX);
+    wl_surface_commit (this->surface);
+    wl_display_flush (m_driver->getWaylandContext ()->display);
+}
+
+void WaylandOutputViewport::resize () {
+    const glm::ivec2 pixels = this->pixelSize ();
+    this->viewport = { 0, 0, pixels.x, pixels.y };
+
+    if (this->surfaceViewport && this->size.x > 0 && this->size.y > 0) {
+	wp_viewport_set_destination (this->surfaceViewport, this->size.x, this->size.y);
+    }
+
+    // compositors also repeat the size a screen already has, when another one changes
+    if (const glm::ivec4 layout { this->size, pixels }; layout != this->m_layout) {
+	this->m_layout = layout;
+	this->framePending = true;
+    }
+
+    this->callbackInitialized = false;
+
+    if (this->eglWindow) {
+	wl_egl_window_resize (this->eglWindow, pixels.x, pixels.y, 0, 0);
+    }
 
     this->getDriver ()->getOutput ().reset ();
 }

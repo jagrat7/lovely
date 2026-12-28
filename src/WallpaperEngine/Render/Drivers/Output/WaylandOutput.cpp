@@ -2,6 +2,8 @@
 #include "../WaylandOpenGLDriver.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 
+#include <algorithm>
+
 using namespace WallpaperEngine::Render::Drivers::Output;
 
 WaylandOutput::WaylandOutput (ApplicationContext& context, WaylandOpenGLDriver& driver) : Output (context, driver) {
@@ -19,10 +21,8 @@ void WaylandOutput::updateViewports () {
 
 	m_viewports[o->name] = o;
 
-	fullw = fullw + glm::ivec2 { o->size.x * o->scale, 0 };
-	if (o->size.y * o->scale > fullw.y) {
-	    fullw.y = o->size.y * o->scale;
-	}
+	const glm::ivec2 pixels = o->pixelSize ();
+	fullw = { fullw.x + pixels.x, std::max (fullw.y, pixels.y) };
     }
 
     m_fullWidth = fullw.x;

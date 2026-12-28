@@ -21,6 +21,8 @@ public:
 
 protected:
     void load ();
+    /** The object's own volume times the wallpaper's */
+    [[nodiscard]] float gain () const;
 
 private:
     std::map<int, Audio::AudioStream*> m_audioStreams = {};
