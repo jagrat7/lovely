@@ -41,6 +41,11 @@ const exited = (child: ChildProcess) =>
     ? Promise.resolve()
     : new Promise<void>((resolve) => child.once("exit", () => resolve()));
 
+/** A see-through 4x4 cursor in the Xcursor format: older sways draw the cursor into what grim captures. */
+const NO_CURSOR = Uint32Array.of(
+  0x72756358, 16, 0x10000, 1, 0xfffd0002, 24, 28, 36, 0xfffd0002, 24, 1, 4, 4, 0, 0, 0, ...Array<number>(16).fill(0),
+);
+
 /**
  * The real engine as a daemon, on a sway of its own that no screen shows. Everything it
  * reads or writes is in one temporary folder, so it never touches the desktop's wallpaper.
@@ -62,9 +67,10 @@ export class Engine {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
-    for (const name of ["config", "state", "cache", "data/lwe", "assets"]) mkdirSync(at(name), { recursive: true });
+    for (const name of ["config", "state", "cache", "data/lwe", "assets", "cursors/none/cursors"]) mkdirSync(at(name), { recursive: true });
     mkdirSync(at("runtime"), { mode: 0o700 });
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
+    for (const name of ["default", "left_ptr"]) writeFileSync(at(`cursors/none/cursors/${name}`), NO_CURSOR);
     writeFileSync(at("sway.conf"), `output HEADLESS-1 resolution 320x180 ${output}\nxwayland disable\n`);
 
     const env: Record<string, string> = {
@@ -81,6 +87,8 @@ export class Engine {
       WLR_RENDERER: "pixman",
       LIBGL_ALWAYS_SOFTWARE: "1",
       SDL_AUDIODRIVER: "dummy",
+      XCURSOR_PATH: at("cursors"),
+      XCURSOR_THEME: "none",
       ...extra,
     };
     const log = openSync(at("sway.log"), "a");
