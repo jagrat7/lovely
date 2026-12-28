@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun run pictures && bun run settings",
+    "test": "bun run pictures && bun run web && bun run settings",
     "pictures": "bun test pictures.test.ts",
+    "web": "bun test web.test.ts",
     "settings": "tear test engine.tear.ts --runs 25 --jobs 1",
     "typecheck": "tsc --noEmit"
   },

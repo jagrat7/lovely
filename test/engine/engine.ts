@@ -25,7 +25,7 @@ export interface Reply {
   result?: unknown;
 }
 
-const until = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
+export const until = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     const value = await read();
