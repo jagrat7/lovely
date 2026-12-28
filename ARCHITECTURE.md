@@ -298,7 +298,7 @@ and a client can stop the engine process outright.
 ### 2.8 Still pictures: no GPU at all
 
 What moves is drawn with OpenGL; what doesn't is drawn once on the CPU. One function
-decides, `WallpaperApplication.cpp::needsGpu`. A still picture, or an empty screen, on
+decides, `WallpaperApplication.cpp::needsGpu`. A still picture, a plain color, or an empty screen, on
 Wayland goes through shared memory: decode, scale to the screen's pixels, commit, and free
 everything as soon as the compositor has its copy (`drawStill`, `settleStills`,
 `WaylandOutputViewport.cpp::showPixels`). OpenGL starts when an output is first made

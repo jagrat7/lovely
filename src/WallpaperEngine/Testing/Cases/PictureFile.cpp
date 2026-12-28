@@ -210,14 +210,15 @@ TEST_CASE ("a still picture is placed and corrected like one OpenGL draws", "[pi
     std::vector<uint32_t> pixels (80 * 20);
     const auto draw = [&] (const float left, const float right, const uint32_t clamp, const glm::vec4& cc) {
 	drawStillPicture (
-	    *picture, { .ustart = left, .uend = right, .vstart = 0.0f, .vend = 1.0f }, clamp, cc, pixels, 80, 20
+	    *picture, { .ustart = left, .uend = right, .vstart = 0.0f, .vend = 1.0f }, clamp, 0xFFFFFF, cc, pixels, 80,
+	    20
 	);
 	return sample (pixels, 80);
     };
     const glm::vec4 plain (1.0f, 1.0f, 1.0f, 0.0f);
 
     // the picture in the middle half of the screen, and what fills the rest
-    CHECK (draw (-0.5f, 1.5f, TextureFlags_ClampUVsBorder, plain) == "..rrgg....bbyy..");
+    CHECK (draw (-0.5f, 1.5f, TextureFlags_ClampUVsBorder, plain) == "wwrrggwwwwbbyyww");
     CHECK (draw (-0.5f, 1.5f, TextureFlags_ClampUVs, plain) == "rrrrggggbbbbyyyy");
     CHECK (draw (-0.5f, 1.5f, TextureFlags_NoFlags, plain) == "ggrrggrryybbyybb");
     // zoomed in on the right half

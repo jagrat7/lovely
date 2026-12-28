@@ -1,8 +1,23 @@
 #include "ShowRecord.h"
 
 #include <algorithm>
+#include <charconv>
+#include <format>
 
 using namespace WallpaperEngine::Api;
+
+std::optional<Color> WallpaperEngine::Api::colorFromHex (const std::string& text) {
+    Color color = 0;
+
+    if (text.size () != 7 || text[0] != '#') {
+	return std::nullopt;
+    }
+
+    const auto [end, error] = std::from_chars (text.data () + 1, text.data () + text.size (), color, 16);
+    return error == std::errc () && end == text.data () + text.size () ? std::optional (color) : std::nullopt;
+}
+
+std::string WallpaperEngine::Api::colorToHex (const Color color) { return std::format ("#{:06x}", color); }
 
 // the state file is hand-editable: a missing key is the default, a stray type or an
 // out-of-range value lands on the contract's bounds instead of throwing

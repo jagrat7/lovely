@@ -99,6 +99,9 @@ public:
     /** Brightness, contrast, saturation and hue (radians) of the next present pass */
     void setColorCorrection (const glm::vec4& cc);
 
+    /** The color, 0xRRGGBB, around the wallpaper in the next present pass; only a border clamp shows it */
+    void setPadding (uint32_t color);
+
     /**
      * @return The scene's framebuffer
      */
@@ -225,6 +228,8 @@ private:
     GLint a_TexCoord = GL_NONE;
     GLint g_CC = GL_NONE;
     GLint g_SrgbOut = GL_NONE;
+    GLint g_Border = GL_NONE;
+    GLint g_Padding = GL_NONE;
     /** The framebuffer to draw the background to */
     GLuint m_destFramebuffer = GL_NONE;
     /** Setups OpenGL's shaders for this wallpaper backbuffer */
@@ -243,6 +248,7 @@ private:
     uint32_t m_lastRenderedFrame = UINT32_MAX;
     uint32_t m_framesDrawn = 0;
     glm::vec4 m_colorCorrection = { 1.0f, 1.0f, 1.0f, 0.0f };
+    uint32_t m_padding = 0;
     bool m_paused = false;
     float m_playbackSpeed = 1.0f;
     int m_audioVolume;

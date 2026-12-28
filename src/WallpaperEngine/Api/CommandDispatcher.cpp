@@ -1,4 +1,5 @@
 #include "CommandDispatcher.h"
+#include "ShowRecord.h"
 
 #include <algorithm>
 #include <climits>
@@ -169,6 +170,13 @@ std::string validateShowArgs (const json& args) {
 
 	if (!args["clamp"].is_string () || CLAMPS.find (args["clamp"].get<std::string> ()) == CLAMPS.end ()) {
 	    return "args.clamp must be one of clamp/border/repeat";
+	}
+    }
+
+    for (const auto* key : { "color", "padding_color" }) {
+	if (args.contains (key)
+	    && (!args[key].is_string () || !colorFromHex (args[key].get<std::string> ()).has_value ())) {
+	    return std::string ("args.") + key + " must be a color like #1e2a3b";
 	}
     }
 
@@ -349,19 +357,21 @@ CommandDispatcher::ParseOutcome CommandDispatcher::parse (const std::string& lin
     }
 
     if (cmd == "show") {
-	if (args.contains ("path")) {
-	    if (args.contains ("id")) {
-		return { .command = std::nullopt,
-			 .errorResponse = failure (id, "show takes args.id or args.path, not both") };
-	    }
+	if (args.contains ("id") + args.contains ("path") + args.contains ("color") != 1) {
+	    return { .command = std::nullopt,
+		     .errorResponse = failure (id, "show requires exactly one of args.id, args.path and args.color") };
+	}
 
-	    if (!validFilePath (args["path"])) {
-		return { .command = std::nullopt,
-			 .errorResponse = failure (id, "args.path must be the absolute path of a file") };
-	    }
-	} else if (!args.contains ("id") || !args["id"].is_string ()) {
-	    return { .command = std::nullopt, .errorResponse = failure (id, "show requires a string args.id") };
-	} else if (!validBackgroundId (args["id"].get<std::string> ())) {
+	if (args.contains ("path") && !validFilePath (args["path"])) {
+	    return { .command = std::nullopt,
+		     .errorResponse = failure (id, "args.path must be the absolute path of a file") };
+	}
+
+	if (args.contains ("id") && !args["id"].is_string ()) {
+	    return { .command = std::nullopt, .errorResponse = failure (id, "args.id must be a string") };
+	}
+
+	if (args.contains ("id") && !validBackgroundId (args["id"].get<std::string> ())) {
 	    // deliberately does not echo the offending value back into a JSON string
 	    return { .command = std::nullopt, .errorResponse = failure (id, "args.id must match [A-Za-z0-9_-]{1,64}") };
 	}

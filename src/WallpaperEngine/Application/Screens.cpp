@@ -8,6 +8,7 @@
 #include "WallpaperEngine/Render/CWallpaper.h"
 #include "WallpaperEngine/Render/LoadQuality.h"
 #include "WallpaperEngine/Render/MipResidency.h"
+#include "WallpaperEngine/Render/StillPicture.h"
 
 using namespace WallpaperEngine;
 using namespace WallpaperEngine::Application;
@@ -100,6 +101,10 @@ void Look::setColorCorrection (const glm::vec4& cc) {
 		 std::clamp (cc.w, -6.4f, 6.4f) };
 }
 
+uint32_t Look::emptyPixel () const {
+    return this->color.has_value () ? Render::corrected (*this->color, this->cc) : 0xFF000000;
+}
+
 Look Look::shown (const Look& launch, const std::filesystem::path& path, const nlohmann::json& args) const {
     Look next = launch;
     // no show arg says anything about these two, so they stay as they are
@@ -128,9 +133,17 @@ Look Look::shown (const Look& launch, const std::filesystem::path& path, const n
 	next.build.scaling = scalingFromName (args["scaling"].get<std::string> ());
     }
 
+    if (args.contains ("padding_color")) {
+	next.padding = Api::colorFromHex (args["padding_color"].get<std::string> ()).value_or (launch.padding);
+	// the other clamps leave nothing empty
+	next.build.clamp = TextureFlags_ClampUVsBorder;
+    }
+
     if (args.contains ("clamp")) {
 	next.build.clamp = clampFromName (args["clamp"].get<std::string> ());
     }
+
+    next.color = args.contains ("color") ? Api::colorFromHex (args["color"].get<std::string> ()) : std::nullopt;
 
     if (args.contains ("properties")) {
 	for (const auto& [key, value] : args["properties"].items ()) {
@@ -202,6 +215,7 @@ Screens::Screens (ApplicationContext& context) : m_context (context) {
     Look launch;
     launch.build.scaling = settings.render.window.scalingMode;
     launch.build.clamp = settings.render.window.clamp;
+    launch.padding = settings.render.window.padding;
     launch.build.properties = general.properties;
     launch.build.quality = settings.render.quality;
     launch.build.skipEffects = settings.render.debug.skipEffects;
@@ -219,10 +233,12 @@ Screens::Screens (ApplicationContext& context) : m_context (context) {
 			 const std::filesystem::path& path
 		     ) -> Screen& {
 	auto& screen = this->m_screens[name];
+	const auto& background = path.empty () ? general.defaultBackground : path;
 	screen.outputs = std::move (outputs);
 	screen.span = span;
 	screen.launch = launch;
-	screen.launch.build.path = path.empty () ? general.defaultBackground : path;
+	screen.launch.color = Api::colorFromHex (background.string ());
+	screen.launch.build.path = screen.launch.color.has_value () ? "" : background;
 	return screen;
     };
 
@@ -237,7 +253,8 @@ Screens::Screens (ApplicationContext& context) : m_context (context) {
 		continue;
 	    }
 
-	    auto& build = add (name, { name }, false, path).launch.build;
+	    auto& launched = add (name, { name }, false, path).launch;
+	    auto& build = launched.build;
 
 	    if (const auto it = general.screenScalings.find (name); it != general.screenScalings.end ()) {
 		build.scaling = it->second;
@@ -246,6 +263,10 @@ Screens::Screens (ApplicationContext& context) : m_context (context) {
 	    if (const auto it = general.screenClamps.find (name); it != general.screenClamps.end ()) {
 		build.clamp = it->second;
 	    }
+
+	    if (const auto it = general.screenPaddings.find (name); it != general.screenPaddings.end ()) {
+		launched.padding = it->second;
+	    }
 	}
 
 	for (const auto& group : general.spanGroups) {
@@ -253,10 +274,10 @@ Screens::Screens (ApplicationContext& context) : m_context (context) {
 		continue;
 	    }
 
-	    auto& build
-		= add (SPAN_PREFIX + group.screens.front (), group.screens, true, group.background).launch.build;
-	    build.scaling = group.scaling;
-	    build.clamp = group.clamp;
+	    auto& launched = add (SPAN_PREFIX + group.screens.front (), group.screens, true, group.background).launch;
+	    launched.build.scaling = group.scaling;
+	    launched.build.clamp = group.clamp;
+	    launched.padding = group.padding;
 	}
     }
 
@@ -385,14 +406,14 @@ std::expected<void, std::string> Screens::change (const Looks& looks, const bool
 	auto wallpaper = it != wallpapers.end () ? it->second : nullptr;
 
 	if (wallpaper != screen.loaded || look.build.path.empty () || look.fit != screen.look.fit
-	    || look.cc != screen.look.cc) {
+	    || look.cc != screen.look.cc || look.padding != screen.look.padding) {
 	    screen.held.clear ();
 	}
 
 	if (wallpaper != nullptr) {
 	    screen.title = wallpaper->project->title;
 	} else if (look.build.path.empty ()) {
-	    screen.title.clear ();
+	    screen.title = look.color.has_value () ? Api::colorToHex (*look.color) : "";
 	}
 
 	if (wallpaper != screen.loaded) {
@@ -557,6 +578,7 @@ void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const
 	const Scope scope (this->m_context, look, this->m_recorder);
 	wallpaper.setFit ({ .zoom = look.fit.zoom, .panX = look.fit.panX, .panY = look.fit.panY });
 	wallpaper.setColorCorrection (look.cc);
+	wallpaper.setPadding (look.padding);
 	wallpaper.setDestinationFramebuffer (framebuffer);
 	wallpaper.render (output.viewport, vflip, output.globalPosition, output.logicalSize, output.name);
 
@@ -569,7 +591,9 @@ void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const
 	glColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	GLfloat previousClearColor[4];
 	glGetFloatv (GL_COLOR_CLEAR_VALUE, previousClearColor);
-	glClearColor (0.0f, 0.0f, 0.0f, 1.0f);
+	const uint32_t pixel = screen != nullptr ? screen->look.emptyPixel () : 0xFF000000;
+	const auto channel = [pixel] (const int shift) { return static_cast<float> (pixel >> shift & 0xFF) / 255.0f; };
+	glClearColor (channel (16), channel (8), channel (0), 1.0f);
 	glEnable (GL_SCISSOR_TEST);
 	glScissor (output.viewport.x, output.viewport.y, output.viewport.z, output.viewport.w);
 	glClear (GL_COLOR_BUFFER_BIT);
@@ -618,6 +642,8 @@ nlohmann::json Screens::status () const {
 	entry["paused"] = screen.paused;
 	entry["scaling"] = scalingName (look.build.scaling);
 	entry["clamp"] = clampName (look.build.clamp);
+	entry["padding_color"] = Api::colorToHex (look.padding);
+	entry["color"] = look.color.has_value () ? Api::colorToHex (*look.color) : "";
 	entry["connected"] = this->m_outputs.contains (name);
 	entry["load"] = screen.loaded != nullptr ? screen.loaded->id : 0;
 	entry["frames"] = screen.frames;
@@ -668,9 +694,10 @@ std::map<std::string, Screens::Saved> Screens::restore (
 	try {
 	    const auto& entry = screens.contains (name) ? screens[name] : state;
 	    const auto show = Api::showRecordFromJson (entry.value ("current", nlohmann::json::object ()));
-	    const auto path = !show.path.empty () ? std::optional<std::filesystem::path> (show.path)
-		: show.id.empty ()                ? std::nullopt
-						  : resolve (show.id);
+	    const auto path = !show.path.empty () || show.args.contains ("color")
+		? std::optional<std::filesystem::path> (show.path)
+		: show.id.empty () ? std::nullopt
+				   : resolve (show.id);
 	    Saved saved { .look = screen.look, .paused = entry.value ("paused", false) };
 
 	    if (path.has_value ()) {

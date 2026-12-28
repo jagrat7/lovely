@@ -313,6 +313,8 @@ private:
 	uint32_t load = 0;
 	Api::Fit fit;
 	glm::vec4 cc = { 1.0f, 1.0f, 1.0f, 0.0f };
+	Api::Color padding = 0;
+	std::optional<Api::Color> color;
 
 	bool operator== (const Drawn&) const = default;
     };

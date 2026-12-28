@@ -579,6 +579,7 @@ void WallpaperApplication::advancePlaylist (
     next.build.path = nextPath;
     // a playlist advance carries no show args: the fit is identity
     next.fit = {};
+    next.color.reset ();
     next.show = {};
 
     if (const auto changed = this->changeScreens ({ { screen, next } }, true); !changed) {
@@ -853,6 +854,8 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
 	int vpHeight;
 	int xoffset;
 	float ustart, uend, vstart, vend;
+	/** what lies outside the wallpaper, none when its edges go on there */
+	std::optional<Api::Color> padding;
     };
 
     std::vector<ViewportCapture> captures;
@@ -864,14 +867,25 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
 
 	// find the wallpaper for this screen to read from its FBO
 	const auto* shown = this->m_screens.onOutput (screen);
+	const int vpWidth = viewport->viewport.z - viewport->viewport.x;
+	const int vpHeight = viewport->viewport.w - viewport->viewport.y;
+
+	if (shown != nullptr && shown->look.color.has_value ()) {
+	    // nothing but padding: a window next to a picture of one pixel
+	    captures.push_back (
+		{ new uint8_t[3] {}, 1, 1, vpWidth, vpHeight, currentXOffset, 2.0f, 3.0f, 2.0f, 3.0f,
+		  shown->look.color }
+	    );
+	    currentXOffset += viewport->single ? vpWidth : 0;
+	    continue;
+	}
+
 	if (shown == nullptr || shown->loaded == nullptr) {
 	    sLog.error ("Cannot find wallpaper for screen ", screen);
 	    continue;
 	}
 
 	const auto& wallpaper = shown->loaded->wallpaper;
-	const int vpWidth = viewport->viewport.z - viewport->viewport.x;
-	const int vpHeight = viewport->viewport.w - viewport->viewport.y;
 
 	// bind the wallpaper's FBO to read from it directly
 	// this is more reliable than the default framebuffer on some drivers (NVIDIA/Wayland)
@@ -906,8 +920,11 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
 	// Get the UV coordinates which define the visible portion based on scaling mode
 	const auto [ustart, uend, vstart, vend] = wallpaper->getState ().getTextureUVs ();
 
+	const bool border = shown->look.build.clamp == TextureFlags_ClampUVsBorder;
+
 	captures.push_back (
-	    { buffer, readWidth, readHeight, vpWidth, vpHeight, currentXOffset, ustart, uend, vstart, vend }
+	    { buffer, readWidth, readHeight, vpWidth, vpHeight, currentXOffset, ustart, uend, vstart, vend,
+	      border ? std::optional (shown->look.padding) : std::nullopt }
 	);
 
 	if (viewport->single) {
@@ -941,9 +958,14 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
 		    const int yfinal = vflip ? y : (capture.vpHeight - y - 1);
 
 		    if (yfinal >= 0 && yfinal < height && xfinal >= 0 && xfinal < width) {
-			bitmap[yfinal * width * 3 + xfinal * 3] = capture.buffer[srcIdx];
-			bitmap[yfinal * width * 3 + xfinal * 3 + 1] = capture.buffer[srcIdx + 1];
-			bitmap[yfinal * width * 3 + xfinal * 3 + 2] = capture.buffer[srcIdx + 2];
+			const bool outside = u < 0.0f || u > 1.0f || v < 0.0f || v > 1.0f;
+			auto* pixel = bitmap + static_cast<ptrdiff_t> (yfinal * width + xfinal) * 3;
+
+			for (int i = 0; i < 3; i++) {
+			    pixel[i] = outside && capture.padding.has_value ()
+				? static_cast<uint8_t> (*capture.padding >> (16 - 8 * i))
+				: capture.buffer[srcIdx + i];
+			}
 		    }
 		}
 	    }
@@ -1131,12 +1153,19 @@ void WallpaperApplication::drawStill (Render::Drivers::Output::OutputViewport* v
 
     try {
 	viewport->showPixels ([&] (const std::span<uint32_t> pixels, const int width, const int height) {
-	    if (project == nullptr) {
+	    if (screen == nullptr) {
 		std::ranges::fill (pixels, 0xFF000000);
 		return;
 	    }
 
 	    const auto& look = screen->look;
+
+	    if (project == nullptr) {
+		std::ranges::fill (pixels, look.emptyPixel ());
+		screen->frames += look.color.has_value ();
+		return;
+	    }
+
 	    const auto bounds = this->spanBounds (*screen);
 	    auto& picture = *project->wallpaper->as<PictureWallpaper> ()->file;
 	    Render::WallpaperState state (look.build.scaling, look.build.clamp);
@@ -1147,7 +1176,7 @@ void WallpaperApplication::drawStill (Render::Drivers::Output::OutputViewport* v
 	    const auto uvs = bounds.has_value ()
 		? state.getSpanUVs (*bounds, viewport->globalPosition, viewport->logicalSize)
 		: state.getTextureUVs ();
-	    Render::drawStillPicture (picture, uvs, look.build.clamp, look.cc, pixels, width, height);
+	    Render::drawStillPicture (picture, uvs, look.build.clamp, look.padding, look.cc, pixels, width, height);
 	    screen->frames++;
 	});
     } catch (const std::exception& e) {
@@ -1164,7 +1193,9 @@ void WallpaperApplication::redrawChanged () {
 	const auto* screen = this->m_screens.onOutput (output);
 	const Drawn now = screen != nullptr ? Drawn { .load = screen->loaded != nullptr ? screen->loaded->id : 0,
 						      .fit = screen->look.fit,
-						      .cc = screen->look.cc }
+						      .cc = screen->look.cc,
+						      .padding = screen->look.padding,
+						      .color = screen->look.color }
 					    : Drawn {};
 
 	if (const auto [last, first] = this->m_drawn.try_emplace (output, now); first || last->second != now) {
@@ -1476,6 +1507,7 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
     if (command.cmd == "clear") {
 	const auto edited = this->editScreens (this->m_screens.select (command.args), [] (Look& look) {
 	    look.build.path.clear ();
+	    look.color.reset ();
 	    look.show = {};
 	});
 
@@ -2048,7 +2080,10 @@ void WallpaperApplication::apiShow (
 	return;
     }
 
-    const auto path = file ? args["path"].get<std::string> () : resolveLibraryBackground (backgroundId);
+    const bool plainColor = args.contains ("color");
+    const auto path = file ? std::optional<std::filesystem::path> (args["path"].get<std::string> ())
+	: plainColor       ? std::optional<std::filesystem::path> ("")
+			   : resolveLibraryBackground (backgroundId);
 
     if (!path.has_value ()) {
 	this->m_commandServer->respond (
@@ -2069,7 +2104,7 @@ void WallpaperApplication::apiShow (
 	}
 
 	this->m_openedFile = std::move (*opened);
-    } else if (!this->preflightWallpaper (path->string ())) {
+    } else if (!plainColor && !this->preflightWallpaper (path->string ())) {
 	this->m_commandServer->respond (
 	    client, Api::CommandDispatcher::failure (requestId, "background failed preflight: " + backgroundId)
 	);
@@ -2102,7 +2137,10 @@ void WallpaperApplication::apiShow (
     }
 
     if (const auto shown = this->changeScreens (looks, true); !shown) {
-	sLog.error ("API: show failed for ", path->string (), ": ", shown.error (), "; nothing changed");
+	sLog.error (
+	    "API: show failed for ", plainColor ? args["color"].get<std::string> () : path->string (), ": ",
+	    shown.error (), "; nothing changed"
+	);
 	this->m_commandServer->respond (
 	    client, Api::CommandDispatcher::failure (requestId, "show failed: " + shown.error ())
 	);
@@ -2123,7 +2161,13 @@ void WallpaperApplication::apiShow (
 	}
     }
 
-    this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "path", path->string () } }));
+    this->m_commandServer->respond (
+	client,
+	Api::CommandDispatcher::done (
+	    requestId,
+	    plainColor ? nlohmann::json { { "color", args["color"] } } : nlohmann::json { { "path", path->string () } }
+	)
+    );
 }
 
 void WallpaperApplication::applyShowPolicy (const nlohmann::json& args) {

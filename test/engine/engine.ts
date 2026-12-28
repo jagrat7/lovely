@@ -25,6 +25,10 @@ export interface ScreenStatus {
   mouse: boolean;
   audio_processing: boolean;
   fit: { zoom: number; pan_x: number; pan_y: number };
+  /** The plain color it shows, "" for none */
+  color: string;
+  padding_color: string;
+  clamp: string;
   connected: boolean;
   /** Which loaded wallpaper it shows; 0 for none, equal on screens that share one, new after a rebuild */
   load: number;

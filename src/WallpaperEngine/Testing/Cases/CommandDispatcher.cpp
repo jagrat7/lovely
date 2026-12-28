@@ -221,6 +221,26 @@ TEST_CASE ("show requires args.id", "[dispatcher]") {
     CHECK_FALSE (CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"id":42}})").command.has_value ());
 }
 
+TEST_CASE ("show takes a plain color instead of an id, and a padding color with anything", "[dispatcher]") {
+    const auto accepts = [] (const json& args) {
+	return CommandDispatcher::parse (json { { "id", 1 }, { "cmd", "show" }, { "args", args } }.dump ())
+	    .command.has_value ();
+    };
+
+    CHECK (accepts ({ { "color", "#1e2A3b" } }));
+    CHECK (accepts ({ { "id", "1" }, { "padding_color", "#000000" } }));
+    CHECK_FALSE (accepts ({ { "padding_color", "#000000" } }));
+    CHECK_FALSE (accepts ({ { "id", "1" }, { "color", "#1e2a3b" } }));
+    CHECK_FALSE (accepts ({ { "path", "/a.jpg" }, { "color", "#1e2a3b" } }));
+
+    for (const json& color : { json ("1e2a3b"), json ("#1e2a3"), json ("#1e2a3b4"), json ("#1e2a3g"), json ("#+1e2a3"),
+			       json ("# 1e2a3"), json ("red"), json (""), json (1976891), json (nullptr) }) {
+	INFO (color);
+	CHECK_FALSE (accepts ({ { "color", color } }));
+	CHECK_FALSE (accepts ({ { "id", "1" }, { "padding_color", color } }));
+    }
+}
+
 TEST_CASE ("show takes the absolute path of a file instead of an id", "[dispatcher]") {
     const auto outcome = CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"path":"/home/me/a b.jpg"}})");
     REQUIRE (outcome.command.has_value ());

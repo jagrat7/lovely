@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import pixelmatch from "pixelmatch";
@@ -80,10 +80,25 @@ for (const { name, path } of wallpapers) {
   }, 60_000);
 }
 
+const corner = (picture: Buffer) => PNG.sync.read(picture).data.toString("hex", 0, 3);
+
+test("the command line takes a plain color and a padding color", async () => {
+  expect(corner(await draw("#c04020"))).toBe("c04020");
+  const photo = join(HERE, "files", "photo.jpg");
+  expect(corner(await draw(photo, ["--scaling", "fit", "--padding-color", "#1e2a3b"]))).toBe("1e2a3b");
+  expect(corner(await draw(photo, ["--scaling", "fit", "--padding-color", "#1e2a3b", "--edge", "extend"]))).not.toBe("1e2a3b");
+  for (const flags of [["#c0402"], ["--padding-color", "blue", photo]]) {
+    await expect(draw(flags.at(-1)!, flags.slice(0, -1))).rejects.toThrow("#1e2a3b");
+  }
+}, 60_000);
+
 describe("a still picture on a screen", () => {
   const [ONE, TWO] = SCREENS;
   let engine: Engine;
-  beforeAll(async () => void (engine = await Engine.open()), 60_000);
+  beforeAll(async () => {
+    engine = await Engine.open((dir) =>
+      cpSync(join(HERE, "scenes", "layers"), join(dir, "data/lwe/wallpapers/scene"), { recursive: true }));
+  }, 60_000);
   afterAll(() => engine.close());
 
   const send = async (cmd: string, args: Record<string, unknown>) =>
@@ -99,12 +114,15 @@ describe("a still picture on a screen", () => {
     });
   };
 
+  const look = () => SCREENS.map((name) => PNG.sync.read(engine.screenshot(name)));
+
   for (const scaling of ["default", "stretch", "fit", "fill"]) {
     for (const clamp of ["clamp", "border", "repeat"]) {
       test.skipIf(!Bun.which("grim"))(`looks as OpenGL draws it with ${scaling} and ${clamp}`, async () => {
         const fit = { zoom: 1.2, pan_x: 0.5, pan_y: -0.25 };
-        const look = () => SCREENS.map((name) => PNG.sync.read(engine.screenshot(name)));
-        await drawn("show", { path: engine.file("large.png"), scaling, clamp, fit, cc: [0.9, 1.2, 0.7, 0.5] });
+        await drawn("show", {
+          path: engine.file("large.png"), scaling, clamp, fit, cc: [0.9, 1.2, 0.7, 0.5], padding_color: "#3a6ea5",
+        });
         const still = look();
         // the label is drawn with OpenGL, and with it everything else; a space can't be seen
         await drawn("set-overlay", { text: " " });
@@ -118,6 +136,70 @@ describe("a still picture on a screen", () => {
       }, 60_000);
     }
   }
+
+  /** How many pixels are this color, as part of the whole screen */
+  const share = ({ data, width, height }: PNG, color: string) => {
+    let count = 0;
+    for (let i = 0; i < data.length; i += 4) count += Number(`#${data.toString("hex", i, i + 3)}` === color);
+    return count / (width * height);
+  };
+  const looksLike = (what: string, matches: (screens: PNG[]) => boolean) =>
+    until(what, () => matches(look()) || undefined);
+
+  for (const [name, width, height] of [["scene", 320, 180], ["mp4", 640, 360], ["photo.jpg", 96, 64], ["moving.gif", 96, 64]] as const) {
+    test.skipIf(!Bun.which("grim"))(`${name} has the padding color around it, sharp at the edge`, async () => {
+      const args = name.includes(".") ? { path: engine.file(name) } : { id: name };
+      const empty = (screen: PNG) => {
+        const scale = Math.min(screen.width / width, screen.height / height);
+        return 1 - (width * height * scale * scale) / (screen.width * screen.height);
+      };
+      await send("show", { ...args, scaling: "fit", padding_color: "#ff8800" });
+      await looksLike("the padding", (screens) =>
+        screens.every((screen) => Math.abs(share(screen, "#ff8800") - empty(screen)) < 0.01));
+      // the next one starts from the color as launched
+      await send("show", { ...args, scaling: "fit" });
+      await looksLike("no padding", (screens) => screens.every((screen) => share(screen, "#ff8800") === 0));
+    }, 60_000);
+  }
+
+  test.skipIf(!Bun.which("grim"))("nothing of the padding color gets into a picture or beside one that fills the screen", async () => {
+    const drawnIn = async (width: number, height: number, scaling: string, colors: string[]) => {
+      const picture = new PNG({ width, height });
+      picture.data.fill(255);
+      writeFileSync(engine.file("white.png"), PNG.sync.write(picture));
+      await send("clear", {});
+      await drawn("show", { path: engine.file("white.png"), scaling, padding_color: "#ff00ff" });
+      const still = look();
+      await drawn("set-overlay", { text: " " });
+      const opengl = look();
+      await send("set-overlay", { text: "" });
+      return [...still, ...opengl].map((screen) => colors.reduce((sum, color) => sum + share(screen, color), 0));
+    };
+    // sizes that the rounding of `fill` and `default` left short of the edge of a screen
+    expect(await drawnIn(29, 43, "fill", ["#ffffff"])).toEqual([1, 1, 1, 1]);
+    expect(await drawnIn(592, 333, "default", ["#ffffff"])).toEqual([1, 1, 1, 1]);
+    // enlarged this much, a padding blended into the picture would be wide
+    for (const share of await drawnIn(4, 4, "fit", ["#ffffff", "#ff00ff"])) expect(share).toBeCloseTo(1, 6);
+  }, 60_000);
+
+  test.skipIf(!Bun.which("grim"))("a plain color fills one screen, needs no OpenGL and is back after a restart", async () => {
+    await send("show", { color: "#c04020" });
+    await engine.restart();
+    await looksLike("the color", (screens) => screens.every((screen) => share(screen, "#c04020") === 1));
+    await send("show", { color: "#1E2A3B", screens: [TWO] });
+    await looksLike("the other color", ([one, two]) => share(one!, "#c04020") === 1 && share(two!, "#1e2a3b") === 1);
+    expect(engine.hasLoadedOpenGL()).toBe(false);
+    expect((await engine.status()).screens).toMatchObject({
+      [ONE]: { color: "#c04020", title: "#c04020", id: "", path: "", load: 0 }, [TWO]: { color: "#1e2a3b" },
+    });
+    // the same with OpenGL, which another screen's wallpaper needs
+    await send("set-overlay", { text: " " });
+    await until("OpenGL", () => engine.hasLoadedOpenGL() || undefined);
+    await looksLike("both colors", ([one, two]) => share(one!, "#c04020") === 1 && share(two!, "#1e2a3b") === 1);
+    await send("set-overlay", { text: "" });
+    await send("clear", {});
+    await looksLike("black", (screens) => screens.every((screen) => share(screen, "#000000") === 1));
+  }, 60_000);
 
   test("is drawn once, without OpenGL, until something changes", async () => {
     await drawn("show", { id: "gif" });

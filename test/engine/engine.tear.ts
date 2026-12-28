@@ -8,8 +8,10 @@ type Act = { screens?: ScreenName[] } & (
   | { op: "zoom"; value: number }
   | { op: "show"; id: string; volume?: number }
   | { op: "show-missing" }
-  | { op: "show-file"; name: string; volume?: number }
+  | { op: "show-file"; name: string; volume?: number; padding?: string }
+  | { op: "show-color"; color: string }
   | { op: "refused-file"; name: string }
+  | { op: "refused-args"; args: Record<string, unknown> }
   | { op: "clear" }
   | { op: "unknown-screen" }
   | { op: "restart" }
@@ -24,18 +26,22 @@ interface Screen {
   zoom: number;
   paused: boolean;
   shown: string;
+  color: string;
+  padding: string;
 }
 
 interface Expected {
   screens: Record<ScreenName, Screen>;
   /** The fields from before `screens`: the first screen's, and paused only when all are */
-  first: Screen;
+  first: Omit<Screen, "color" | "padding">;
 }
 
 // what the engine starts with, and what a `show` that leaves a setting out goes back to
-const LAUNCH = { volume: 15, speed: 1, mouse: true, audio: true, zoom: 1 };
+const LAUNCH = { volume: 15, speed: 1, mouse: true, audio: true, zoom: 1, color: "", padding: "#000000" };
 
-const REFUSED = ["show-missing", "unknown-screen", "refused-file"];
+const REFUSED = ["show-missing", "unknown-screen", "refused-file", "refused-args"];
+const NOT_ARGS = [{}, { id: "gif", color: "#112233" }, { path: "/a.jpg", color: "#112233" }, { color: "red" },
+  { color: "#12345" }, { color: "#12345g" }, { color: 1122867 }, { id: "gif", padding_color: "112233" }];
 // "" is the folder the files are in
 const NOT_SHOWABLE = ["gone.jpg", "", "./photo.jpg", "text.jpg", "empty.png", "huge.png", "broken-large.png",
   "broken-photo.webp", "broken-video.jpg"];
@@ -61,7 +67,12 @@ const perform = (engine: Engine, a: Act): Promise<Reply> => {
     case "show-missing":
       return send("show", { id: "not-installed" });
     case "show-file":
-      return send("show", { path: engine.file(a.name), ...(a.volume === undefined ? {} : { volume: a.volume }) });
+      return send("show", { path: engine.file(a.name), ...(a.volume === undefined ? {} : { volume: a.volume }),
+        ...(a.padding === undefined ? {} : { padding_color: a.padding }) });
+    case "show-color":
+      return send("show", { color: a.color });
+    case "refused-args":
+      return send("show", a.args);
     case "refused-file":
       return send("show", { path: a.name.startsWith("./") ? a.name : engine.file(a.name) });
     case "clear":
@@ -76,8 +87,9 @@ const perform = (engine: Engine, a: Act): Promise<Reply> => {
 const expected = (s: Status): Expected => {
   const screens = {} as Record<ScreenName, Screen>;
   for (const name of SCREENS) {
-    const { volume, speed, mouse, audio_processing, fit, paused, id } = s.screens[name];
-    screens[name] = { volume, speed, mouse, audio: audio_processing, zoom: fit.zoom, paused, shown: id };
+    const { volume, speed, mouse, audio_processing, fit, paused, id, color, padding_color } = s.screens[name];
+    screens[name] = { volume, speed, mouse, audio: audio_processing, zoom: fit.zoom, paused, shown: id, color,
+      padding: padding_color };
   }
   const first = {
     volume: s.volume,
@@ -130,6 +142,8 @@ const WALLPAPERS: Act[] = [
   { op: "show", id: "mp4", volume: 40 },
   { op: "show-file", name: "rotated.jpg" },
   { op: "show-file", name: "moving.webp", volume: 40 },
+  { op: "show-file", name: "photo.jpg", padding: "#1e2a3b" },
+  { op: "show-color", color: "#c04020" },
   // the content decides: this one is a video
   { op: "show-file", name: "video.jpg" },
   { op: "clear" },
@@ -141,7 +155,8 @@ export default test<Act, Expected, { engine: typeof engine }>({
   hosts: { engine },
   state: () => {
     const idle = { ...LAUNCH, paused: false, shown: "" };
-    return { screens: { "HEADLESS-1": { ...idle }, "HEADLESS-2": { ...idle } }, first: { ...idle } };
+    const { color: _, padding: __, ...first } = idle;
+    return { screens: { "HEADLESS-1": { ...idle }, "HEADLESS-2": { ...idle } }, first };
   },
   choices: (): Choice<Act>[] => {
     const everywhere = [undefined, ...SCREENS.map((name) => [name])];
@@ -153,6 +168,7 @@ export default test<Act, Expected, { engine: typeof engine }>({
       ...each([{ op: "show-missing" }], 1),
       choice<Act>({ op: "unknown-screen" }),
       ...NOT_SHOWABLE.map((name) => choice<Act>({ op: "refused-file", name })),
+      ...NOT_ARGS.map((args) => choice<Act>({ op: "refused-args", args })),
       choice<Act>({ op: "restart" }, 8),
     ];
   },
@@ -165,13 +181,16 @@ export default test<Act, Expected, { engine: typeof engine }>({
       else if (a.op === "audio") s.audio = a.on;
       else if (a.op === "zoom") s.zoom = a.value;
       else if (a.op === "pause") s.paused = a.on;
-      else if (a.op === "clear") s.shown = "";
+      else if (a.op === "clear") Object.assign(s, { shown: "", color: "" });
+      else if (a.op === "show-color") Object.assign(s, LAUNCH, { shown: "", color: a.color });
       else if (a.op === "show" || a.op === "show-file") {
         const shown = a.op === "show" ? a.id : a.name;
-        Object.assign(s, LAUNCH, { shown }, a.volume === undefined ? {} : { volume: a.volume });
+        Object.assign(s, LAUNCH, { shown }, a.volume === undefined ? {} : { volume: a.volume },
+          a.op === "show" || a.padding === undefined ? {} : { padding: a.padding });
       }
     }
-    w.state.first = { ...w.state.screens[SCREENS[0]], paused: SCREENS.every((name) => w.state.screens[name].paused) };
+    const { color: _, padding: __, ...first } = w.state.screens[SCREENS[0]];
+    w.state.first = { ...first, paused: SCREENS.every((name) => w.state.screens[name].paused) };
     w.hosts.engine.send(a);
   },
   reply(_w, sent, reply) {
@@ -182,7 +201,7 @@ export default test<Act, Expected, { engine: typeof engine }>({
     if (a.op === "restart") return;
     // a setting for one of two screens that share a wallpaper gives that screen its own; no other setting reloads
     const may: readonly ScreenName[] =
-      a.op === "show" || a.op === "show-file" || a.op === "clear" ? (a.screens ?? SCREENS)
+      a.op.startsWith("show") || a.op === "clear" ? (a.screens ?? SCREENS)
       : a.op === "speed" || a.op === "mouse" || a.op === "audio" ? (a.screens ?? [])
       : [];
     expect(reloaded.filter((name) => !may.includes(name)), "no-other-screen-reloads").toEqual([]);

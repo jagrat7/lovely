@@ -386,6 +386,10 @@ and repeat, which still work. The default is extend. It applies to the screen
 named just before it; given before any screen, it sets the window and the
 starting value for the screens named after it.
 
+`--padding-color "#1e2a3b"` colors what the wallpaper leaves empty, as with
+`--scaling fit`. It is placed like `--edge` and sets `--edge blank`. A color can
+also be the wallpaper itself: `--wallpaper "#1e2a3b"`.
+
 `--fullscreen keep`, `pause` or `stop` sets what happens while a game or app is
 fullscreen: keep playing, pause, or stop and free the screens (stop frees the
 screens only on the Wayland desktop and pauses elsewhere). Without it the engine

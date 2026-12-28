@@ -29,13 +29,7 @@ struct Axis {
     }
 };
 
-Axis axis (float begin, float end, const int picture, const int screen, const bool repeat) {
-    // the window's own rounding can miss an exact match by less than a pixel
-    if (std::abs (begin) * screen < 1.0f && std::abs (end - 1.0f) * screen < 1.0f) {
-	begin = 0.0f;
-	end = 1.0f;
-    }
-
+Axis axis (const float begin, const float end, const int picture, const int screen, const bool repeat) {
     const double whole = std::max (1.0, std::round (static_cast<double> (screen) / (end - begin)));
     const double start = std::round (-static_cast<double> (begin) * screen / (end - begin));
     const double left = std::clamp (-start, 0.0, whole);
@@ -57,7 +51,7 @@ Axis axis (float begin, float end, const int picture, const int screen, const bo
 }
 
 /** the arithmetic of the present shader in CWallpaper::setupShaders */
-uint32_t corrected (const uint32_t pixel, const glm::vec4& cc, const glm::mat3& hue) {
+uint32_t correct (const uint32_t pixel, const glm::vec4& cc, const glm::mat3& hue) {
     glm::vec3 c = glm::vec3 (pixel >> 16 & 0xFF, pixel >> 8 & 0xFF, pixel & 0xFF) / 255.0f;
     c *= cc.x;
     c = (c - 0.5f) * cc.y + 0.5f;
@@ -80,9 +74,10 @@ glm::mat3 hueRotation (const float angle) {
 } // namespace
 
 void WallpaperEngine::Render::drawStillPicture (
-    PictureFile& picture, const WallpaperState::TextureUVs& window, const uint32_t clamp,
+    PictureFile& picture, const WallpaperState::TextureUVs& window, const uint32_t clamp, const uint32_t padding,
     const glm::vec4& colorCorrection, const std::span<uint32_t> out, const int width, const int height
 ) {
+    const uint32_t empty = 0xFF000000 | padding;
     const bool border = (clamp & TextureFlags_ClampUVsBorder) != 0;
     const bool repeat = (clamp & (TextureFlags_ClampUVs | TextureFlags_ClampUVsBorder)) == 0;
     const Axis x = axis (window.ustart, window.uend, picture.width (), width, repeat);
@@ -95,7 +90,7 @@ void WallpaperEngine::Render::drawStillPicture (
 	const auto row = out.subspan (static_cast<size_t> (line) * width, width);
 
 	if (fromLine < 0) {
-	    std::ranges::fill (row, 0xFF000000);
+	    std::ranges::fill (row, empty);
 	    continue;
 	}
 
@@ -103,7 +98,7 @@ void WallpaperEngine::Render::drawStillPicture (
 
 	for (int column = 0; column < width; column++) {
 	    const int fromColumn = x.pixel (column, border);
-	    row[column] = fromColumn < 0 ? 0xFF000000 : from[fromColumn];
+	    row[column] = fromColumn < 0 ? empty : from[fromColumn];
 	}
     }
 
@@ -113,6 +108,10 @@ void WallpaperEngine::Render::drawStillPicture (
 
     const glm::mat3 hue = hueRotation (colorCorrection.w);
     std::ranges::transform (out, out.begin (), [&] (const uint32_t pixel) {
-	return corrected (pixel, colorCorrection, hue);
+	return correct (pixel, colorCorrection, hue);
     });
+}
+
+uint32_t WallpaperEngine::Render::corrected (const uint32_t color, const glm::vec4& colorCorrection) {
+    return correct (color, colorCorrection, hueRotation (colorCorrection.w));
 }
