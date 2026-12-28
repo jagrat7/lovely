@@ -13,6 +13,7 @@
 #include "OutputViewport.h"
 #include <WallpaperEngine/Input/MouseInput.h>
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 struct zwlr_layer_shell_v1;
 struct zwlr_layer_surface_v1;
@@ -92,6 +93,8 @@ namespace Output {
     private:
 	void setupEGL ();
 
+	/** width, height and scale of the last resize that asked for a new frame */
+	glm::ivec3 m_layout = {};
 	WaylandOpenGLDriver* m_driver = nullptr;
     };
 } // namespace Output

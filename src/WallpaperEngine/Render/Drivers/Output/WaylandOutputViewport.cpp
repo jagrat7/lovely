@@ -209,6 +209,7 @@ void WaylandOutputViewport::teardownSurfaces () {
     }
 
     this->framePending = false;
+    this->m_layout = {};
     this->callbackInitialized = false;
     this->rendering = false;
 }
@@ -431,7 +432,12 @@ void WaylandOutputViewport::showPixels (const DrawPixels& draw) {
 
 void WaylandOutputViewport::resize () {
     this->viewport = { 0, 0, this->size.x * this->scale, this->size.y * this->scale };
-    this->framePending = true;
+
+    // compositors also repeat the size a screen already has, when another one changes
+    if (const glm::ivec3 layout { this->size, this->scale }; layout != this->m_layout) {
+	this->m_layout = layout;
+	this->framePending = true;
+    }
 
     this->callbackInitialized = false;
 

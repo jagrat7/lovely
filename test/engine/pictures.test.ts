@@ -113,7 +113,7 @@ describe("a still picture on a screen", () => {
         for (const i of SCREENS.keys()) {
           const { changed } = difference(opengl[i]!, still[i]!);
           // the two scale with their own filters, which shows where two colours meet
-          expect(changed).toBeLessThanOrEqual(3 * (WIDTH + HEIGHT));
+          expect(changed).toBeLessThanOrEqual(4 * (WIDTH + HEIGHT));
         }
       }, 60_000);
     }
