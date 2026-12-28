@@ -107,6 +107,22 @@ jobs:
       - name: Run the unit tests
         run: ctest --preset ${{ matrix.preset }}
 
+      - name: Check changed C++ lines with clang-tidy
+        if: github.event_name == 'pull_request' && matrix.preset == 'dev'
+        run: |
+          set -o pipefail
+          apt-get install -y -qq --no-install-recommends clang-tidy-18
+          changed_cpp=$(git diff --name-only --diff-filter=ACMR "${{ github.event.pull_request.base.sha }}...HEAD" -- \
+            '*.c' '*.cc' '*.cpp' '*.cxx' '*.h' '*.hh' '*.hpp')
+          if [[ -z "$changed_cpp" ]]; then
+            echo 'No changed C++ files; skipping clang-tidy.'
+            exit 0
+          fi
+          git diff --unified=0 "${{ github.event.pull_request.base.sha }}...HEAD" -- $changed_cpp |
+            python3 "$(find /usr/share -name clang-tidy-diff.py -print -quit)" \
+              -p1 -path build/dev -clang-tidy-binary clang-tidy-18 \
+              -extra-arg=-std=gnu++2c -warnings-as-errors='*'
+
       - uses: oven-sh/setup-bun@v2
         if: matrix.preset == 'dev'
 
