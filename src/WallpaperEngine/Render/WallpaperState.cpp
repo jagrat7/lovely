@@ -2,6 +2,7 @@
 #include "TextureProvider.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include <algorithm>
+#include <cmath>
 
 using namespace WallpaperEngine::Render;
 
@@ -133,9 +134,10 @@ template <> void WallpaperState::updateTextureUVs<WallpaperState::TextureUVsScal
     projectionWidth *= m;
     projectionHeight *= m;
 
-    if (projectionWidth != viewportWidth) {
+    // the direction that doesn't fit exactly; the sizes themselves are rounded and can't tell
+    if (m2 > m1) {
 	this->updateUs (projectionWidth, projectionHeight);
-    } else if (projectionHeight != viewportHeight) {
+    } else if (m1 > m2) {
 	this->updateVs (projectionWidth, projectionHeight);
     }
 }
@@ -154,9 +156,9 @@ template <> void WallpaperState::updateTextureUVs<WallpaperState::TextureUVsScal
     projectionWidth *= m;
     projectionHeight *= m;
 
-    if (projectionWidth != viewportWidth) {
+    if (m1 > m2) {
 	this->updateUs (projectionWidth, projectionHeight);
-    } else if (projectionHeight != viewportHeight) {
+    } else if (m2 > m1) {
 	this->updateVs (projectionWidth, projectionHeight);
     }
 }
@@ -233,6 +235,18 @@ void WallpaperState::updateState (
 	    );
 	    break;
     }
+
+    // the scaling above counts in whole pixels, so an exact fit can come out up to a pixel off
+    const auto snap = [] (float& start, float& end, const bool flipped, const int pixels) {
+	const float first = flipped ? 1.0f : 0.0f;
+
+	if (std::abs (start - first) * pixels < 1.0f && std::abs (end - (1.0f - first)) * pixels < 1.0f) {
+	    start = first;
+	    end = 1.0f - first;
+	}
+    };
+    snap (this->m_UVs.ustart, this->m_UVs.uend, false, viewport.z);
+    snap (this->m_UVs.vstart, this->m_UVs.vend, !vflip, viewport.w);
 
     this->applyFit ();
 }

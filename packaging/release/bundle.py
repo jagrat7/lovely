@@ -49,6 +49,10 @@ EXCLUDE = [
 EXCLUDE_RE = re.compile(r"^(?:%s)\.so(?:\.[0-9.]+)?$" % "|".join(EXCLUDE))
 
 
+# what the engine opens by name when a file needs it (SvgPicture.cpp); the walk finds it through FFmpeg
+OPENED_BY_NAME = ["librsvg-2.so.2"]
+
+
 def is_excluded(soname):
     return EXCLUDE_RE.match(soname) is not None
 
@@ -126,6 +130,8 @@ def main():
                 continue
             bundled[name] = os.path.realpath(where)
             queue.append((os.path.join(libdir, name), bundled[name]))
+
+    missing += [name for name in OPENED_BY_NAME if name not in bundled]
 
     if missing:
         sys.exit("cannot resolve: " + ", ".join(sorted(set(missing))))

@@ -1,10 +1,10 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { Client, ENGINE, exited, LIBRARY, type Reply, startSway, until } from "./engine.ts";
+import { Client, ENGINE, exited, LIBRARY, type Reply, startSway } from "./engine.ts";
 
 const MESA = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
 const SCENES = fileURLToPath(new URL("./scenes", import.meta.url));
@@ -65,10 +65,7 @@ export class Stage {
       ...(step ? { LWE_FIXEDSTEP: `${step}` } : {}),
       ...(existsSync(MESA) ? { __EGL_VENDOR_LIBRARY_FILENAMES: MESA } : {}),
     };
-    const display = () => (existsSync(at("display")) ? readFileSync(at("display"), "utf8").trim() || undefined : undefined);
-    if (x11) writeFileSync(at("sway.conf"), `xwayland enable\nexec echo $DISPLAY > ${at("display")}\n`);
-    const sway = x11 ? await startSway(dir, env) : undefined;
-    if (x11) env.DISPLAY = await until("a private X server", display);
+    const sway = x11 ? await startSway(dir, env, true) : undefined;
 
     const log = openSync(at("engine.log"), "a");
     const engine = spawn(

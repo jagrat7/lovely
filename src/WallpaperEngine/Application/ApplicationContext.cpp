@@ -1,6 +1,7 @@
 #include "ApplicationContext.h"
 
 #include "Steam/FileSystem/FileSystem.h"
+#include "WallpaperEngine/Api/ShowRecord.h"
 #include "WallpaperEngine/Application/Config.h"
 #include "WallpaperEngine/Application/DebugSwitches.h"
 #include "WallpaperEngine/Application/FlagValues.h"
@@ -353,6 +354,8 @@ void ApplicationContext::loadSettingsFromArgv () {
 	    this->settings.general.screenBackgrounds[lastScreen] = "";
 	    this->settings.general.screenScalings[lastScreen] = this->settings.render.window.scalingMode;
 	    this->settings.general.screenClamps[lastScreen] = this->settings.render.window.clamp;
+	    this->settings.general.screenPaddings[lastScreen] = this->settings.render.window.padding;
+	    this->settings.general.screenNearest[lastScreen] = this->settings.render.window.nearest;
 	})
 	.append ();
     backgroundGroup.add_argument ("--screen-span", "--span")
@@ -396,6 +399,8 @@ void ApplicationContext::loadSettingsFromArgv () {
 
 	    group.scaling = this->settings.render.window.scalingMode;
 	    group.clamp = this->settings.render.window.clamp;
+	    group.padding = this->settings.render.window.padding;
+	    group.nearest = this->settings.render.window.nearest;
 	    this->settings.general.spanGroups.push_back (std::move (group));
 	    // set lastScreen to a synthetic name so --bg/--scaling/--clamp can target this group
 	    lastScreen = "span:" + value;
@@ -440,13 +445,28 @@ void ApplicationContext::loadSettingsFromArgv () {
 	    }
 	})
 	.append ();
+    // a setting belongs to the screen or span group named last, or without one to the window and
+    // every screen named later
+    const auto place = [this, &lastScreen] (auto& screens, const auto ofSpan, auto& launch, const auto value) {
+	if (this->settings.render.mode != DESKTOP_BACKGROUND) {
+	    launch = value;
+	    return;
+	}
+
+	screens[lastScreen] = value;
+
+	if (lastScreen.starts_with ("span:") && !this->settings.general.spanGroups.empty ()) {
+	    this->settings.general.spanGroups.back ().*ofSpan = value;
+	}
+    };
+
     backgroundGroup.add_argument ("--scaling")
 	.help (
 	    "Scaling mode to use when rendering the background, this applies to the previous --window, --screen-root, "
 	    "or --screen-span output, or the default background if no other background is specified"
 	)
 	.choices ("stretch", "fit", "fill", "default")
-	.action ([this, &lastScreen] (const std::string& value) -> void {
+	.action ([this, place] (const std::string& value) -> void {
 	    WallpaperEngine::Render::WallpaperState::TextureUVsScaling mode;
 
 	    if (value == "stretch") {
@@ -461,15 +481,10 @@ void ApplicationContext::loadSettingsFromArgv () {
 		sLog.exception ("Invalid scaling mode: ", value);
 	    }
 
-	    if (this->settings.render.mode == DESKTOP_BACKGROUND) {
-		this->settings.general.screenScalings[lastScreen] = mode;
-		// also update span group if targeting one
-		if (lastScreen.rfind ("span:", 0) == 0 && !this->settings.general.spanGroups.empty ()) {
-		    this->settings.general.spanGroups.back ().scaling = mode;
-		}
-	    } else {
-		this->settings.render.window.scalingMode = mode;
-	    }
+	    place (
+		this->settings.general.screenScalings, &SpanGroup::scaling, this->settings.render.window.scalingMode,
+		mode
+	    );
 	})
 	.append ();
     backgroundGroup.add_argument ("--clamp", "--edge")
@@ -478,7 +493,7 @@ void ApplicationContext::loadSettingsFromArgv () {
 	    "or --screen-span output, or the default background if no other background is specified"
 	)
 	.choices ("clamp", "border", "repeat", "extend", "blank", "tile")
-	.action ([this, &lastScreen] (const std::string& value) -> void {
+	.action ([this, place] (const std::string& value) -> void {
 	    TextureFlags flags;
 
 	    if (value == "clamp" || value == "extend") {
@@ -491,15 +506,33 @@ void ApplicationContext::loadSettingsFromArgv () {
 		sLog.exception ("Invalid clamp mode: ", value);
 	    }
 
-	    if (this->settings.render.mode == DESKTOP_BACKGROUND) {
-		this->settings.general.screenClamps[lastScreen] = flags;
-		// also update span group if targeting one
-		if (lastScreen.rfind ("span:", 0) == 0 && !this->settings.general.spanGroups.empty ()) {
-		    this->settings.general.spanGroups.back ().clamp = flags;
-		}
-	    } else {
-		this->settings.render.window.clamp = flags;
+	    place (this->settings.general.screenClamps, &SpanGroup::clamp, this->settings.render.window.clamp, flags);
+	})
+	.append ();
+    backgroundGroup.add_argument ("--filter")
+	.help ("How the wallpaper's pixels are enlarged, blended or sharp; placed like --scaling")
+	.choices ("linear", "nearest")
+	.action ([this, place] (const std::string& value) -> void {
+	    place (
+		this->settings.general.screenNearest, &SpanGroup::nearest, this->settings.render.window.nearest,
+		value == "nearest"
+	    );
+	})
+	.append ();
+    backgroundGroup.add_argument ("--padding-color")
+	.help ("Color of what the wallpaper leaves empty, as #rrggbb; placed like --scaling")
+	.action ([this, place] (const std::string& value) -> void {
+	    const auto color = Api::colorFromHex (value);
+
+	    if (!color.has_value ()) {
+		sLog.exception ("--padding-color takes a color like #1e2a3b, got: ", value);
 	    }
+
+	    auto& general = this->settings.general;
+	    auto& window = this->settings.render.window;
+	    place (general.screenPaddings, &SpanGroup::padding, window.padding, *color);
+	    // the other clamps leave nothing empty
+	    place (general.screenClamps, &SpanGroup::clamp, window.clamp, TextureFlags_ClampUVsBorder);
 	})
 	.append ();
 
@@ -918,8 +951,16 @@ int ApplicationContext::getArgc () const { return this->m_argc; }
 char** ApplicationContext::getArgv () const { return this->m_argv; }
 
 std::filesystem::path ApplicationContext::translateBackground (const std::string& bgIdOrPath) {
+    if (Api::colorFromHex (bgIdOrPath).has_value ()) {
+	return bgIdOrPath;
+    }
+
     if (std::error_code error; std::filesystem::is_regular_file (bgIdOrPath, error)) {
 	return std::filesystem::absolute (bgIdOrPath);
+    }
+
+    if (bgIdOrPath.starts_with ('#')) {
+	sLog.exception ("A plain color is written like #1e2a3b, got: ", bgIdOrPath);
     }
 
     if (bgIdOrPath.find ('/') == std::string::npos) {

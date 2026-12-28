@@ -90,6 +90,8 @@ public:
 	WallpaperEngine::Render::WallpaperState::TextureUVsScaling scaling
 	    = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::DefaultUVs;
 	TextureFlags clamp = TextureFlags_ClampUVs;
+	uint32_t padding = 0;
+	bool nearest = false;
     };
 
     struct {
@@ -108,7 +110,8 @@ public:
 	    /** The path to the assets folder */
 	    std::filesystem::path assets;
 	    std::string propertiesFile;
-	    /** Background to load (provided as the final argument) as fallback for multi-screen setups */
+	    /** Background to load (provided as the final argument) as fallback for multi-screen setups; like every
+	     *  background here a folder, a file or a plain color as #rrggbb */
 	    std::filesystem::path defaultBackground;
 	    /** The backgrounds specified for different screens */
 	    std::map<std::string, std::filesystem::path> screenBackgrounds;
@@ -118,6 +121,10 @@ public:
 	    std::map<std::string, WallpaperEngine::Render::WallpaperState::TextureUVsScaling> screenScalings;
 	    /** The clamping mode for different screens */
 	    std::map<std::string, TextureFlags> screenClamps;
+	    /** The color around the wallpaper on different screens, 0xRRGGBB */
+	    std::map<std::string, uint32_t> screenPaddings;
+	    /** Which screens keep the wallpaper's pixels sharp instead of blending them */
+	    std::map<std::string, bool> screenNearest;
 	    /** Playlists selected per screen */
 	    std::map<std::string, PlaylistDefinition> screenPlaylists;
 	    /** Playlist used in window mode */
@@ -167,6 +174,8 @@ public:
 		/** The window size used in explicit window */
 		glm::ivec4 geometry;
 		TextureFlags clamp;
+		uint32_t padding;
+		bool nearest;
 		WallpaperEngine::Render::WallpaperState::TextureUVsScaling scalingMode;
 	    } window;
 
@@ -238,6 +247,8 @@ public:
             .properties = {},
             .screenScalings = {},
             .screenClamps = {},
+            .screenPaddings = {},
+            .screenNearest = {},
             .screenPlaylists = {},
             .defaultPlaylist = std::nullopt,
             .spanGroups = {},
@@ -260,6 +271,8 @@ public:
             .window = {
                 .geometry = {},
                 .clamp = TextureFlags_ClampUVs,
+                .padding = 0,
+                .nearest = false,
                 .scalingMode = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::DefaultUVs,
             },
             .wayland = {

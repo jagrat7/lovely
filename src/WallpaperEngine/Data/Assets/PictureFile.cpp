@@ -37,7 +37,7 @@ std::expected<std::shared_ptr<PictureFile>, std::string> PictureFile::open (cons
 	return std::unexpected (std::string ("it can't be read: ") + std::strerror (errno));
     }
 
-    std::vector<uint8_t> start (64);
+    std::vector<uint8_t> start (TYPE_BYTES);
     file.read (reinterpret_cast<char*> (start.data ()), static_cast<std::streamsize> (start.size ()));
     start.resize (static_cast<size_t> (file.gcount ()));
 
@@ -49,7 +49,9 @@ std::expected<std::shared_ptr<PictureFile>, std::string> PictureFile::open (cons
     try {
 	if (!pictureType (start).has_value ()) {
 	    if (!createPictureDecoder ()->isVideo (path)) {
-		return std::unexpected ("it is not a JPG, PNG, BMP, GIF, WebP or video file, or it is broken");
+		return std::unexpected (
+		    "it is not a JPG, PNG, BMP, GIF, WebP, AVIF, JPEG XL, SVG or video file, or it is broken"
+		);
 	    }
 
 	    return nullptr;
@@ -75,6 +77,7 @@ std::string PictureFile::load () {
 	this->m_width = decoder->width;
 	this->m_height = decoder->height;
 	this->m_animated = decoder->animated;
+	this->m_scalable = decoder->scalable;
 	this->m_decoder = std::move (decoder);
     }
 

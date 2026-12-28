@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- No size, so it gets its shape from the viewBox -->
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [
+  <!ENTITY red "#dc2828">
+]>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 2">
+  <rect width="1.5" height="1" fill="&red;"/>
+  <rect x="1.5" width="1.5" height="1" fill="#28b43c"/>
+  <rect y="1" width="1.5" height="1" fill="#2846d2"/>
+  <rect x="1.5" y="1" width="1.5" height="1" fill="#f0c828"/>
+</svg>

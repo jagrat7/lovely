@@ -25,7 +25,8 @@ namespace WallpaperEngine::Api {
  * object, and a background id must match [A-Za-z0-9_-]{1,64} - no separators, no dots,
  * so no id can ever traverse a path. Resolution against the library roots
  * happens in the engine handler; REJECTION of anything path-shaped happens here. A `show`
- * that names a file says so with `path` instead of `id`, and only an absolute one is taken.
+ * that names a file says so with `path` instead of `id`, and only an absolute one is taken;
+ * a plain color comes as `color`.
  */
 struct Command {
     int64_t id = -1;

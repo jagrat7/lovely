@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -26,7 +26,13 @@ export interface ScreenStatus {
   mouse: boolean;
   audio_processing: boolean;
   fit: { zoom: number; pan_x: number; pan_y: number };
+  /** The plain color it shows, "" for none */
+  color: string;
+  padding_color: string;
+  clamp: string;
+  filter: string;
   connected: boolean;
+  /** What decodes the video it plays, null without one */
   video_decoding: { using: string; why: string } | null;
   /** Which loaded wallpaper it shows; 0 for none, equal on screens that share one, new after a rebuild */
   load: number;
@@ -42,7 +48,8 @@ export interface Status {
   audio_processing: boolean;
   speed: number;
   fps: number;
-  graphics: { using: string; renderer: string } | null;
+  /** What draws, null while nothing needs OpenGL */
+  graphics: { using: string; why: string; renderer: string } | null;
   manual_pause: boolean;
   outputs: { state: "live" | "released" };
   fit: { zoom: number };
@@ -97,11 +104,11 @@ export class Client {
     });
   }
 
-  /** Connects to an engine that is starting; `log` is where to look when it does not. */
+  /** Connects to an engine that is starting; `log` is the file that says why when it does not. */
   static async open(engine: ChildProcess, runtime: string, log: string): Promise<Client> {
     const path = join(runtime, "lwe/engine.sock");
     const socket = await until("the engine's socket", () => {
-      if (engine.exitCode !== null) throw new Error(`the engine exited with ${engine.exitCode}: ${log}`);
+      if (engine.exitCode !== null) throw new Error(`the engine exited with ${engine.exitCode}:\n${readFileSync(log, "utf8").slice(-2000)}`);
       return new Promise<Socket | undefined>((resolve) => {
         const socket = connect(path);
         socket.once("connect", () => resolve(socket));
@@ -115,6 +122,7 @@ export class Client {
   send(cmd: string, args: Record<string, unknown> = {}): Promise<Reply> {
     const id = this.nextId++;
     return new Promise((resolve) => {
+      if (this.socket.destroyed) return resolve({ ok: false, error: "the engine closed the connection" });
       this.waiting.set(id, resolve);
       this.socket.write(`${JSON.stringify({ id, cmd, args })}\n`);
     });
@@ -125,14 +133,20 @@ export class Client {
   }
 }
 
-/** Starts a sway no screen shows, with the `sway.conf` and `runtime` of a temporary folder, and puts it in `env` for others. */
-export const startSway = async (dir: string, env: Record<string, string>): Promise<ChildProcess> => {
+/**
+ * Starts a sway no screen shows, with the `sway.conf` and `runtime` of a temporary folder, and puts it in `env` for others.
+ * With `x11` it has an X server of its own too, which the browser for web pages does not start without.
+ */
+export const startSway = async (dir: string, env: Record<string, string>, x11 = false): Promise<ChildProcess> => {
   const log = openSync(join(dir, "sway.log"), "a");
+  const display = join(dir, "display");
+  if (x11) appendFileSync(join(dir, "sway.conf"), `xwayland enable\nexec echo $DISPLAY > ${display}\n`);
   Object.assign(env, { WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1", WLR_RENDERER: "pixman" });
   // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
   const sway = spawn("sway", ["--unsupported-gpu", "-c", join(dir, "sway.conf")], { env, stdio: ["ignore", log, log] });
   try {
     env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(env.XDG_RUNTIME_DIR!).find((f) => /^wayland-\d+$/.test(f)));
+    if (x11) env.DISPLAY = await until("a private X server", () => (existsSync(display) && readFileSync(display, "utf8").trim()) || undefined);
   } catch (error) {
     sway.kill("SIGKILL");
     throw error;
@@ -159,7 +173,6 @@ export class Engine {
     private readonly env: Record<string, string>,
     private readonly sway: ChildProcess,
     private readonly screens: string[],
-    private readonly extra: Record<string, string>,
   ) {}
 
   /** Where a file of `files/`, or a broken one made in `open`, is on disk. */
@@ -169,13 +182,13 @@ export class Engine {
 
   /**
    * `prepare` can put files in the temporary folder before the engine first starts, `extra` is added to the environment,
-   * and `screens` are the flags that say what goes where, from the folder with the wallpapers.
+   * `screens` are the flags that say what goes where, from the folder with the wallpapers, and `x11` lets it show web pages.
    */
   static async open(
     prepare: (dir: string) => void = () => {},
     extra: Record<string, string> = {},
     screens: (library: string) => string[] = () => SCREENS.flatMap((name) => ["--screen-root", name]),
-    flags = ["--fps", "30"],
+    x11 = false,
   ): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
@@ -185,7 +198,7 @@ export class Engine {
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
     for (const name of ["default", "left_ptr"]) writeFileSync(at(`cursors/none/cursors/${name}`), NO_CURSOR);
     cpSync(FILES, at("files"), { recursive: true });
-    for (const name of ["large.png", "photo.webp", "video.jpg"]) {
+    for (const name of ["large.png", "photo.webp", "video.jpg", "photo.avif", "photo.jxl", "photo.svg"]) {
       cpSync(join(FILES, name), at(`files/broken-${name}`));
       truncateSync(at(`files/broken-${name}`), 100);
     }
@@ -213,9 +226,10 @@ export class Engine {
       SDL_AUDIODRIVER: "dummy",
       XCURSOR_PATH: at("cursors"),
       XCURSOR_THEME: "none",
+      ...extra,
     };
-    const sway = await startSway(dir, env);
-    const self = new Engine(dir, env, sway, [...screens(at("data/lwe/wallpapers")), ...flags], extra);
+    const sway = await startSway(dir, env, x11);
+    const self = new Engine(dir, env, sway, screens(at("data/lwe/wallpapers")));
     try {
       await self.start();
     } catch (error) {
@@ -229,8 +243,8 @@ export class Engine {
     const log = openSync(join(this.dir, "engine.log"), "a");
     const engine = spawn(
       ENGINE,
-      ["--daemon", ...this.screens, "--assets-dir", join(this.dir, "assets")],
-      { env: { ...this.env, ...this.extra }, stdio: ["ignore", log, log] },
+      ["--daemon", ...this.screens, "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
+      { env: this.env, stdio: ["ignore", log, log] },
     );
     this.engine = engine;
     this.client = await Client.open(engine, this.env.XDG_RUNTIME_DIR!, `${this.dir}/engine.log`);
@@ -277,7 +291,12 @@ export class Engine {
 
   /** Whether the engine has loaded an OpenGL driver since it started: Mesa's, by its file name. */
   hasLoadedOpenGL(): boolean {
-    return /libgallium|_dri\.so/.test(readFileSync(`/proc/${this.engine!.pid}/maps`, "utf8"));
+    return this.hasLoaded("libgallium") || this.hasLoaded("_dri.so");
+  }
+
+  /** Whether the engine holds a library now, by a part of its file name. */
+  hasLoaded(library: string): boolean {
+    return readFileSync(`/proc/${this.engine!.pid}/maps`, "utf8").includes(library);
   }
 
   /** Tells the private sway something, as swaymsg does. */

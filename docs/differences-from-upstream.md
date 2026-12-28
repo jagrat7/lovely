@@ -29,6 +29,9 @@ and documentation.
 
 ## What Lovely adds
 
+- **More than Wallpaper Engine's wallpapers.** Your own pictures and plain colors,
+  [transitions](control-socket.md#transitions) between wallpapers, and a different
+  [wallpaper on each screen](control-socket.md#screens) that can change while it runs.
 - **Drawing without a window.** `--headless`, with `--screenshot` for one picture or
   `--frame-stream` for every frame. See
   [Draw without a window](command-line.md#draw-without-a-window).

@@ -355,7 +355,7 @@ CTexture::CTexture (RenderContext& context, TextureUniquePtr header, const int c
     // ensure the header is parsed
     this->setupResolution ();
     this->createGL ();
-    textureRegistry ().emplace (this, this);
+    textureRegistry ()[this] = this;
 }
 
 void CTexture::createGL () {
