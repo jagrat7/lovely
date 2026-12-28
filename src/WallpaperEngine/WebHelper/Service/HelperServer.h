@@ -31,6 +31,9 @@ public:
 
     [[nodiscard]] static int64_t idleExitGraceMs ();
 
+    /** Closes every browser; CEF finishes that in later turns of its loop */
+    void closeInstances () { this->m_instances.clear (); }
+
     [[nodiscard]] size_t instanceCount () const { return this->m_instances.size (); }
 
     /**
