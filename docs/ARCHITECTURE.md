@@ -332,9 +332,7 @@ The `wp<workshopId>` URL scheme universe is enumerated from the wallpaper librar
 spawn and baked into the service's config, so a helper can only ever serve wallpapers
 that were in the library when it started. Each wallpaper's scheme serves only its own
 folder, its scene.pkg when that is a real package file inside the folder, and the assets
-folder, never the process's working folder (`AssetLocator.cpp::setupWebAssetLocator`); the
-generated service runs the engine and the web service in their own runtime folder,
-`$XDG_RUNTIME_DIR/lwe-engine`.
+folder, never the process's working folder (`AssetLocator.cpp::setupWebAssetLocator`).
 
 ---
 

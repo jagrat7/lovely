@@ -1,0 +1,70 @@
+# Building Lovely
+
+On an Arch-family system, `bash install.sh` does all of this for you; see
+[Installing](installing.md#with-installsh-arch-family-systems).
+
+## What you need
+
+- CMake 3.30 or newer
+- GCC 14 or newer (the code is C++26)
+- the libraries the engine uses
+- `ispc`, which builds the tool that compresses textures
+
+**Arch:** the package list is step 1 of [`install.sh`](../install.sh).
+
+**Ubuntu 24.04:** the list is in
+[`packaging/release/dependencies.sh`](../packaging/release/dependencies.sh). Run as
+root, that script installs them, and puts a newer CMake in `/usr/local` because
+Ubuntu's is too old. Tell CMake to use the newer compiler before you build:
+
+```
+export CC=gcc-14 CXX=g++-14
+```
+
+## Build
+
+```
+cmake --preset release
+cmake --build --preset release -j$(nproc)
+```
+
+The program lands in `build/output/linux-wallpaperengine`. The first command downloads
+CEF, the browser that draws web wallpapers. It is a large download, once per build
+folder.
+
+To put the build in place yourself, as `install.sh` does:
+
+```
+cmake --install build --prefix ~/.local/lib/lwe-engine --component lwe
+```
+
+To check your changes, see [Testing](testing.md).
+
+## Build a release
+
+This makes the same file as a published release, in an Ubuntu 24.04 container, and
+leaves it in `dist/`:
+
+```
+bash packaging/release/docker-build.sh
+```
+
+Pushing a tag named `v<version>` publishes a release. The tag must match the `VERSION`
+file. The steps are in
+[`.github/workflows/release.yml`](../.github/workflows/release.yml).
+
+## When a build goes wrong
+
+- **It stops starting after a system update.** The engine is tied to the version of
+  ffmpeg it was built with. When your distribution moves to a new major version (8 to 9
+  changes `libavcodec.so.62` to `.63`, and so on), the program no longer starts. An
+  engine that is already running hides this until it restarts. Run both build commands
+  again. Don't skip the first one: CMake remembers the full path of some libraries, SDL2
+  among them, and the build can fail looking for a file that is gone.
+- **`undefined vkCreateXlibSurfaceKHR`.** CEF ships its own cut-down `libvulkan.so.1`,
+  which can get in the way of the system's when mpv uses Vulkan. The first build command
+  deletes that copy, so a normal build needs nothing from you.
+- **Building with `RelWithDebInfo`.** CEF ships only Release files. Make a link named
+  `RelWithDebInfo` that points to `Release` inside the unpacked CEF folder.
+- **The PKGBUILD in `packaging/archlinux`** still downloads portghost-dev's code, not
+  this repository.
