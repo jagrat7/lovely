@@ -183,6 +183,23 @@ describe("a still picture on a screen", () => {
     }, 60_000);
   }
 
+  test.skipIf(!Bun.which("grim"))("takes on a new zoom in the middle of a transition", async () => {
+    await drawn("show", { path: engine.file("large.png"), fit: { zoom: 2 } });
+    await settled("photo");
+    const after = PNG.sync.read(engine.screenshot(ONE)).data;
+    await drawn("show", { path: engine.file("photo.jpg") });
+    await settled("photo");
+    const before = PNG.sync.read(engine.screenshot(ONE)).data;
+    // so slow that nothing of the new picture can be seen by the time the zoom changes
+    const start = (await engine.status()).frames;
+    await send("show", { path: engine.file("large.png"), transition: { type: "fade", duration_ms: 3000 } });
+    await until("its first frame", async () => (await engine.status()).frames > start || undefined);
+    await send("set-fit", { zoom: 2 });
+    for (const shot of await engine.watch(ONE, settled("photo"))) {
+      expect(strays(PNG.sync.read(shot).data, before, after), "colors of neither").toBe(0);
+    }
+  }, 60_000);
+
   test("gives OpenGL back when a transition ends early, fails or has no screen to run on", async () => {
     const long = { type: "wave", duration_ms: 60_000 };
     const released = () => until("OpenGL to be gone", () => (engine.usesOpenGL() ? undefined : true));

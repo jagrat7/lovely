@@ -1,15 +1,18 @@
 <!doctype html>
 <title>web</title>
-<body style="margin:0;height:100vh;background:rgb(0,0,200)">
-<!-- it moves, in a corner no test looks at, because the browser can lose the only paint of a page that does not -->
-<div id="dot" style="width:4px;height:4px;background:#fff"></div>
+<!-- empty for a while after it has loaded, as pages that build themselves are -->
+<body style="margin:0;height:100vh;overflow:hidden">
+<!-- it moves, because the browser can lose the only paint of a page that does not -->
+<div id="dot" hidden style="width:4px;height:4px;background:#fff"></div>
 <script>
-  // slow to load, so the browser has time to send its empty page first
-  for (const until = Date.now() + 60; Date.now() < until;);
   const move = (time) => {
     dot.style.marginLeft = `${(time / 20) % 40}px`;
     requestAnimationFrame(move);
   };
-  requestAnimationFrame(move);
+  addEventListener("load", () => setTimeout(() => {
+    document.body.style.background = "rgb(0, 0, 200)";
+    dot.hidden = false;
+    requestAnimationFrame(move);
+  }, 200));
 </script>
 </body>

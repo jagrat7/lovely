@@ -105,15 +105,18 @@ const GIF: Color[] = [[198, 0, 0], [189, 198, 0]];
 const MP4: Color[] = [[0, 161, 0], [0, 200, 200]];
 const WEB: Color[] = [[0, 0, 200]];
 
+// in the short one, a single frame too early is halfway to black
+const DURATIONS = [40, 300, 40];
+
 const middle = (frame: Frame) => {
   const at = (HEIGHT / 2) * WIDTH * 4 + (WIDTH / 2) * 4;
   return [...frame.subarray(at, at + 3)];
 };
 
 /** Checks every frame of a fade between plain colors, on the real clock, because these load in the background */
-const fades = async (id: string, from: Color[], to: Color[]) => {
+const fades = async (id: string, from: Color[], to: Color[], duration_ms: number) => {
   const start = stage.frames.length;
-  await stage.send("show", { id, transition: { type: "fade", duration_ms: 300 } });
+  await stage.send("show", { id, transition: { type: "fade", duration_ms } });
   const near = (a: number[], b: number[]) => a.every((value, i) => Math.abs(value - b[i]!) <= 8);
   let part = 0;
   await stage.find(id, start, (frame) => {
@@ -133,9 +136,9 @@ const fades = async (id: string, from: Color[], to: Color[]) => {
 test("videos come on without a black frame", async () => {
   stage = await Stage.open("gif");
   await stage.find("the gif", 0, (frame) => frame[0]! > 150);
-  for (let i = 0; i < 3; i++) {
-    await fades("mp4", GIF, MP4);
-    await fades("gif", MP4, GIF);
+  for (const duration of DURATIONS) {
+    await fades("mp4", GIF, MP4, duration);
+    await fades("gif", MP4, GIF, duration);
   }
 });
 
@@ -146,12 +149,12 @@ test.skipIf(!BROWSER)("a web page comes on once it has loaded", async () => {
   const isPage = (frame: Frame | undefined) => frame !== undefined && WEB[0]!.every((value, i) => Math.abs(value - middle(frame)[i]!) <= 8);
   await until("a page to be painted", async () => {
     await stage.send("show", { id: "web" });
-    await stage.more(60);
+    await stage.more(90);
     return isPage(stage.frames.at(-1)) || undefined;
   });
 
-  for (let i = 0; i < 2; i++) {
-    await fades("gif", WEB, GIF);
-    await fades("web", GIF, WEB);
+  for (const duration of DURATIONS) {
+    await fades("gif", WEB, GIF, duration);
+    await fades("web", GIF, WEB, duration);
   }
 }, 40_000);

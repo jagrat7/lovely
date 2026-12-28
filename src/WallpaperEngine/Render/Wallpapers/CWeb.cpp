@@ -18,7 +18,7 @@ using namespace WallpaperEngine::WebHelper;
 
 namespace {
 /** How long a page that has loaded may stay empty before that counts as its picture */
-constexpr std::chrono::seconds EMPTY_PAGE_WAIT (1);
+constexpr std::chrono::seconds EMPTY_PAGE_WAIT (2);
 }
 
 bool CWeb::mouseDebugEnabled () {
