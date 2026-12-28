@@ -99,7 +99,7 @@ Three properties matter:
 - **The poll set is the Wayland fd plus every command-API fd**
   (`getApiWakeFds`, WaylandOpenGLDriver.cpp::dispatchEventQueue). A socket command wakes the loop even when the compositor
   is completely silent.
-- **The timeout is always bounded**: 100 ms with the API up, 2000 ms without or while only still pictures are on screen (WaylandOpenGLDriver.cpp::dispatchEventQueue).
+- **The timeout is always bounded**: 100 ms with the API up, 2000 ms without or while only still pictures are on screen, 250 ms while paused (WaylandOpenGLDriver.cpp::dispatchEventQueue).
   Nothing ever sleeps forever.
 - **`POLLERR|POLLHUP|POLLNVAL` on the display fd requests exit** (WaylandOpenGLDriver.cpp::dispatchEventQueue) instead of
   spinning on a dead compositor.
@@ -107,7 +107,7 @@ Three properties matter:
 Frame callbacks no longer render inline from the listener. The callback only sets
 `framePending` (`Render/Drivers/Output/WaylandOutputViewport.cpp::framePending`); the loop then renders each
 signaled viewport once per pass (WaylandOpenGLDriver.cpp::framePending). Two further protections keep the loop
-alive in adversarial conditions: if no frame has rendered for 2 seconds, every viewport
+alive in adversarial conditions: if no frame has rendered for 2 seconds, and the engine is not paused, every viewport
 is re-kicked (keepalive, WaylandOpenGLDriver.cpp::secondsSinceLastRender with the app-side stamp at
 `WallpaperApplication.cpp::m_lastRender`) - this restarts the callback chain after
 DPMS-on or hotplug - and `eglSwapInterval(0)` is forced per surface
@@ -125,11 +125,18 @@ frame counter advances only when a scene rendered and is what `status` reports a
 At the top of every loop pass, before rendering, the app services its control surface
 (`WallpaperApplication::show()` at WallpaperApplication.cpp::show): the property-reload check, pending socket commands, the deadman tick, the fullscreen-gate tick, the running-apps poll, and the
 crash-guard's survived mark. **Commands are answered even while paused, released, or
-parked** - that is the whole point of the architecture. The paused pass sleeps for a
-quarter second (`WallpaperApplication.cpp::FULLSCREEN_CHECK_WAIT_TIME`) and then
-dispatches Wayland events without blocking. This keeps the idle wait and lets a new,
-resized or reconnected output receive the wallpaper's held frame while every screen
-remains paused.
+parked** - that is the whole point of the architecture.
+
+The paused pass draws nothing: it calls `VideoDriver.h::waitPaused` in place of the event dispatch
+and rests up to a quarter second (`VideoDriver.h::PAUSED_WAIT_MS`). That bound is for what no fd
+announces, such as the fullscreen window going away. On Wayland the rest is the same poll as
+above, so a command is answered at once, and a compositor that dies still ends the engine. An
+output that is new, or has a new size or scale, is drawn once without moving the wallpaper on: a
+screen the user paused gets its held copy, and one that waits for a fullscreen app gets the last
+frame its wallpaper drew (`CWallpaper.cpp::sceneRenderPending`). The compositor's events are taken
+at least 50 ms apart (`WaylandOpenGLDriver.cpp::PAUSED_EVENTS_APART_MS`), so a mouse over the
+wallpaper does not keep the engine awake. The other drivers sleep out the quarter second, so there
+a command can wait that long and no screen is drawn.
 
 The same discipline applies to replies: `CommandServer::respond()` waits for a wedged
 client in bounded slices (500 ms total) and then drops it
