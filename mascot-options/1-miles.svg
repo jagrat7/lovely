@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="4 22 484 252" role="img" aria-labelledby="t d">
+<title id="t">Miles, a dachshund with a panorama for a body</title>
+<desc id="d">A very long dachshund whose body is a wide desert sunset with a tiny train crossing it.</desc>
+<style>.k{stroke:#33264d;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}.o{stroke:#33264d;stroke-width:14;stroke-linejoin:round;stroke-linecap:round;fill:#33264d}.n{fill:none}.ink{fill:#33264d}.cream{fill:#fff4e6}</style>
+<defs><clipPath id="b"><path d="M92 112C86 160 92 218 136 222H384C424 222 446 194 442 160C438 128 410 116 372 116C300 116 236 122 176 100Z"/></clipPath></defs>
+<path class="k" fill="#c9684a" d="M174 200V244Q162 246 162 256Q162 262 170 262H198Q206 262 206 252V200Z"/><path class="k" fill="#c9684a" d="M348 200V244Q336 246 336 256Q336 262 344 262H372Q380 262 380 252V200Z"/>
+<path d="M424 152C452 138 462 108 456 66" fill="none" stroke="#33264d" stroke-width="31" stroke-linecap="round"/><path d="M424 152C452 138 462 108 456 66" fill="none" stroke="#f0a05a" stroke-width="17" stroke-linecap="round"/>
+<path class="o" d="M92 112C86 160 92 218 136 222H384C424 222 446 194 442 160C438 128 410 116 372 116C300 116 236 122 176 100Z"/>
+<g clip-path="url(#b)"><path fill="#f27d7a" d="M80 90H450V230H80Z"/><path fill="#ff9f74" d="M80 142Q200 130 300 142T450 138V230H80Z"/><path fill="#ffc777" d="M80 164Q200 154 300 164T450 160V230H80Z"/><circle cx="318" cy="166" r="27" fill="#fff0b8"/>
+<path fill="#c9557a" d="M80 196L160 188L172 158H206L216 176H232L242 190L340 192L352 150H392L402 172H424L434 190L450 188V230H80Z"/><path fill="#7c3a72" d="M80 206H450V230H80Z"/>
+<g fill="#fff4e6"><circle cx="246" cy="152" r="8"/><circle cx="259" cy="146" r="10"/><circle cx="274" cy="143" r="7"/></g>
+<g class="ink"><path d="M224 206V186H238V166H248V180H252V206Z" transform="translate(-2 0)"/><path d="M212 206V184H232V206Z"/><rect x="258" y="186" width="30" height="18" rx="3"/><rect x="294" y="186" width="30" height="18" rx="3"/><rect x="210" y="199" width="114" height="4"/></g><g fill="#ffc777"><rect x="264" y="191" width="7" height="6"/><rect x="275" y="191" width="7" height="6"/><rect x="300" y="191" width="7" height="6"/><rect x="311" y="191" width="7" height="6"/></g></g>
+<path class="k" fill="#f0a05a" d="M129 204C126 176 168 176 165 206L162 252Q162 262 154 262H126Q118 262 118 256Q118 246 130 244Z"/><path class="k" fill="#f0a05a" d="M391 204C388 176 430 176 427 206L424 252Q424 262 416 262H388Q380 262 380 256Q380 246 392 244Z"/>
+<path d="M98 150Q142 176 186 132" fill="none" stroke="#33264d" stroke-width="27" stroke-linecap="round"/><path d="M98 150Q142 176 186 132" fill="none" stroke="#2aa6a0" stroke-width="13" stroke-linecap="round"/><circle class="k" cx="122" cy="176" r="12" fill="#ffd36b"/>
+<path class="k" fill="#f0a05a" d="M18 114C16 98 32 92 54 88C64 54 90 34 122 34C158 34 180 60 178 96C176 130 150 144 118 144C90 146 62 148 42 142C26 138 19 128 18 114Z"/><path class="cream" d="M21 114C22 100 40 97 58 98C76 100 84 122 78 142Q56 146 42 139C28 135 21 126 21 114Z"/><path class="k n" d="M18 114C16 98 32 92 54 88C64 54 90 34 122 34C158 34 180 60 178 96C176 130 150 144 118 144C90 146 62 148 42 142C26 138 19 128 18 114Z"/>
+<path class="ink" d="M14 104C12 90 26 84 38 88C48 92 46 106 36 112C26 116 16 114 14 104Z"/><path class="k n" d="M36 126Q58 134 78 118"/>
+<ellipse class="ink" cx="101" cy="84" rx="13" ry="17"/><circle cx="96" cy="77" r="5" fill="#fff"/><path class="k n" style="stroke-width:6" d="M90 54Q100 47 110 53"/>
+<path class="k" fill="#a5483f" d="M130 48C156 40 184 58 192 92C200 126 196 160 174 164C146 168 128 138 126 104C124 84 118 58 130 48Z"/>
+</svg>
