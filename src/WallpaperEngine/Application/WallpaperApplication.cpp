@@ -358,24 +358,11 @@ void WallpaperApplication::ensureAudioForProject (const Project& project) {
 	&& dynamic_cast<WallpaperEngine::Audio::Drivers::Recorders::PulseAudioPlaybackRecorder*> (
 	       this->m_audioRecorder.get ()
 	   ) == nullptr) {
-	auto recorder = std::make_unique<WallpaperEngine::Audio::Drivers::Recorders::PulseAudioPlaybackRecorder> ();
-
-	// rebuild the driver against the new recorder FIRST (the old driver's audio
-	// thread may still read the old recorder until its destructor joins it), then
-	// retire the old recorder. Streams belong to the outgoing scene - this runs
-	// after clearWallpapers on the rebuild path, so nothing live is playing.
-	if (dynamic_cast<WallpaperEngine::Audio::Drivers::SDLAudioDriver*> (this->m_audioDriver.get ()) != nullptr) {
-	    this->m_audioDriver = std::make_unique<WallpaperEngine::Audio::Drivers::SDLAudioDriver> (
-		this->m_context, *this->m_audioDetector, *recorder
-	    );
-	} else {
-	    this->m_audioDriver = std::make_unique<WallpaperEngine::Audio::Drivers::NullAudioDriver> (
-		this->m_context, *this->m_audioDetector, *recorder
-	    );
-	}
-
-	this->m_audioRecorder = std::move (recorder);
-	this->m_audioContext->setDriver (*this->m_audioDriver);
+	// wallpapers already playing hold pointers into the recorder that heard nothing, so it stays
+	this->m_silentRecorder = std::move (this->m_audioRecorder);
+	this->m_audioRecorder
+	    = std::make_unique<WallpaperEngine::Audio::Drivers::Recorders::PulseAudioPlaybackRecorder> ();
+	this->m_audioDriver->setRecorder (*this->m_audioRecorder);
 	sLog.out ("API: upgraded audio recorder for audio-reactive wallpaper");
     }
 
@@ -513,7 +500,8 @@ void WallpaperApplication::advancePlaylist (
 	this->ensureBrowserForProject (*project);
 	this->ensureAudioForProject (*project);
 
-	this->m_backgrounds[screen] = std::move (project);
+	// the wallpaper on screen reads its project until another one takes its place
+	auto previous = std::exchange (this->m_backgrounds[screen], std::move (project));
 
 	const auto scalingIt = this->m_context.settings.general.screenScalings.find (screen);
 	const auto clampIt = this->m_context.settings.general.screenClamps.find (screen);
@@ -525,13 +513,19 @@ void WallpaperApplication::advancePlaylist (
 	    : this->m_context.settings.render.window.clamp;
 
 	if (this->m_renderContext) {
-	    this->m_renderContext->setWallpaper (
-		screen,
-		WallpaperEngine::Render::CWallpaper::fromWallpaper (
-		    *this->m_backgrounds[screen]->wallpaper, *this->m_renderContext, *this->m_audioContext,
-		    this->m_webHelper.get (), scaling, clamp
-		)
-	    );
+	    try {
+		this->m_renderContext->setWallpaper (
+		    screen,
+		    WallpaperEngine::Render::CWallpaper::fromWallpaper (
+			*this->m_backgrounds[screen]->wallpaper, *this->m_renderContext, *this->m_audioContext,
+			this->m_webHelper.get (), scaling, clamp
+		    )
+		);
+	    } catch (...) {
+		this->m_backgrounds[screen] = std::move (previous);
+		throw;
+	    }
+
 	    // a playlist advance carries no show args: the fit is identity
 	    this->m_fit = {};
 	    this->applyFitWindow ();
@@ -541,6 +535,10 @@ void WallpaperApplication::advancePlaylist (
 	loaded = true;
     } catch (const std::exception& e) {
 	sLog.error ("Failed to advance playlist on ", screen, ": ", e.what ());
+    }
+
+    if (this->m_renderContext) {
+	this->releaseUnusedMemory ();
     }
 
     if (!loaded) {
@@ -2030,28 +2028,53 @@ std::optional<std::filesystem::path> WallpaperApplication::resolveLibraryBackgro
     }
 }
 
-void WallpaperApplication::rebuildForCurrentBackgrounds () {
-    // teardown order matters: the renderers reference project data, so they die first
-    this->m_renderContext->clearWallpapers ();
-    this->m_backgrounds.clear ();
-
+size_t WallpaperApplication::releaseUnusedMemory () {
     const auto evicted = this->m_renderContext->evictUnusedTextures ();
-
-    this->loadBackgrounds ();
-    this->setupProperties ();
-
-    for (const auto& [screen, project] : this->m_backgrounds) {
-	this->ensureBrowserForProject (*project);
-	this->ensureAudioForProject (*project);
-    }
-
-    this->buildWallpapers ();
 
 #ifdef __GLIBC__
     // scene churn (especially mpv/FFmpeg teardown) leaves freed-but-unreturned heap
     // pages; hand what is reclaimable back to the OS at the natural quiet point
     malloc_trim (0);
 #endif
+
+    return evicted;
+}
+
+void WallpaperApplication::rebuildForCurrentBackgrounds () {
+    // what is on screen stays whole until the new wallpapers are built, so a failure can put it back
+    auto backgrounds = std::exchange (this->m_backgrounds, {});
+    auto wallpapers = this->m_renderContext->getWallpapers ();
+    auto textures = this->m_renderContext->takeTextures ();
+    this->m_renderContext->clearWallpapers ();
+
+    try {
+	this->loadBackgrounds ();
+	this->setupProperties ();
+
+	for (const auto& [screen, project] : this->m_backgrounds) {
+	    this->ensureBrowserForProject (*project);
+	    this->ensureAudioForProject (*project);
+	}
+
+	this->buildWallpapers ();
+    } catch (...) {
+	// teardown order matters: the renderers reference project data, so they die first
+	this->m_renderContext->clearWallpapers ();
+	this->m_backgrounds = std::move (backgrounds);
+	this->m_renderContext->putBackTextures (std::move (textures));
+
+	for (const auto& [screen, wallpaper] : wallpapers) {
+	    this->m_renderContext->setWallpaper (screen, wallpaper);
+	}
+
+	this->releaseUnusedMemory ();
+	throw;
+    }
+
+    wallpapers.clear ();
+    backgrounds.clear ();
+    textures.clear ();
+    const auto evicted = this->releaseUnusedMemory ();
 
     sLog.out ("API: rebuild complete, evicted ", evicted, " cached textures");
 }
@@ -2118,6 +2141,7 @@ void WallpaperApplication::apiShow (
 
 std::expected<void, std::string>
 WallpaperApplication::applyShowCore (const std::filesystem::path& path, const nlohmann::json& args) {
+    const auto previousDebug = this->m_context.settings.render.debug;
     this->m_context.settings.render.debug.skipObjects.clear ();
 
     if (args.contains ("skip_objects")) {
@@ -2148,7 +2172,6 @@ WallpaperApplication::applyShowCore (const std::filesystem::path& path, const nl
     const auto previousBackgrounds = this->m_context.settings.general.screenBackgrounds;
     const auto previousDefault = this->m_context.settings.general.defaultBackground;
     const auto previousCC = this->m_colorCorrection;
-    const auto previousTimescale = this->m_timescale;
     const auto previousProperties = this->m_context.settings.general.properties;
     const auto previousScalings = this->m_context.settings.general.screenScalings;
     const auto previousClamps = this->m_context.settings.general.screenClamps;
@@ -2167,12 +2190,6 @@ WallpaperApplication::applyShowCore (const std::filesystem::path& path, const nl
 	);
     } else {
 	this->setColorCorrection (this->m_showDefaults.cc);
-    }
-
-    if (args.contains ("speed")) {
-	this->setTimescale (args["speed"].get<float> ());
-    } else {
-	this->setTimescale (this->m_showDefaults.timescale);
     }
 
     auto& propertyOverrides = this->m_context.settings.general.properties;
@@ -2291,7 +2308,6 @@ WallpaperApplication::applyShowCore (const std::filesystem::path& path, const nl
 	this->m_context.settings.general.screenBackgrounds = previousBackgrounds;
 	this->m_context.settings.general.defaultBackground = previousDefault;
 	this->m_colorCorrection = previousCC;
-	this->m_timescale = previousTimescale;
 	this->m_context.settings.general.properties = previousProperties;
 	this->m_context.settings.general.screenScalings = previousScalings;
 	this->m_context.settings.general.screenClamps = previousClamps;
@@ -2303,15 +2319,13 @@ WallpaperApplication::applyShowCore (const std::filesystem::path& path, const nl
 	this->m_context.settings.audio.automute = previousAutomute;
 	this->m_context.settings.render.fullscreenBehavior = previousFullscreenBehavior;
 	this->m_context.settings.render.quality = previousQuality;
-
-	try {
-	    this->rebuildForCurrentBackgrounds ();
-	} catch (const std::exception& rollbackError) {
-	    sLog.error ("API: rollback ALSO failed: ", rollbackError.what ());
-	}
+	this->m_context.settings.render.debug = previousDebug;
 
 	return std::unexpected (e.what ());
     }
+
+    // set last: it reaches the players of whatever is on screen
+    this->setTimescale (args.contains ("speed") ? args["speed"].get<float> () : this->m_showDefaults.timescale);
 
     // the swap is live: record the FULL show (args included) so a restart restores the
     // wallpaper's look, not just its id

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <map>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <GL/glew.h>
@@ -102,4 +104,7 @@ public:
      */
     virtual void update () const = 0;
 };
+
+/** Textures by name */
+using Textures = std::map<std::string, std::shared_ptr<const TextureProvider>>;
 } // namespace WallpaperEngine::Render

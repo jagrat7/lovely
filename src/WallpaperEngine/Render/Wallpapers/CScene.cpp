@@ -46,9 +46,14 @@ public:
 }
 
 CScene::CScene (
+    Empty, const Wallpaper& wallpaper, RenderContext& context, AudioContext& audioContext,
+    const WallpaperState::TextureUVsScaling& scalingMode, const uint32_t& clampMode
+) : CWallpaper (wallpaper, context, audioContext, scalingMode, clampMode) { }
+
+CScene::CScene (
     const Wallpaper& wallpaper, RenderContext& context, AudioContext& audioContext,
     const WallpaperState::TextureUVsScaling& scalingMode, const uint32_t& clampMode
-) : CWallpaper (wallpaper, context, audioContext, scalingMode, clampMode) {
+) : CScene (Empty {}, wallpaper, context, audioContext, scalingMode, clampMode) {
     // the shader rewrites kept while the scene loads are dropped however the load ends
     struct ForgetRewrites {
 	~ForgetRewrites () { Shaders::ShaderUnit::forgetCompatibilityRewrites (); }
@@ -212,7 +217,7 @@ CScene::CScene (
     const auto order = renderOrder (scene->objects, [this] (const int id) { return this->m_objects.contains (id); });
 
     for (const int id : order.ids) {
-	this->m_objectsByRenderOrder.emplace_back (this->m_objects.at (id).get ());
+	this->m_objectsByRenderOrder.emplace_back (this->m_objects.at (id));
     }
 
     const float bloomBaseW = static_cast<float> (this->m_sceneFBO->getRealWidth ());
@@ -411,7 +416,7 @@ CScene::~CScene () {
     this->m_bloomObject = nullptr;
 
     for (const auto& val : this->m_objects | std::views::values) {
-	
+	delete val;
     }
 
     this->m_objectsByRenderOrder.clear ();
@@ -595,13 +600,13 @@ Render::CObject* CScene::createObject (const Object& object) {
 
     // ensure the item is not loaded already
     if (const auto current = this->m_objects.find (object.id); current != this->m_objects.end ()) {
-	return current->second.get ();
+	return current->second;
     }
 
     renderObject = this->dispatchObjectType (object);
 
     if (renderObject != nullptr) {
-	this->m_objects.emplace (renderObject->getId (), std::unique_ptr<CObject> (renderObject));
+	this->m_objects.emplace (renderObject->getId (), renderObject);
 
 	const auto queueIfAnimated = [this, renderObject] (const UserSettingUniquePtr& setting) {
 	    if (setting != nullptr && setting->value != nullptr && setting->value->getAnimation ().has_value ()) {
@@ -1441,7 +1446,7 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	    if (parentIt == this->m_objects.end ()) {
 		break;
 	    }
-	    if (auto* image = dynamic_cast<Objects::CImage*> (parentIt->second.get ());
+	    if (auto* image = dynamic_cast<Objects::CImage*> (parentIt->second);
 		image != nullptr && image->isCompositionLayer () && image->getCompositionFBO () != nullptr) {
 		return image;
 	    }

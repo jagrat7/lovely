@@ -231,6 +231,7 @@ void GLPlayer::prepareGL () {
 
     // ensure first framebuffer is okay
     if (glCheckFramebufferStatus (GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+	glDeleteFramebuffers (1, &this->m_fbo);
 	sLog.exception ("Framebuffers are not properly set");
     }
 

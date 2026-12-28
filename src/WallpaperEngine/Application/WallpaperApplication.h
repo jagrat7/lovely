@@ -256,7 +256,10 @@ private:
     /** id -> wallpaper directory, searching the lwe library then the Steam workshop; nullopt if absent */
     [[nodiscard]] static std::optional<std::filesystem::path>
     resolveLibraryBackground (const std::string& backgroundId);
+    /** Builds the wallpapers the settings name; if that throws, the ones on screen before are still there */
     void rebuildForCurrentBackgrounds ();
+    /** @return how many cached textures no wallpaper used any more */
+    size_t releaseUnusedMemory ();
     /**
      * Takes an screenshot of the background and saves it to the specified path
      *
@@ -306,6 +309,8 @@ private:
     std::unique_ptr<WallpaperEngine::Audio::AudioContext> m_audioContext = nullptr;
     std::unique_ptr<WallpaperEngine::Audio::Drivers::AudioDriver> m_audioDriver = nullptr;
     std::unique_ptr<WallpaperEngine::Audio::Drivers::Recorders::PlaybackRecorder> m_audioRecorder = nullptr;
+    /** The recorder in use before a wallpaper first asked to hear what is playing */
+    std::unique_ptr<WallpaperEngine::Audio::Drivers::Recorders::PlaybackRecorder> m_silentRecorder = nullptr;
     std::unique_ptr<WallpaperEngine::Render::RenderContext> m_renderContext = nullptr;
     std::unique_ptr<WallpaperEngine::Api::CommandServer> m_commandServer = nullptr;
     const std::chrono::steady_clock::time_point m_startTime = std::chrono::steady_clock::now ();

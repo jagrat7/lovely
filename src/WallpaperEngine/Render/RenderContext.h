@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "TextureCache.h"
+#include "TextureProvider.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Input/InputContext.h"
 #include "WallpaperEngine/Input/MouseInput.h"
@@ -43,6 +44,13 @@ namespace Render {
 	void clearWallpapers ();
 	/** drop sole-owner texture cache entries; see TextureCache::evictUnused. Needs a current GL context */
 	size_t evictUnusedTextures ();
+	/**
+	 * Takes the cached textures out, all but the media ones. The next wallpaper may use the same
+	 * names for its own files, so it can't share a cache with the one still on screen
+	 */
+	[[nodiscard]] Textures takeTextures ();
+	/** Puts back what takeTextures gave, in place of what was cached since */
+	void putBackTextures (Textures textures);
 	void setPause (bool newState) const;
 	/** fan a playback-speed change to every wallpaper (mpv-backed ones consume it) */
 	void setPlaybackSpeed (float speed) const;

@@ -74,6 +74,10 @@ void RenderContext::clearWallpapers () { this->m_wallpapers.clear (); }
 
 size_t RenderContext::evictUnusedTextures () { return this->m_textureCache->evictUnused (); }
 
+Textures RenderContext::takeTextures () { return this->m_textureCache->take (); }
+
+void RenderContext::putBackTextures (Textures textures) { this->m_textureCache->putBack (std::move (textures)); }
+
 void RenderContext::setPause (const bool newState) const {
     for (const auto& wallpaper : this->m_wallpapers | std::views::values) {
 	wallpaper->setPause (newState);

@@ -46,13 +46,18 @@ public:
 
     size_t evictUnused ();
 
+    /** see RenderContext::takeTextures */
+    [[nodiscard]] Textures take ();
+    /** see RenderContext::putBackTextures */
+    void putBack (Textures textures);
+
 private:
     /** The previous album thumbnail texture */
     std::shared_ptr<const AlbumTexture> m_previousThumbnail = nullptr;
     /** The current album thumbnail texture */
     std::shared_ptr<const AlbumTexture> m_currentThumbnail = nullptr;
     /** Cached textures */
-    std::map<std::string, std::shared_ptr<const TextureProvider>> m_textureCache = {};
+    Textures m_textureCache = {};
     /** The callback to de-register media events */
     std::function<void ()> m_mediaCallback;
 };

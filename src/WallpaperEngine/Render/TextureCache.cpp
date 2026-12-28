@@ -123,6 +123,19 @@ void TextureCache::store (const std::string& name, std::shared_ptr<const Texture
     this->m_textureCache.insert_or_assign (name, texture);
 }
 
+Textures TextureCache::take () {
+    const auto isMedia = [] (const auto& entry) { return entry.first.starts_with ('$'); };
+    auto textures = this->m_textureCache;
+    std::erase_if (textures, isMedia);
+    std::erase_if (this->m_textureCache, std::not_fn (isMedia));
+    return textures;
+}
+
+void TextureCache::putBack (Textures textures) {
+    std::ignore = this->take ();
+    this->m_textureCache.merge (textures);
+}
+
 size_t TextureCache::evictUnused () {
     static const bool dump = getenv ("LWE_TEXCACHEDUMP") != nullptr;
     size_t evicted = 0;
