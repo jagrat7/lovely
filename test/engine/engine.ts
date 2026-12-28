@@ -1,9 +1,10 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Pointer } from "./pointer.ts";
 
 const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
 const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/linux-wallpaperengine", import.meta.url)));
@@ -25,7 +26,7 @@ export interface Reply {
   result?: unknown;
 }
 
-const until = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
+export const until = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     const value = await read();
@@ -56,14 +57,15 @@ export class Engine {
     private readonly sway: ChildProcess,
   ) {}
 
-  static async open(): Promise<Engine> {
+  /** `output` is a line of sway settings for the screen, such as `scale 1.25`; `extra` is added to the environment. */
+  static async open(output = "scale 1", extra: Record<string, string> = {}): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
     for (const name of ["config", "state", "cache", "data/lwe", "assets"]) mkdirSync(at(name), { recursive: true });
     mkdirSync(at("runtime"), { mode: 0o700 });
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
-    writeFileSync(at("sway.conf"), "output HEADLESS-1 resolution 320x180\nxwayland disable\n");
+    writeFileSync(at("sway.conf"), `output HEADLESS-1 resolution 320x180 ${output}\nxwayland disable\n`);
 
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "/usr/bin",
@@ -79,6 +81,7 @@ export class Engine {
       WLR_RENDERER: "pixman",
       LIBGL_ALWAYS_SOFTWARE: "1",
       SDL_AUDIODRIVER: "dummy",
+      ...extra,
     };
     const log = openSync(at("sway.log"), "a");
     // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
@@ -86,6 +89,8 @@ export class Engine {
     const self = new Engine(dir, env, sway);
     try {
       env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(at("runtime")).find((f) => /^wayland-\d+$/.test(f)));
+      env.SWAYSOCK = await until("sway's socket", () =>
+        readdirSync(at("runtime")).filter((f) => f.startsWith("sway-ipc.")).map((f) => join(at("runtime"), f))[0]);
       await self.start();
     } catch (error) {
       await self.close();
@@ -141,6 +146,21 @@ export class Engine {
     const reply = await this.send("status");
     if (!reply.ok) throw new Error(reply.error);
     return reply.result as Status;
+  }
+
+  /** Changes the screen while the engine runs, such as `scale 1.5` or `transform 90`. */
+  changeOutput(change: string): void {
+    execFileSync("swaymsg", ["output", "HEADLESS-1", ...change.split(" ")], { env: this.env });
+  }
+
+  /** The screen's own pixels as a PNG, without the pointer. */
+  capture(): Buffer {
+    return execFileSync("grim", ["-o", "HEADLESS-1", "-"], { env: this.env, stdio: ["ignore", "pipe", "inherit"] });
+  }
+
+  /** Plugs in a mouse. */
+  pointer(): Promise<Pointer> {
+    return Pointer.open(join(this.env.XDG_RUNTIME_DIR!, this.env.WAYLAND_DISPLAY!));
   }
 
   /** Quits the engine and starts it again on the same saved state, as a service restart does. */

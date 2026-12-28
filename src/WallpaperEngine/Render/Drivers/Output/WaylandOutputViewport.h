@@ -18,6 +18,8 @@ struct zwlr_layer_shell_v1;
 struct zwlr_layer_surface_v1;
 struct zxdg_output_v1;
 struct zxdg_output_manager_v1;
+struct wp_viewport;
+struct wp_fractional_scale_v1;
 
 namespace WallpaperEngine::Render::Drivers {
 class WaylandOpenGLDriver;
@@ -41,6 +43,8 @@ namespace Output {
 	glm::ivec2 position = {};
 	uint32_t waylandName;
 	int scale = 1;
+	/** the surface's exact scale in 120ths, 0 until the compositor sends one */
+	int fractionalScale = 0;
 	bool initialized = false;
 	bool rendering = false;
 	/** a frame callback arrived; the dispatch loop renders this viewport ONCE per pass */
@@ -51,6 +55,7 @@ namespace Output {
 	wl_surface* surface = nullptr;
 	zwlr_layer_surface_v1* layerSurface = nullptr;
 	wl_callback* frameCallback = nullptr;
+	/** in logical units, so a scale change leaves it valid */
 	glm::dvec2 mousePos = { 0, 0 };
 	WallpaperEngine::Input::MouseClickStatus leftClick = WallpaperEngine::Input::MouseClickStatus::Released;
 	WallpaperEngine::Input::MouseClickStatus rightClick = WallpaperEngine::Input::MouseClickStatus::Released;
@@ -62,6 +67,9 @@ namespace Output {
 	bool swapIntervalConfigured = false;
 	bool hasXdgLogicalPosition = false;
 	zxdg_output_v1* xdgOutput = nullptr;
+	/** both null when the compositor lacks either protocol: whole-number buffer scales then */
+	wp_viewport* surfaceViewport = nullptr;
+	wp_fractional_scale_v1* fractionalScaleObject = nullptr;
 
 	void setupLS ();
 	void setupXdgOutput (zxdg_output_manager_v1* manager);
@@ -78,7 +86,17 @@ namespace Output {
 	void swapOutput () override;
 
 	/**
-	 * Updates the viewport size
+	 * @return How many of the screen's pixels one logical unit covers
+	 */
+	[[nodiscard]] double pixelScale () const;
+
+	/**
+	 * @return The size to draw at, in the screen's pixels
+	 */
+	[[nodiscard]] glm::ivec2 pixelSize () const;
+
+	/**
+	 * Fits the drawn buffer to the current size and scale
 	 */
 	void resize ();
 
