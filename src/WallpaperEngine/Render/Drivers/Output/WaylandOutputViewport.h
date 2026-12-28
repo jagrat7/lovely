@@ -13,6 +13,7 @@
 #include "OutputViewport.h"
 #include <WallpaperEngine/Input/MouseInput.h>
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 struct zwlr_layer_shell_v1;
 struct zwlr_layer_surface_v1;
@@ -66,6 +67,8 @@ namespace Output {
 	void setupLS ();
 	void setupXdgOutput (zxdg_output_manager_v1* manager);
 	void teardownSurfaces ();
+	/** the OpenGL half of teardownSurfaces; the output keeps showing what it shows */
+	void teardownEGL ();
 
 	/**
 	 * Activates output's context for drawing
@@ -78,11 +81,20 @@ namespace Output {
 	void swapOutput () override;
 
 	/**
+	 * Shows the pixels through shared memory, which is freed as soon as the compositor has them
+	 */
+	void showPixels (const DrawPixels& draw) override;
+
+	/**
 	 * Updates the viewport size
 	 */
 	void resize ();
 
     private:
+	void setupEGL ();
+
+	/** width, height and scale of the last resize that asked for a new frame */
+	glm::ivec3 m_layout = {};
 	WaylandOpenGLDriver* m_driver = nullptr;
     };
 } // namespace Output

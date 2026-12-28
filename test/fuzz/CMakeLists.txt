@@ -16,6 +16,7 @@ include_directories("${root}/src" "${root}/src/External/json/include" "${root}/s
 
 add_library(readers STATIC
     "${root}/src/WallpaperEngine/Data/Parsers/PackageParser.cpp"
+    "${root}/src/WallpaperEngine/Data/Parsers/PictureParser.cpp"
     "${root}/src/WallpaperEngine/Data/Parsers/TextureParser.cpp"
     "${root}/src/WallpaperEngine/Data/Utils/BinaryReader.cpp"
     "${root}/src/WallpaperEngine/FileSystem/Adapters/Package.cpp"
@@ -23,7 +24,7 @@ add_library(readers STATIC
     "${root}/src/WallpaperEngine/Render/Objects/PuppetModel.cpp")
 target_link_libraries(readers PUBLIC glm::glm lz4)
 
-foreach(reader package texture model)
+foreach(reader package texture model picture)
     add_executable(${reader} ${reader}.cpp)
     target_link_libraries(${reader} PRIVATE readers)
     target_link_options(${reader} PRIVATE -fsanitize=fuzzer,address,undefined)

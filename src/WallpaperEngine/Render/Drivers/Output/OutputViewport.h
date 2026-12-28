@@ -1,7 +1,10 @@
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
+#include <span>
 #include <string>
 
 namespace WallpaperEngine::Render::Drivers::Output {
@@ -29,5 +32,14 @@ public:
      * Swaps buffers to present data on the viewport
      */
     virtual void swapOutput () = 0;
+
+    /** Fills width x height pixels, one 0xFFRRGGBB each, from the top left */
+    using DrawPixels = std::function<void (std::span<uint32_t> pixels, int width, int height)>;
+
+    /**
+     * Shows pixels drawn on the CPU and keeps nothing of them, nor any OpenGL surface. What `draw`
+     * throws comes through and leaves the output as it was. Only where VideoDriver::canShowPixels.
+     */
+    virtual void showPixels (const DrawPixels& draw) { }
 };
 } // namespace WallpaperEngine::Render::Drivers::Output

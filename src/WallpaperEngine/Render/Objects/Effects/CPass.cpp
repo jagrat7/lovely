@@ -1074,7 +1074,10 @@ void CPass::setupShaders () {
 		continue;
 	    }
 	    try {
-		textureFlags[index] = this->getContext ().resolveTexture (textureName)->getFlags ();
+		textureFlags[index]
+		    = this->getContext ()
+			  .resolveTexture (this->m_renderable.getScene ().getScene ().project, textureName)
+			  ->getFlags ();
 	    } catch (const std::exception& ex) {
 		sLog.error ("Cannot resolve texture ", textureName, " for its component flags: ", ex.what ());
 	    }
@@ -1135,7 +1138,10 @@ void CPass::setupShaders () {
 	    }
 
 	    try {
-		const auto format = this->getContext ().resolveTexture (textureName)->getFormat ();
+		const auto format
+		    = this->getContext ()
+			  .resolveTexture (this->m_renderable.getScene ().getScene ().project, textureName)
+			  ->getFormat ();
 
 		if (format != TextureFormat_UNKNOWN) {
 		    this->m_combos.insert_or_assign (
@@ -1233,7 +1239,7 @@ void CPass::setupTextureUniforms () {
 	try {
 	    auto texture = textureName.find ("_rt_") == 0 || textureName.find ("_alias_") == 0
 		? this->resolveFBO (textureName)
-		: this->getContext ().resolveTexture (textureName);
+		: this->getContext ().resolveTexture (this->m_renderable.getScene ().getScene ().project, textureName);
 
 	    // create chain entry
 	    this->m_textures[index] = std::make_shared<TextureChainEntry> (TextureChainEntry {
@@ -1249,7 +1255,7 @@ void CPass::setupTextureUniforms () {
 	try {
 	    auto texture = textureName.find ("_rt_") == 0 || textureName.find ("_alias_") == 0
 		? this->resolveFBO (textureName)
-		: this->getContext ().resolveTexture (textureName);
+		: this->getContext ().resolveTexture (this->m_renderable.getScene ().getScene ().project, textureName);
 
 	    const auto it = this->m_textures.find (index);
 	    const auto chain = std::make_shared<TextureChainEntry> (TextureChainEntry {
@@ -1267,7 +1273,7 @@ void CPass::setupTextureUniforms () {
 	try {
 	    auto texture = textureName.find ("_rt_") == 0 || textureName.find ("_alias_") == 0
 		? this->resolveFBO (textureName)
-		: this->getContext ().resolveTexture (textureName);
+		: this->getContext ().resolveTexture (this->m_renderable.getScene ().getScene ().project, textureName);
 
 	    const auto it = this->m_textures.find (index);
 	    const auto chain = std::make_shared<TextureChainEntry> (TextureChainEntry {
@@ -1285,7 +1291,7 @@ void CPass::setupTextureUniforms () {
 	try {
 	    auto texture = textureName.find ("_rt_") == 0 || textureName.find ("_alias_") == 0
 		? this->resolveFBO (textureName)
-		: this->getContext ().resolveTexture (textureName);
+		: this->getContext ().resolveTexture (this->m_renderable.getScene ().getScene ().project, textureName);
 
 	    const auto it = this->m_textures.find (index);
 	    const auto chain = std::make_shared<TextureChainEntry> (TextureChainEntry {
@@ -1316,7 +1322,7 @@ void CPass::setupTextureUniforms () {
 	try {
 	    auto texture = textureName.find ("_rt_") == 0 || textureName.find ("_alias_") == 0
 		? this->resolveFBO (textureName)
-		: this->getContext ().resolveTexture (textureName);
+		: this->getContext ().resolveTexture (this->m_renderable.getScene ().getScene ().project, textureName);
 
 	    const auto it = this->m_textures.find (index);
 	    const auto chain = std::make_shared<TextureChainEntry> (TextureChainEntry {
@@ -1338,7 +1344,7 @@ void CPass::setupTextureUniforms () {
 	try {
 	    auto texture = textureName.find ("_rt_") == 0 || textureName.find ("_alias_") == 0
 		? this->resolveFBO (textureName)
-		: this->getContext ().resolveTexture (textureName);
+		: this->getContext ().resolveTexture (this->m_renderable.getScene ().getScene ().project, textureName);
 
 	    const auto it = this->m_textures.find (index);
 	    const auto chain = std::make_shared<TextureChainEntry> (TextureChainEntry {

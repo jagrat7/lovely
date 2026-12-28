@@ -897,9 +897,6 @@ void ApplicationContext::loadSettingsFromArgv () {
 
 	// setup application state
 	this->state.general.keepRunning = true;
-	this->state.audio.enabled = this->settings.audio.enabled;
-	this->state.audio.volume = this->settings.audio.volume;
-	this->state.mouse.enabled = this->settings.mouse.enabled;
 
 #if DEMOMODE
 	sLog.error ("WARNING: RUNNING IN DEMO MODE WILL STOP WALLPAPERS AFTER 5 SECONDS SO VIDEO CAN BE RECORDED");
@@ -921,6 +918,10 @@ int ApplicationContext::getArgc () const { return this->m_argc; }
 char** ApplicationContext::getArgv () const { return this->m_argv; }
 
 std::filesystem::path ApplicationContext::translateBackground (const std::string& bgIdOrPath) {
+    if (std::error_code error; std::filesystem::is_regular_file (bgIdOrPath, error)) {
+	return std::filesystem::absolute (bgIdOrPath);
+    }
+
     if (bgIdOrPath.find ('/') == std::string::npos) {
 	return Steam::FileSystem::workshopDirectory (WORKSHOP_APP_ID, bgIdOrPath);
     }

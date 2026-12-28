@@ -87,6 +87,7 @@ public:
 
     [[nodiscard]] int getWidth () const override;
     [[nodiscard]] int getHeight () const override;
+    void setAudioVolume (int volume) override;
 
     // LWE_SSFACTOR resolution clamp for the scene target and composition layers; the cap is the largest output times
     // the scene factor (the show's ssfactor, else LWE_SSFACTOR, default 1). The size keeps its aspect and never grows:
@@ -105,6 +106,8 @@ public:
 
     [[nodiscard]] std::pair<std::shared_ptr<CFBO>, std::shared_ptr<CFBO>>
     leaseCompositePair (int id, glm::vec2 size, uint32_t flags, TextureFormat format);
+    /** The scene copy all REFRACT particle systems sample; each one must fill it right before it draws */
+    [[nodiscard]] std::shared_ptr<CFBO> getRefractFBO ();
     /** true when this scene runs the HDR bloom ladder (bloom && hdr): layer
      *  composites must be FLOAT so pre-clamp >1 brightness reaches the prefilter */
     [[nodiscard]] bool isHdrBloom () const { return m_hdrBloom; }
@@ -236,6 +239,7 @@ private:
     std::shared_ptr<const CFBO> _rt_8FrameBuffer = nullptr;
     std::shared_ptr<const CFBO> _rt_Bloom = nullptr;
     std::shared_ptr<const CFBO> _rt_shadowAtlas = nullptr;
+    std::shared_ptr<CFBO> m_refractFBO = nullptr;
     std::set<int> m_sharedCompositeIds = {};
     std::map<std::string, std::pair<std::shared_ptr<CFBO>, std::shared_ptr<CFBO>>> m_compositePool = {};
     std::map<std::string, int> m_poolLeaseCount = {};

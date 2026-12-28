@@ -28,21 +28,14 @@ public:
      * Checks if the given texture was already loaded and returns it
      * If the texture was not loaded yet, it tries to load it from the container
      *
+     * @param project The wallpaper that asks; its files are its own even when another uses the same names
      * @param filename
      * @return
      */
-    std::shared_ptr<const TextureProvider> resolve (const std::string& filename);
+    std::shared_ptr<const TextureProvider> resolve (const Data::Model::Project& project, const std::string& filename);
 
     /** cache key under the show's quality choices; names beginning with $ keep their plain name */
     [[nodiscard]] static std::string cacheKey (const std::string& filename, bool texcomp, bool detailAuto);
-
-    /**
-     * Registers a texture in the cache
-     *
-     * @param name
-     * @param texture
-     */
-    void store (const std::string& name, std::shared_ptr<const TextureProvider> texture);
 
     size_t evictUnused ();
 
@@ -51,8 +44,10 @@ private:
     std::shared_ptr<const AlbumTexture> m_previousThumbnail = nullptr;
     /** The current album thumbnail texture */
     std::shared_ptr<const AlbumTexture> m_currentThumbnail = nullptr;
+    /** The project a texture belongs to, none for the media ones, and its cacheKey */
+    using Key = std::pair<const Data::Model::Project*, std::string>;
     /** Cached textures */
-    std::map<std::string, std::shared_ptr<const TextureProvider>> m_textureCache = {};
+    std::map<Key, std::shared_ptr<const TextureProvider>> m_textureCache = {};
     /** The callback to de-register media events */
     std::function<void ()> m_mediaCallback;
 };

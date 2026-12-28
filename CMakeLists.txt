@@ -388,6 +388,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Application/HelpText.h
     src/WallpaperEngine/Application/LweCommand.cpp
     src/WallpaperEngine/Application/LweCommand.h
+    src/WallpaperEngine/Application/Screens.cpp
+    src/WallpaperEngine/Application/Screens.h
     src/WallpaperEngine/Application/WallpaperApplication.cpp
     src/WallpaperEngine/Application/WallpaperApplication.h
 
@@ -499,9 +501,13 @@ set(COMMON_SOURCES
 
     src/WallpaperEngine/Render/LoadQuality.cpp
     src/WallpaperEngine/Render/WallpaperState.h
+    src/WallpaperEngine/Render/StillPicture.h
+    src/WallpaperEngine/Render/StillPicture.cpp
     src/WallpaperEngine/Render/WallpaperState.cpp
     src/WallpaperEngine/Render/Wallpapers/CScene.h
     src/WallpaperEngine/Render/Wallpapers/CScene.cpp
+    src/WallpaperEngine/Render/Wallpapers/CPicture.h
+    src/WallpaperEngine/Render/Wallpapers/CPicture.cpp
     src/WallpaperEngine/Render/Wallpapers/CVideo.h
     src/WallpaperEngine/Render/Wallpapers/CVideo.cpp
     src/WallpaperEngine/Render/Wallpapers/CWeb.h
@@ -562,6 +568,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Data/Assets/Types.h
     src/WallpaperEngine/Data/Assets/Texture.h
     src/WallpaperEngine/Data/Assets/Package.h
+    src/WallpaperEngine/Data/Assets/PictureFile.cpp
+    src/WallpaperEngine/Data/Assets/PictureFile.h
     src/WallpaperEngine/Data/Model/Types.h
     src/WallpaperEngine/Data/Model/Project.h
     src/WallpaperEngine/Data/Model/Wallpaper.h
@@ -601,6 +609,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Data/Parsers/PackageParser.h
     src/WallpaperEngine/Data/Parsers/PropertyParser.cpp
     src/WallpaperEngine/Data/Parsers/PropertyParser.h
+    src/WallpaperEngine/Data/Parsers/PictureParser.cpp
+    src/WallpaperEngine/Data/Parsers/PictureParser.h
     src/WallpaperEngine/Data/Parsers/TextureParser.cpp
     src/WallpaperEngine/Data/Parsers/TextureParser.h
     src/WallpaperEngine/Data/Builders/ColorBuilder.h
@@ -684,7 +694,6 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/Config.cpp
         src/WallpaperEngine/Testing/Cases/Version.cpp
         src/WallpaperEngine/Testing/Cases/StatePaths.cpp
-        src/WallpaperEngine/Testing/Cases/MirrorOwner.cpp
         src/WallpaperEngine/Testing/Cases/FitWindow.cpp
         src/WallpaperEngine/Testing/Cases/CommandDispatcher.cpp
         src/WallpaperEngine/Testing/Cases/FlagValues.cpp
@@ -711,7 +720,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/StereoSpectrum.cpp
         src/WallpaperEngine/Testing/Cases/SharedFonts.cpp
         src/WallpaperEngine/Testing/Cases/CameraShake.cpp
-        src/WallpaperEngine/Testing/Cases/TextLayout.cpp)
+        src/WallpaperEngine/Testing/Cases/TextLayout.cpp
+        src/WallpaperEngine/Testing/Cases/PictureFile.cpp)
 endif()
 
 add_library(
@@ -731,6 +741,7 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${LZ4_LIBRARY}
     ${SDL2_LIBRARIES}
     ${CMAKE_DL_LIBS}
+    ${FFMPEG_LIBRARIES}
     ${PULSEAUDIO_LIBRARY}
     Freetype::Freetype
     ${WAYLAND_LIBRARIES}

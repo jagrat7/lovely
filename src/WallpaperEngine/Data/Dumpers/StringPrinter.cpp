@@ -25,6 +25,9 @@ void StringPrinter::printWallpaper (const Wallpaper& wallpaper) {
 
 	this->m_out << "Web wallpaper: " << web->filename;
 	this->lineEnd ();
+    } else if (const auto* picture = dynamic_cast<const PictureWallpaper*> (&wallpaper)) {
+	this->m_out << "Picture: " << picture->filename;
+	this->lineEnd ();
     } else if (isScene) {
 	const auto scene = wallpaper.as<Scene> ();
 
