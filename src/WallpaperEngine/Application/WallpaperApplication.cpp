@@ -19,7 +19,6 @@
 #include "WallpaperEngine/Render/Drivers/HeadlessOpenGLDriver.h"
 #endif /* ENABLE_HEADLESS */
 #include "WallpaperEngine/Render/FBOProvider.h"
-#include "WallpaperEngine/Render/MirrorOwner.h"
 #include "WallpaperEngine/Render/OverlayLabel.h"
 #include "WallpaperEngine/Render/RenderContext.h"
 #include "WallpaperEngine/Render/StillPicture.h"
@@ -131,27 +130,19 @@ void CustomGLDebugCallback (
     }
 }
 
-WallpaperApplication::WallpaperApplication (ApplicationContext& context) : m_context (context) {
-    this->setColorCorrection (Config::get ().cc.value);
-    this->setTimescale (Config::get ().timescale.value);
-
-    this->m_showDefaults = {
-	.volume = this->m_context.settings.audio.volume,
-	.audioProcessing = this->m_context.settings.audio.audioprocessing,
-	.mouseEnabled = this->m_context.settings.mouse.enabled,
-	.automute = this->m_context.settings.audio.automute,
-	.fullscreenBehavior = this->m_context.settings.render.fullscreenBehavior,
-	.screenScalings = this->m_context.settings.general.screenScalings,
-	.screenClamps = this->m_context.settings.general.screenClamps,
-	.cc = this->m_colorCorrection,
-	.timescale = this->m_timescale,
-    };
-
+WallpaperApplication::WallpaperApplication (ApplicationContext& context) :
+    m_context (context), m_screens (context),
+    m_launchPolicy { .automute = context.settings.audio.automute,
+		     .fullscreenBehavior = context.settings.render.fullscreenBehavior } {
     this->m_deadmanSeconds = Config::get ().deadman.value;
 
     this->initializeSubsystems ();
-    this->loadBackgrounds ();
-    this->setupProperties ();
+
+    // only the projects: the wallpapers are built once there is an output to draw them on
+    if (const auto loaded = this->m_screens.reload (this->loader ()); !loaded) {
+	throw std::runtime_error (loaded.error ());
+    }
+
     this->setupBrowser ();
     this->initializePlaylists ();
 }
@@ -167,54 +158,63 @@ AssetLocatorUniquePtr WallpaperApplication::setupAssetLocator (const std::string
     );
 }
 
-void WallpaperApplication::loadBackgrounds () {
-    if (this->m_context.settings.render.mode == ApplicationContext::NORMAL_WINDOW
-	|| this->m_context.settings.render.mode == ApplicationContext::EXPLICIT_WINDOW) {
-	auto path = this->m_context.settings.general.defaultBackground;
+Screens::Loader WallpaperApplication::loader () {
+    return [this] (const Look& look, const Screens::Screen& screen) -> std::shared_ptr<LoadedWallpaper> {
+	auto loaded = std::make_shared<LoadedWallpaper> ();
+	loaded->project = this->loadBackground (look.build.path.string ());
+	this->setupPropertiesForProject (*loaded->project, look.build.properties);
 
-	if (this->m_context.settings.general.defaultPlaylist.has_value ()
-	    && !this->m_context.settings.general.defaultPlaylist->items.empty ()) {
-	    path = this->m_context.settings.general.defaultPlaylist->items.front ();
-	}
+	if (this->m_renderContext != nullptr) {
+	    this->ensureBrowserForProject (*loaded->project);
+	    this->ensureAudioForProject (*loaded->project);
 
-	this->m_backgrounds["default"] = this->loadBackground (path);
-	this->m_openedFile.reset ();
-	return;
-    }
-
-    for (const auto& [screen, path] : this->m_context.settings.general.screenBackgrounds) {
-	// skip span group synthetic keys here, they're handled below
-	if (screen.rfind ("span:", 0) == 0) {
-	    continue;
-	}
-	if (path.empty ()) {
-	    if (this->m_context.settings.general.defaultBackground.empty ()) {
-		continue;
+	    // a still picture needs no wallpaper object, drawStill reads it from the project
+	    if (this->needsGpu (loaded->project.get ())) {
+		this->buildWallpaper (*loaded, look, screen);
 	    }
-
-	    this->m_backgrounds[screen] = this->loadBackground (this->m_context.settings.general.defaultBackground);
-	} else {
-	    this->m_backgrounds[screen] = this->loadBackground (path);
 	}
+
+	return loaded;
+    };
+}
+
+std::expected<void, std::string> WallpaperApplication::changeScreens (const Screens::Looks& looks, const bool reload) {
+    if (!this->makeAnyViewportCurrent () && reload) {
+	return std::unexpected ("no active viewport to switch on");
     }
 
-    // Load one background per span group
-    for (const auto& spanGroup : this->m_context.settings.general.spanGroups) {
-	if (spanGroup.screens.empty ()) {
-	    continue;
-	}
+    const auto before = this->m_screens.loaded ();
+    auto result = this->m_screens.change (looks, reload, this->loader ());
 
-	std::filesystem::path bgPath = spanGroup.background;
-	if (bgPath.empty ()) {
-	    bgPath = this->m_context.settings.general.defaultBackground;
-	}
+    if (!result || before != this->m_screens.loaded ()) {
+	const auto evicted = this->m_renderContext->evictUnusedTextures ();
 
-	// use the first screen's name as the group key for the loaded project
-	const std::string groupKey = "span:" + spanGroup.screens.front ();
-	this->m_backgrounds[groupKey] = this->loadBackground (bgPath);
+#ifdef __GLIBC__
+	// scene churn (especially mpv/FFmpeg teardown) leaves freed-but-unreturned heap
+	// pages; hand what is reclaimable back to the OS at the natural quiet point
+	malloc_trim (0);
+#endif
+
+	sLog.out ("API: wallpapers changed, evicted ", evicted, " cached textures");
     }
 
-    this->m_openedFile.reset ();
+    return result;
+}
+
+std::expected<void, std::string> WallpaperApplication::editScreens (
+    const std::expected<std::vector<std::string>, std::string>& names, const std::function<void (Look&)>& edit
+) {
+    if (!names) {
+	return std::unexpected (names.error ());
+    }
+
+    Screens::Looks looks;
+
+    for (const auto& name : *names) {
+	edit (looks[name] = this->m_screens.all ().at (name).look);
+    }
+
+    return this->changeScreens (looks, false);
 }
 
 ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
@@ -342,7 +342,7 @@ void WallpaperApplication::initializePlaylists () {
 				const std::string& key, const ApplicationContext::PlaylistDefinition& playlist,
 				std::optional<std::filesystem::path> currentPath
 			    ) {
-	if (playlist.items.empty ()) {
+	if (playlist.items.empty () || !this->m_screens.all ().contains (key)) {
 	    return;
 	}
 
@@ -405,24 +405,12 @@ void WallpaperApplication::ensureAudioForProject (const Project& project) {
 	&& dynamic_cast<WallpaperEngine::Audio::Drivers::Recorders::PulseAudioPlaybackRecorder*> (
 	       this->m_audioRecorder.get ()
 	   ) == nullptr) {
-	auto recorder = std::make_unique<WallpaperEngine::Audio::Drivers::Recorders::PulseAudioPlaybackRecorder> ();
-
-	// rebuild the driver against the new recorder FIRST (the old driver's audio
-	// thread may still read the old recorder until its destructor joins it), then
-	// retire the old recorder. Streams belong to the outgoing scene - this runs
-	// after clearWallpapers on the rebuild path, so nothing live is playing.
-	if (dynamic_cast<WallpaperEngine::Audio::Drivers::SDLAudioDriver*> (this->m_audioDriver.get ()) != nullptr) {
-	    this->m_audioDriver = std::make_unique<WallpaperEngine::Audio::Drivers::SDLAudioDriver> (
-		this->m_context, *this->m_audioDetector, *recorder
-	    );
-	} else {
-	    this->m_audioDriver = std::make_unique<WallpaperEngine::Audio::Drivers::NullAudioDriver> (
-		this->m_context, *this->m_audioDetector, *recorder
-	    );
-	}
-
-	this->m_audioRecorder = std::move (recorder);
-	this->m_audioContext->setDriver (*this->m_audioDriver);
+	// wallpapers already playing hold pointers into the recorder that heard nothing, so it stays
+	this->m_silentRecorder = std::move (this->m_audioRecorder);
+	this->m_audioRecorder
+	    = std::make_unique<WallpaperEngine::Audio::Drivers::Recorders::PulseAudioPlaybackRecorder> ();
+	this->m_audioDriver->setRecorder (*this->m_audioRecorder);
+	this->m_screens.setRecorder (*this->m_audioRecorder);
 	sLog.out ("API: upgraded audio recorder for audio-reactive wallpaper");
     }
 
@@ -442,7 +430,7 @@ void WallpaperApplication::ensureAudioForProject (const Project& project) {
 	return;
     }
 
-    // never downgrade: tearing down a live SDL device would kill streams already playing
+    // never replaced: tearing down a live SDL device would kill streams already playing
     if (dynamic_cast<WallpaperEngine::Audio::Drivers::SDLAudioDriver*> (this->m_audioDriver.get ()) != nullptr) {
 	return;
     }
@@ -464,11 +452,24 @@ bool WallpaperApplication::makeAnyViewportCurrent () const {
 	return false;
     }
 
+    if (this->m_renderContext->usesGL ()) {
+	this->startGL ();
+    }
+
+    return true;
+}
+
+void WallpaperApplication::startGL () const {
+    const auto& viewports = this->m_renderContext->getOutput ().getViewports ();
     const auto drawn
 	= std::ranges::find_if (viewports, [this] (const auto& entry) { return this->needsGpu (entry.first); });
+
+    if (viewports.empty ()) {
+	sLog.exception ("no active viewport to draw on");
+    }
+
     (drawn != viewports.end () ? drawn : viewports.begin ())->second->makeCurrent ();
     this->m_renderContext->startGL ();
-    return true;
 }
 
 bool WallpaperApplication::needsGpu (const Project* project) const {
@@ -485,24 +486,15 @@ bool WallpaperApplication::needsGpu (const Project* project) const {
 	|| project->wallpaper->as<PictureWallpaper> ()->file->animated ();
 }
 
-bool WallpaperApplication::needsGpu (const std::string& screen) const {
-    return this->needsGpu (this->backgroundOn (screen));
+bool WallpaperApplication::needsGpu (const std::string& output) const {
+    const auto* screen = this->m_screens.onOutput (output);
+    return this->needsGpu (screen != nullptr && screen->loaded != nullptr ? screen->loaded->project.get () : nullptr);
 }
 
 bool WallpaperApplication::needsGpu () const {
-    return this->needsGpu (nullptr) || std::ranges::any_of (this->m_backgrounds, [this] (const auto& entry) {
-	       return this->needsGpu (entry.second.get ());
+    return this->needsGpu (nullptr) || std::ranges::any_of (this->m_screens.loaded (), [this] (const auto* loaded) {
+	       return this->needsGpu (loaded->project.get ());
 	   });
-}
-
-const Project* WallpaperApplication::backgroundOn (const std::string& screen) const {
-    auto background = this->m_backgrounds.find (screen);
-
-    if (const auto* span = this->spanOf (screen); span != nullptr) {
-	background = this->m_backgrounds.find ("span:" + span->screens.front ());
-    }
-
-    return background != this->m_backgrounds.end () ? background->second.get () : nullptr;
 }
 
 bool WallpaperApplication::preflightWallpaper (const std::string& path) {
@@ -583,56 +575,17 @@ void WallpaperApplication::advancePlaylist (
     playlist.orderIndex = candidateOrderIndex;
     const auto& nextPath = playlist.definition.items[playlist.order[playlist.orderIndex]];
 
-    bool loaded = false;
+    Look next = this->m_screens.all ().at (screen).look;
+    next.build.path = nextPath;
+    // a playlist advance carries no show args: the fit is identity
+    next.fit = {};
+    next.show = {};
 
-    try {
-	if (!this->makeAnyViewportCurrent ()) {
-	    sLog.error ("Cannot switch playlist on ", screen, ": no active viewport");
-	    throw std::runtime_error ("No viewport available");
-	}
-
-	auto project = this->loadBackground (nextPath.string ());
-
-	this->setupPropertiesForProject (*project);
-	this->ensureBrowserForProject (*project);
-	this->ensureAudioForProject (*project);
-
-	this->m_backgrounds[screen] = std::move (project);
-
-	const auto scalingIt = this->m_context.settings.general.screenScalings.find (screen);
-	const auto clampIt = this->m_context.settings.general.screenClamps.find (screen);
-	const auto scaling = scalingIt != this->m_context.settings.general.screenScalings.end ()
-	    ? scalingIt->second
-	    : this->m_context.settings.render.window.scalingMode;
-	const auto clamp = clampIt != this->m_context.settings.general.screenClamps.end ()
-	    ? clampIt->second
-	    : this->m_context.settings.render.window.clamp;
-
-	if (this->m_renderContext) {
-	    this->m_renderContext->setWallpaper (
-		screen,
-		WallpaperEngine::Render::CWallpaper::fromWallpaper (
-		    *this->m_backgrounds[screen]->wallpaper, *this->m_renderContext, *this->m_audioContext,
-		    this->m_webHelper.get (), scaling, clamp
-		)
-	    );
-	    // a playlist advance carries no show args: the fit is identity
-	    this->m_fit = {};
-	    this->applyFitWindow ();
-	    this->m_videoDriver->requestRedraw ();
-	}
-
-	this->m_context.settings.general.screenBackgrounds[screen] = nextPath;
-	loaded = true;
-    } catch (const std::exception& e) {
-	sLog.error ("Failed to advance playlist on ", screen, ": ", e.what ());
-    }
-
-    if (!loaded) {
+    if (const auto changed = this->changeScreens ({ { screen, next } }, true); !changed) {
 	playlist.failedIndices.insert (playlist.order[playlist.orderIndex]);
 
 	// Keep current position; next timer tick will retry advancement
-	sLog.error ("Failed to load wallpaper for ", screen, ", will retry on next cycle");
+	sLog.error ("Failed to advance playlist on ", screen, ", will retry on next cycle: ", changed.error ());
     }
 
     const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
@@ -647,6 +600,10 @@ void WallpaperApplication::updatePlaylists () {
     const auto now = std::chrono::steady_clock::now ();
 
     for (auto& [screen, playlist] : this->m_activePlaylists) {
+	if (this->m_screens.all ().at (screen).paused && !playlist.definition.settings.updateOnPause) {
+	    playlist.nextSwitch += now - playlist.lastUpdate;
+	}
+
 	playlist.lastUpdate = now;
 
 	if (playlist.definition.settings.mode != "timer") {
@@ -666,13 +623,15 @@ void WallpaperApplication::updatePlaylists () {
     }
 }
 
-void WallpaperApplication::setupPropertiesForProject (const Project& project) {
+void WallpaperApplication::setupPropertiesForProject (
+    const Project& project, const std::map<std::string, std::string>& overrides
+) {
     // show properties if required
     for (const auto& [key, cur] : project.properties) {
 	// update the value of the property
-	auto override = this->m_context.settings.general.properties.find (key);
+	auto override = overrides.find (key);
 
-	if (override != this->m_context.settings.general.properties.end ()) {
+	if (override != overrides.end ()) {
 	    cur->update (override->second, DynamicValue::UpdateSource::User);
 
 	    sLog.out ("Applying override value for ", key, " = \"", override->second, "\" -> ", cur->toString ());
@@ -681,12 +640,6 @@ void WallpaperApplication::setupPropertiesForProject (const Project& project) {
 	if (this->m_context.settings.general.onlyListProperties) {
 	    sLog.out (cur->dump ());
 	}
-    }
-}
-
-void WallpaperApplication::setupProperties () {
-    for (const auto& [background, info] : this->m_backgrounds) {
-	this->setupPropertiesForProject (*info);
     }
 }
 
@@ -870,12 +823,9 @@ void WallpaperApplication::setupBrowser () {
 	"web helper: ", this->m_webLibrary.size (), " library web wallpaper scheme(s) known, browser not started"
     );
 
-    const bool anyWebProject = std::any_of (
-	this->m_backgrounds.begin (), this->m_backgrounds.end (),
-	[] (const std::pair<const std::string, ProjectUniquePtr>& pair) -> bool {
-	    return pair.second->wallpaper->is<Web> ();
-	}
-    );
+    const bool anyWebProject = std::ranges::any_of (this->m_screens.loaded (), [] (const auto* loaded) -> bool {
+	return loaded->project->wallpaper->template is<Web> ();
+    });
 
     if (anyWebProject) {
 	this->ensureWebHelperClient ();
@@ -894,7 +844,6 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
     const int width = this->m_renderContext->getOutput ().getFullWidth ();
     const int height = this->m_renderContext->getOutput ().getFullHeight ();
     const bool vflip = this->m_renderContext->getOutput ().renderVFlip ();
-    const auto& wallpapers = this->m_renderContext->getWallpapers ();
 
     struct ViewportCapture {
 	uint8_t* buffer;
@@ -914,13 +863,13 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
 	viewport->makeCurrent ();
 
 	// find the wallpaper for this screen to read from its FBO
-	const auto wallpaperIt = wallpapers.find (screen);
-	if (wallpaperIt == wallpapers.end ()) {
+	const auto* shown = this->m_screens.onOutput (screen);
+	if (shown == nullptr || shown->loaded == nullptr) {
 	    sLog.error ("Cannot find wallpaper for screen ", screen);
 	    continue;
 	}
 
-	const auto& wallpaper = wallpaperIt->second;
+	const auto& wallpaper = shown->loaded->wallpaper;
 	const int vpWidth = viewport->viewport.z - viewport->viewport.x;
 	const int vpHeight = viewport->viewport.w - viewport->viewport.y;
 
@@ -1056,11 +1005,10 @@ void WallpaperApplication::setupOutput () {
 
 void WallpaperApplication::setupAudio () {
     // ensure audioprocessing is required by any background, and we have it enabled
-    const bool audioProcessingRequired = std::ranges::any_of (
-	this->m_backgrounds, [] (const std::pair<const std::string, ProjectUniquePtr>& pair) -> bool {
-	    return pair.second->supportsAudioProcessing;
-	}
-    );
+    const bool audioProcessingRequired
+	= std::ranges::any_of (this->m_screens.loaded (), [] (const auto* loaded) -> bool {
+	      return loaded->project->supportsAudioProcessing;
+	  });
 
     if (audioProcessingRequired && this->m_context.settings.audio.audioprocessing) {
 	this->m_audioRecorder
@@ -1068,6 +1016,8 @@ void WallpaperApplication::setupAudio () {
     } else {
 	this->m_audioRecorder = std::make_unique<WallpaperEngine::Audio::Drivers::Recorders::PlaybackRecorder> ();
     }
+
+    this->m_screens.setRecorder (*this->m_audioRecorder);
 
     if (this->m_context.settings.audio.automute) {
 	m_audioDetector = std::make_unique<WallpaperEngine::Audio::Drivers::Detectors::PulseAudioPlayingDetector> (
@@ -1079,15 +1029,15 @@ void WallpaperApplication::setupAudio () {
 	);
     }
 
-    const bool playbackRequired = this->m_context.settings.audio.enabled
-	&& std::ranges::any_of (this->m_backgrounds,
-				[] (const std::pair<const std::string, ProjectUniquePtr>& pair) -> bool {
-				    return pair.second->wallpaper->is<Scene> ()
-					&& std::ranges::any_of (
-					       pair.second->wallpaper->as<Scene> ()->objects,
-					       [] (const auto& object) { return object->template is<Sound> (); }
-					);
-				});
+    const bool playbackRequired
+	= this->m_context.settings.audio.enabled
+	&& std::ranges::any_of (this->m_screens.loaded (), [] (const auto* loaded) {
+	       const auto& wallpaper = *loaded->project->wallpaper;
+	       return wallpaper.template is<Scene> ()
+		   && std::ranges::any_of (wallpaper.template as<Scene> ()->objects, [] (const auto& object) {
+			  return object->template is<Sound> ();
+		      });
+	   });
 
     if (playbackRequired) {
 	m_audioDriver = std::make_unique<WallpaperEngine::Audio::Drivers::SDLAudioDriver> (
@@ -1107,170 +1057,58 @@ void WallpaperApplication::prepareOutputs () {
     // initialize render context
     m_renderContext
 	= std::make_unique<WallpaperEngine::Render::RenderContext> (*m_videoDriver, *this, *this->m_mediaSource);
-    this->buildWallpapers ();
+
+    for (const auto& screen : this->m_screens.all () | std::views::values) {
+	if (screen.loaded != nullptr && screen.loaded->wallpaper == nullptr
+	    && this->needsGpu (screen.loaded->project.get ())) {
+	    const Screens::Scope scope (this->m_context, screen.look, this->m_audioRecorder.get ());
+	    this->buildWallpaper (*screen.loaded, screen.look, screen);
+	}
+    }
+
+    this->screensChanged ();
 }
 
-void WallpaperApplication::buildWallpapers () {
-    this->m_videoDriver->requestRedraw ();
-
-    // still pictures need no wallpaper object, drawStill reads them from the project
-    if (!this->needsGpu ()) {
-	return;
+void WallpaperApplication::buildWallpaper (LoadedWallpaper& loaded, const Look& look, const Screens::Screen& screen) {
+    if (!this->m_renderContext->usesGL ()) {
+	this->startGL ();
+	this->setupOpenGLDebugging ();
+	// still pictures leave the render clock behind, which the dead-man would read as a dead client
+	this->m_lastRender.store (std::chrono::steady_clock::now ().time_since_epoch ().count ());
     }
 
-    this->makeAnyViewportCurrent ();
-    this->setupOpenGLDebugging ();
-    // a still picture leaves the render clock behind, which the dead-man would read as a dead client
-    this->m_lastRender.store (std::chrono::steady_clock::now ().time_since_epoch ().count ());
+    loaded.wallpaper = WallpaperEngine::Render::CWallpaper::fromWallpaper (
+	*loaded.project->wallpaper, *this->m_renderContext, *this->m_audioContext, this->m_webHelper.get (),
+	look.build.scaling, look.build.clamp
+    );
 
-    // create a new background for each screen
-
-    std::map<std::string, std::vector<std::string>> mirrorGroups;
-    std::vector<std::string> mirrorGroupOrder;
-
-    for (const auto& [background, info] : this->m_backgrounds) {
-	if (background.rfind ("span:", 0) == 0 || !this->needsGpu (info.get ())) {
-	    continue;
-	}
-
-	const auto bgPathIt = this->m_context.settings.general.screenBackgrounds.find (background);
-	const std::string effectivePath
-	    = (bgPathIt != this->m_context.settings.general.screenBackgrounds.end () && !bgPathIt->second.empty ())
-	    ? bgPathIt->second.string ()
-	    : this->m_context.settings.general.defaultBackground.string ();
-
-	const auto scalingIt = this->m_context.settings.general.screenScalings.find (background);
-	const auto clampIt = this->m_context.settings.general.screenClamps.find (background);
-	const auto scaling = scalingIt != this->m_context.settings.general.screenScalings.end ()
-	    ? scalingIt->second
-	    : this->m_context.settings.render.window.scalingMode;
-	const auto clamp = clampIt != this->m_context.settings.general.screenClamps.end ()
-	    ? clampIt->second
-	    : this->m_context.settings.render.window.clamp;
-
-	const std::string groupKey = effectivePath + "|" + std::to_string (static_cast<int> (scaling)) + "|"
-	    + std::to_string (static_cast<uint32_t> (clamp));
-
-	if (mirrorGroups.find (groupKey) == mirrorGroups.end ()) {
-	    mirrorGroupOrder.push_back (groupKey);
-	}
-	mirrorGroups[groupKey].push_back (background);
+    if (const auto bounds = this->spanBounds (screen); bounds.has_value ()) {
+	loaded.wallpaper->setSpanInfo ({ .totalBounds = *bounds });
     }
-
-    for (const auto& groupKey : mirrorGroupOrder) {
-	const auto& screens = mirrorGroups[groupKey];
-	// config order can still name an unplugged screen first; the owner must have a live
-	// viewport or its pass never runs and the mirrors freeze
-	std::string ownerScreen = screens.front ();
-
-	if (this->m_videoDriver) {
-	    const auto& viewports = this->m_videoDriver->getOutput ().getViewports ();
-
-	    for (const auto& screen : screens) {
-		if (viewports.find (screen) != viewports.end ()) {
-		    ownerScreen = screen;
-		    break;
-		}
-	    }
-	}
-	const auto& info = this->m_backgrounds.at (ownerScreen);
-
-	const auto scalingIt = this->m_context.settings.general.screenScalings.find (ownerScreen);
-	const auto clampIt = this->m_context.settings.general.screenClamps.find (ownerScreen);
-	const auto scaling = scalingIt != this->m_context.settings.general.screenScalings.end ()
-	    ? scalingIt->second
-	    : this->m_context.settings.render.window.scalingMode;
-	const auto clamp = clampIt != this->m_context.settings.general.screenClamps.end ()
-	    ? clampIt->second
-	    : this->m_context.settings.render.window.clamp;
-
-	std::shared_ptr<WallpaperEngine::Render::CWallpaper> shared (
-	    WallpaperEngine::Render::CWallpaper::fromWallpaper (
-		*info->wallpaper, *m_renderContext, *m_audioContext, m_webHelper.get (), scaling, clamp
-	    )
-	);
-
-	if (screens.size () > 1) {
-	    // one shared decode context for the whole mirror group; ownerScreen drives the decode
-	    shared->setMirrorOwner (ownerScreen);
-	    sLog.out (
-		"Mirror group: ", screens.size (), " screens share one wallpaper context (decode owner: ", ownerScreen,
-		")"
-	    );
-	}
-
-	for (const auto& screen : screens) {
-	    m_renderContext->setWallpaper (screen, shared);
-	}
-    }
-
-    // Set up span groups: one shared wallpaper per group, registered for each viewport
-    for (const auto& spanGroup : this->m_context.settings.general.spanGroups) {
-	if (spanGroup.screens.empty ()) {
-	    continue;
-	}
-
-	const std::string groupKey = "span:" + spanGroup.screens.front ();
-	const auto bgIt = this->m_backgrounds.find (groupKey);
-	if (bgIt == this->m_backgrounds.end () || !this->needsGpu (bgIt->second.get ())) {
-	    continue;
-	}
-
-	const auto bounds = this->spanBounds (spanGroup);
-
-	if (!bounds.has_value ()) {
-	    sLog.error ("No viewports found for span group, skipping");
-	    continue;
-	}
-
-	// Create one shared wallpaper with the span group's scaling mode
-	auto sharedWallpaper = WallpaperEngine::Render::CWallpaper::fromWallpaper (
-	    *bgIt->second->wallpaper, *m_renderContext, *m_audioContext, m_webHelper.get (), spanGroup.scaling,
-	    spanGroup.clamp
-	);
-
-	// Convert to shared_ptr so it can be registered for multiple viewports
-	std::shared_ptr<WallpaperEngine::Render::CWallpaper> shared (std::move (sharedWallpaper));
-	shared->setSpanInfo ({ .totalBounds = *bounds });
-
-	// Register the same wallpaper for each screen in the span group
-	for (const auto& screenName : spanGroup.screens) {
-	    m_renderContext->setWallpaper (screenName, shared);
-	}
-    }
-
-    this->applyFitWindow ();
 }
 
-const ApplicationContext::SpanGroup* WallpaperApplication::spanOf (const std::string& screen) const {
-    const auto& groups = this->m_context.settings.general.spanGroups;
-    const auto group = std::ranges::find_if (groups, [&screen] (const auto& candidate) {
-	return std::ranges::contains (candidate.screens, screen);
-    });
+std::optional<glm::ivec4> WallpaperApplication::spanBounds (const Screens::Screen& screen) const {
+    if (!screen.span) {
+	return std::nullopt;
+    }
 
-    return group != groups.end () ? &*group : nullptr;
-}
-
-std::optional<glm::ivec4> WallpaperApplication::spanBounds (const ApplicationContext::SpanGroup& spanGroup) const {
-    // the bounding box of all viewports in this span group
-    const auto& viewports = this->m_renderContext->getOutput ().getViewports ();
+    // Compute the bounding box of all viewports in this span group
+    const auto& viewports = m_renderContext->getOutput ().getViewports ();
     int minX = INT_MAX, minY = INT_MAX, maxX = INT_MIN, maxY = INT_MIN;
-    bool anyFound = false;
 
-    for (const auto& screenName : spanGroup.screens) {
+    for (const auto& screenName : screen.outputs) {
 	const auto vpIt = viewports.find (screenName);
 	if (vpIt == viewports.end ()) {
 	    sLog.error ("Span group screen not found: ", screenName);
 	    continue;
 	}
-	anyFound = true;
 	const auto& vp = vpIt->second;
 	const int x = vp->globalPosition.x;
 	const int y = vp->globalPosition.y;
 	const int w = vp->logicalSize.x;
 	const int h = vp->logicalSize.y;
 	sLog.debug (
-	    "SPAN DEBUG prepareOutputs: screen '", screenName, "' globalPos=(", x, ",", y, ") logicalSize=", w, "x", h
+	    "SPAN DEBUG spanBounds: screen '", screenName, "' globalPos=(", x, ",", y, ") logicalSize=", w, "x", h
 	);
 	minX = std::min (minX, x);
 	minY = std::min (minY, y);
@@ -1278,33 +1116,18 @@ std::optional<glm::ivec4> WallpaperApplication::spanBounds (const ApplicationCon
 	maxY = std::max (maxY, y + h);
     }
 
-    if (!anyFound) {
+    if (minX > maxX) {
+	sLog.error ("No viewports found for span group");
 	return std::nullopt;
     }
 
-    sLog.debug ("SPAN DEBUG prepareOutputs: bounding box=(", minX, ",", minY, ",", maxX - minX, ",", maxY - minY, ")");
+    sLog.debug ("SPAN DEBUG spanBounds: bounding box=(", minX, ",", minY, ",", maxX - minX, ",", maxY - minY, ")");
     return glm::ivec4 { minX, minY, maxX - minX, maxY - minY };
 }
 
 void WallpaperApplication::drawStill (Render::Drivers::Output::OutputViewport* viewport) {
-    const auto& name = viewport->name;
-    const auto& general = this->m_context.settings.general;
-    const auto& window = this->m_context.settings.render.window;
-    const auto* project = this->backgroundOn (name);
-    const auto* span = this->spanOf (name);
-    const auto bounds = span != nullptr ? this->spanBounds (*span) : std::nullopt;
-    const auto scaling = general.screenScalings.find (name);
-    const auto clamp = general.screenClamps.find (name);
-
-    Render::WallpaperState state (
-	span != nullptr                                ? span->scaling
-	    : scaling != general.screenScalings.end () ? scaling->second
-						       : window.scalingMode,
-	span != nullptr                            ? span->clamp
-	    : clamp != general.screenClamps.end () ? clamp->second
-						   : window.clamp
-    );
-    state.setFit ({ .zoom = this->m_fit.zoom, .panX = this->m_fit.panX, .panY = this->m_fit.panY });
+    auto* screen = this->m_screens.onOutput (viewport->name);
+    const auto* project = screen != nullptr && screen->loaded != nullptr ? screen->loaded->project.get () : nullptr;
 
     try {
 	viewport->showPixels ([&] (const std::span<uint32_t> pixels, const int width, const int height) {
@@ -1313,30 +1136,50 @@ void WallpaperApplication::drawStill (Render::Drivers::Output::OutputViewport* v
 		return;
 	    }
 
+	    const auto& look = screen->look;
+	    const auto bounds = this->spanBounds (*screen);
 	    auto& picture = *project->wallpaper->as<PictureWallpaper> ()->file;
+	    Render::WallpaperState state (look.build.scaling, look.build.clamp);
+	    state.setFit ({ .zoom = look.fit.zoom, .panX = look.fit.panX, .panY = look.fit.panY });
 	    state.updateState (
 		bounds.value_or (glm::ivec4 (0, 0, width, height)), true, picture.width (), picture.height ()
 	    );
 	    const auto uvs = bounds.has_value ()
 		? state.getSpanUVs (*bounds, viewport->globalPosition, viewport->logicalSize)
 		: state.getTextureUVs ();
-	    Render::drawStillPicture (
-		picture, uvs, state.getClampingMode (), this->m_colorCorrection, pixels, width, height
-	    );
+	    Render::drawStillPicture (picture, uvs, look.build.clamp, look.cc, pixels, width, height);
+	    screen->frames++;
 	});
     } catch (const std::exception& e) {
-	sLog.error ("Cannot draw ", project != nullptr ? project->title : "nothing", " on ", name, ": ", e.what ());
+	sLog.error (
+	    "Cannot draw ", project != nullptr ? project->title : "nothing", " on ", viewport->name, ": ", e.what ()
+	);
     }
 
     this->m_stillsDrawn = true;
 }
 
+void WallpaperApplication::redrawChanged () {
+    for (const auto& output : this->m_videoDriver->getOutput ().getViewports () | std::views::keys) {
+	const auto* screen = this->m_screens.onOutput (output);
+	const Drawn now = screen != nullptr ? Drawn { .load = screen->loaded != nullptr ? screen->loaded->id : 0,
+						      .fit = screen->look.fit,
+						      .cc = screen->look.cc }
+					    : Drawn {};
+
+	if (const auto [last, first] = this->m_drawn.try_emplace (output, now); first || last->second != now) {
+	    last->second = now;
+	    this->m_videoDriver->requestRedraw (output);
+	}
+    }
+}
+
 void WallpaperApplication::settleStills () {
     this->m_stillsDrawn = false;
 
-    for (const auto& project : this->m_backgrounds | std::views::values) {
-	if (project->wallpaper->is<PictureWallpaper> ()) {
-	    project->wallpaper->as<PictureWallpaper> ()->file->dropPixels ();
+    for (const auto* loaded : this->m_screens.loaded ()) {
+	if (loaded->project->wallpaper->is<PictureWallpaper> ()) {
+	    loaded->project->wallpaper->as<PictureWallpaper> ()->file->dropPixels ();
 	}
     }
 
@@ -1363,8 +1206,8 @@ void WallpaperApplication::setup () {
     if (this->m_context.settings.general.dumpStructure) {
 	auto prettyPrinter = Data::Dumpers::StringPrinter ();
 
-	for (const auto& [background, info] : this->m_renderContext->getWallpapers ()) {
-	    prettyPrinter.printWallpaper (info->getWallpaperData ());
+	for (const auto* loaded : this->m_screens.loaded ()) {
+	    prettyPrinter.printWallpaper (*loaded->project->wallpaper);
 	}
 
 	std::cout << prettyPrinter.str () << std::endl;
@@ -1372,37 +1215,41 @@ void WallpaperApplication::setup () {
 
 #if DEMOMODE
     // ensure only one background is running so everything can be properly caught
-    if (this->m_renderContext->getWallpapers ().size () > 1) {
+    if (this->m_screens.loaded ().size () > 1) {
 	sLog.exception ("Demo mode only supports one background");
     }
 
-    int width = this->m_renderContext->getWallpapers ().begin ()->second->getWidth ();
-    int height = this->m_renderContext->getWallpapers ().begin ()->second->getHeight ();
+    int width = this->m_screens.loaded ().front ()->wallpaper->getWidth ();
+    int height = this->m_screens.loaded ().front ()->wallpaper->getHeight ();
     std::vector<uint8_t> pixels (width * height * 3);
     bool initialized = false;
     int frame = 0;
 #endif /* DEMOMODE */
 }
 
+bool WallpaperApplication::pauseWanted () const {
+    // a still picture has nothing to pause, and resting would make it miss a new screen
+    return this->m_context.state.general.keepRunning && this->needsGpu ()
+	&& (this->m_screens.allHeld ()
+	    || (this->fullscreenBehaviorInEffect () == FullscreenBehavior::Pause
+		&& this->m_fullScreenDetector->anythingFullscreen ()));
+}
+
 void WallpaperApplication::render () {
     static time_t seconds;
     static struct tm* timeinfo;
 
-    // a still picture has nothing to pause, and pausing would make it miss a new screen
-    const auto pauseWanted = [this] {
-	return this->needsGpu ()
-	    && (this->m_manualPauseRequested
-		|| (this->fullscreenBehaviorInEffect () == FullscreenBehavior::Pause
-		    && this->m_fullScreenDetector->anythingFullscreen ()))
-	    && this->m_context.state.general.keepRunning;
-    };
+    this->m_openedFile.reset ();
+    this->redrawChanged ();
 
     if (this->m_isPaused) {
 	usleep (FULLSCREEN_CHECK_WAIT_TIME);
-	if (pauseWanted ()) {
+	// a paused wallpaper's clock stands still for as long as this lasts
+	this->m_screens.tick (m_videoDriver->getRenderTime ());
+	if (this->pauseWanted ()) {
 	    return;
 	}
-	m_renderContext->setPause (false);
+	this->m_screens.setSuspended (false);
 
 	// account for paused duration in playlist timers
 	const auto pausedNow = std::chrono::steady_clock::now ();
@@ -1422,16 +1269,10 @@ void WallpaperApplication::render () {
 	timeinfo = localtime (&seconds);
 	g_Daytime = static_cast<float> ((timeinfo->tm_hour * 60) + timeinfo->tm_min) / (24.0f * 60.0f);
 
-	// keep track of the previous frame's time
-	g_TimeLast = g_Time;
 	{
-	    static float s_accum = 0.0f;
-	    static float s_lastRt = m_videoDriver->getRenderTime ();
-	    const float s_scale = this->m_timescale;
+	    const float scale = this->m_screens.first ().look.run.speed;
 	    const float rt = m_videoDriver->getRenderTime ();
-	    s_accum += (rt - s_lastRt) * s_scale;
-	    s_lastRt = rt;
-	    g_Time = s_accum;
+	    this->m_screens.tick (rt);
 
 	    static const bool s_timeStats = getenv ("LWE_TIMESTATS") != nullptr;
 	    if (s_timeStats) {
@@ -1448,7 +1289,7 @@ void WallpaperApplication::render () {
 		    const double rtAdv = rt - s_rt0;
 		    sLog.out (
 			"LWE-TIMESTATS wall=", static_cast<float> (wall), " g_Time_adv=", static_cast<float> (gAdv),
-			" renderTime_adv=", static_cast<float> (rtAdv), " scale=", s_scale,
+			" renderTime_adv=", static_cast<float> (rtAdv), " scale=", scale,
 			" ratio_g_wall=", static_cast<float> (gAdv / wall),
 			" ratio_rt_wall=", static_cast<float> (rtAdv / wall), " frames=", s_frames
 		    );
@@ -1476,15 +1317,15 @@ void WallpaperApplication::render () {
 	// because of size changes
 	if (m_videoDriver->getFrameCounter () > (uint32_t)this->m_context.settings.render.maximumFPS) {
 	    if (!initialized) {
-		width = this->m_renderContext->getWallpapers ().begin ()->second->getWidth ();
-		height = this->m_renderContext->getWallpapers ().begin ()->second->getHeight ();
+		width = this->m_screens.loaded ().front ()->wallpaper->getWidth ();
+		height = this->m_screens.loaded ().front ()->wallpaper->getHeight ();
 		pixels.reserve (width * height * 3);
 		init_encoder ("output.webm", width, height);
 		initialized = true;
 	    }
 
 	    glBindFramebuffer (
-		GL_FRAMEBUFFER, this->m_renderContext->getWallpapers ().begin ()->second->getWallpaperFramebuffer ()
+		GL_FRAMEBUFFER, this->m_screens.loaded ().front ()->wallpaper->getWallpaperFramebuffer ()
 	    );
 
 	    glPixelStorei (GL_PACK_ALIGNMENT, 1);
@@ -1502,11 +1343,11 @@ void WallpaperApplication::render () {
 	    this->settleStills ();
 	}
 
-	if (pauseWanted ()) {
+	if (this->pauseWanted ()) {
 	    this->m_isPaused = true;
 	    this->m_pauseStart = std::chrono::steady_clock::now ();
 
-	    m_renderContext->setPause (true);
+	    this->m_screens.setSuspended (true);
 	    return;
 	}
     }
@@ -1590,6 +1431,7 @@ void WallpaperApplication::processApiRequests () {
 
 	// every verb that changes durable state re-persists it; readers/diagnostics do not
 	static const std::set<std::string> MUTATING_VERBS = { "show",
+							      "clear",
 							      "pause",
 							      "resume",
 							      "set-fps",
@@ -1631,15 +1473,32 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 	return;
     }
 
+    if (command.cmd == "clear") {
+	const auto edited = this->editScreens (this->m_screens.select (command.args), [] (Look& look) {
+	    look.build.path.clear ();
+	    look.show = {};
+	});
+
+	this->m_commandServer->respond (
+	    client,
+	    edited ? Api::CommandDispatcher::done (command.id)
+		   : Api::CommandDispatcher::failure (command.id, edited.error ())
+	);
+	return;
+    }
+
     if (command.cmd == "set-skip") {
 	// Diagnostic scalpel: the scene render loop consults debug.skipObjects per
 	// frame, so this takes effect on the next frame with no rebuild. Scene-scoped
 	// by design - apiShow clears it, since object ids collide across scenes.
-	auto& skips = this->m_context.settings.render.debug.skipObjects;
-	skips.clear ();
+	const auto skips = command.args["ids"].get<std::vector<int>> ();
 
-	for (const auto& entry : command.args["ids"]) {
-	    skips.push_back (entry.get<int> ());
+	if (const auto edited = this->editScreens (
+		this->m_screens.select (command.args), [&skips] (Look& look) { look.run.skipObjects = skips; }
+	    );
+	    !edited) {
+	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, edited.error ()));
+	    return;
 	}
 
 	sLog.out ("API: render skip set to ", skips.size (), " object id(s)");
@@ -1670,7 +1529,15 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 
     if (command.cmd == "pause" || command.cmd == "resume") {
 	const bool paused = command.cmd == "pause";
-	this->m_manualPauseRequested = paused;
+	const auto names = this->m_screens.select (command.args);
+
+	if (!names) {
+	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, names.error ()));
+	    return;
+	}
+
+	this->makeAnyViewportCurrent ();
+	this->m_screens.setPaused (*names, paused);
 	sLog.out ("API: manual pause ", paused ? "SET" : "CLEARED", " by verb");
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (command.id, { { "paused", paused } }));
 	return;
@@ -1688,11 +1555,18 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
     }
 
     if (command.cmd == "set-speed") {
-	this->setTimescale (command.args["speed"].get<float> ());
-	sLog.out ("API: speed set to ", this->m_timescale);
-	this->m_commandServer->respond (
-	    client, Api::CommandDispatcher::done (command.id, { { "speed", this->m_timescale } })
-	);
+	const auto speed = command.args["speed"].get<float> ();
+
+	if (const auto edited = this->editScreens (
+		this->m_screens.select (command.args), [speed] (Look& look) { look.setSpeed (speed); }
+	    );
+	    !edited) {
+	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, edited.error ()));
+	    return;
+	}
+
+	sLog.out ("API: speed set to ", speed);
+	this->m_commandServer->respond (client, Api::CommandDispatcher::done (command.id, { { "speed", speed } }));
 	return;
     }
 
@@ -1727,26 +1601,32 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
     }
 
     if (command.cmd == "set-volume") {
-	// live for scenes: SDLAudioDriver's mix callback reads state.audio.volume per audio
-	// buffer. Both stores are written, same as applyShowArgs - settings is the resolved
-	// configuration, state is what the mixer actually consults. A video wallpaper's mpv
-	// volume is bound at player creation, so videos adopt this on their next show.
 	const auto volume = command.args["volume"].get<int> ();
-	this->m_context.settings.audio.volume = volume;
-	this->m_context.state.audio.volume = volume;
-	if (this->m_renderContext != nullptr) {
-	    this->m_renderContext->setAudioVolume (volume);
+
+	if (const auto edited = this->editScreens (
+		this->m_screens.select (command.args), [volume] (Look& look) { look.volume = volume; }
+	    );
+	    !edited) {
+	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, edited.error ()));
+	    return;
 	}
+
 	sLog.out ("API: volume set to ", volume);
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (command.id, { { "volume", volume } }));
 	return;
     }
 
     if (command.cmd == "set-mouse") {
-	// live: WaylandMouseInput consults settings.mouse.enabled per event, so the very next
-	// pointer event honors it. Same store applyShowArgs writes.
 	const auto enabled = command.args["enabled"].get<bool> ();
-	this->m_context.settings.mouse.enabled = enabled;
+
+	if (const auto edited = this->editScreens (
+		this->m_screens.select (command.args), [enabled] (Look& look) { look.run.mouse = enabled; }
+	    );
+	    !edited) {
+	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, edited.error ()));
+	    return;
+	}
+
 	sLog.out ("API: mouse input ", enabled ? "ENABLED" : "DISABLED");
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (command.id, { { "mouse", enabled } }));
 	return;
@@ -1754,7 +1634,15 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 
     if (command.cmd == "set-audio") {
 	const auto enabled = command.args["enabled"].get<bool> ();
-	this->m_context.settings.audio.audioprocessing = enabled;
+
+	if (const auto edited = this->editScreens (
+		this->m_screens.select (command.args), [enabled] (Look& look) { look.run.audioProcessing = enabled; }
+	    );
+	    !edited) {
+	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, edited.error ()));
+	    return;
+	}
+
 	sLog.out ("API: audio processing ", enabled ? "ENABLED" : "DISABLED");
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (command.id, { { "audio", enabled } }));
 	return;
@@ -1795,7 +1683,15 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 	// CParticle::applyParallaxToModelMatrix, CScene::renderFrame) all consult it
 	// per frame, so nothing needs rebuilding
 	const auto enabled = command.args["enabled"].get<bool> ();
-	this->m_context.settings.mouse.disableparallax = !enabled;
+
+	if (const auto edited = this->editScreens (
+		this->m_screens.select (command.args), [enabled] (Look& look) { look.run.parallax = enabled; }
+	    );
+	    !edited) {
+	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, edited.error ()));
+	    return;
+	}
+
 	sLog.out ("API: parallax ", enabled ? "ENABLED" : "DISABLED");
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (command.id, { { "parallax", enabled } }));
 	return;
@@ -1819,19 +1715,18 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 	const bool wasShown = Render::OverlayLabel::shown ();
 	Render::OverlayLabel::set (text, corner, visible);
 
-	// a still picture is drawn without OpenGL, which the label needs
-	if (wasShown != Render::OverlayLabel::shown () && this->m_releaseReason == ReleaseReason::Live
-	    && std::ranges::all_of (this->m_backgrounds, [] (const auto& entry) {
-		   return entry.second->wallpaper->template is<PictureWallpaper> ();
-	       })) {
-	    try {
-		this->buildWallpapers ();
-	    } catch (const std::exception& e) {
-		Render::OverlayLabel::set (std::nullopt, std::nullopt, false);
-		this->m_commandServer->respond (
-		    client, Api::CommandDispatcher::failure (command.id, std::string ("overlay failed: ") + e.what ())
-		);
-		return;
+	// still pictures are drawn without OpenGL, which the label needs
+	if (wasShown != Render::OverlayLabel::shown () && this->m_releaseReason == ReleaseReason::Live) {
+	    Screens::Looks stills;
+
+	    for (const auto& [name, screen] : this->m_screens.all ()) {
+		if (screen.loaded == nullptr || screen.loaded->project->wallpaper->is<PictureWallpaper> ()) {
+		    stills.emplace (name, screen.look);
+		}
+	    }
+
+	    if (const auto changed = this->changeScreens (stills, true); !changed) {
+		sLog.error ("API: the overlay label can't be drawn: ", changed.error ());
 	    }
 	}
 
@@ -1853,25 +1748,17 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 	// (CScene skips creating particle systems entirely), so the current wallpaper
 	// has to be rebuilt for the change to show. Honest about it in the reply.
 	const auto enabled = command.args["enabled"].get<bool> ();
-	const bool changed = this->m_context.settings.general.disableParticles == enabled;
-	this->m_context.settings.general.disableParticles = !enabled;
-	bool rebuilt = false;
+	const auto before = this->m_screens.loaded ();
+	const auto edited = this->editScreens (this->m_screens.select (command.args), [enabled] (Look& look) {
+	    look.build.particles = enabled;
+	});
 
-	// rebuilding into released outputs would rebuild scenes with nowhere to draw;
-	// the flag is set, and the next acquire/show picks it up
-	if (changed && this->m_releaseReason == ReleaseReason::Live && !this->m_backgrounds.empty ()) {
-	    try {
-		this->rebuildForCurrentBackgrounds ();
-		rebuilt = true;
-	    } catch (const std::exception& e) {
-		sLog.error ("API: rebuild after set-particles failed: ", e.what ());
-		this->m_commandServer->respond (
-		    client, Api::CommandDispatcher::failure (command.id, std::string ("rebuild failed: ") + e.what ())
-		);
-		return;
-	    }
+	if (!edited) {
+	    this->m_commandServer->respond (client, Api::CommandDispatcher::failure (command.id, edited.error ()));
+	    return;
 	}
 
+	const bool rebuilt = before != this->m_screens.loaded ();
 	sLog.out ("API: particles ", enabled ? "ENABLED" : "DISABLED", rebuilt ? " (scene rebuilt)" : "");
 	this->m_commandServer->respond (
 	    client, Api::CommandDispatcher::done (command.id, { { "particles", enabled }, { "rebuilt", rebuilt } })
@@ -1912,7 +1799,7 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 	this->m_context.settings.render.fullscreenBehavior = *parsed;
 	// keep the launch default in step so a later show that OMITS the arg does not
 	// resurrect the old policy
-	this->m_showDefaults.fullscreenBehavior = *parsed;
+	this->m_launchPolicy.fullscreenBehavior = *parsed;
 	sLog.out ("API: fullscreen behavior set to ", fullscreenBehaviorName (*parsed));
 	this->m_commandServer->respond (
 	    client,
@@ -1971,7 +1858,9 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 	nlohmann::json result = nlohmann::json::object ();
 	nlohmann::json objects = nlohmann::json::array ();
 
-	for (const auto& [screen, project] : this->m_backgrounds) {
+	for (const auto* loaded : this->m_screens.loaded ()) {
+	    const auto& project = loaded->project;
+
 	    if (!project->wallpaper->is<Scene> ()) {
 		continue;
 	    }
@@ -2001,11 +1890,11 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 		objects.push_back (entry);
 	    }
 
-	    break; // mirror groups share one scene; one screen's list is the list
+	    break; // the first screen with a scene speaks for the rest
 	}
 
 	result["objects"] = objects;
-	result["skipped"] = this->m_context.settings.render.debug.skipObjects;
+	result["skipped"] = this->m_screens.first ().look.run.skipObjects;
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (command.id, result));
 	return;
     }
@@ -2016,54 +1905,14 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
     );
 }
 
-std::string WallpaperApplication::statusCurrentId () const {
-    if (this->m_current.shown ()) {
-	return this->m_current.id;
-    }
-
-    for (const auto& [screen, path] : this->m_context.settings.general.screenBackgrounds) {
-	if (screen.rfind ("span:", 0) != 0 && !path.empty ()) {
-	    return path.filename ().string ();
-	}
-    }
-
-    return "";
-}
-
-std::optional<std::string> WallpaperApplication::loadedTitle () const {
-    auto project = this->m_backgrounds.end ();
-
-    for (const auto& [screen, path] : this->m_context.settings.general.screenBackgrounds) {
-	if (screen.rfind ("span:", 0) != 0 && !path.empty ()) {
-	    project = this->m_backgrounds.find (screen);
-	    break;
-	}
-    }
-
-    if (project == this->m_backgrounds.end ()) {
-	project = this->m_backgrounds.find ("default");
-    }
-
-    if (project == this->m_backgrounds.end ()) {
-	return std::nullopt;
-    }
-
-    return project->second->title;
-}
-
 nlohmann::json WallpaperApplication::apiStatus () const {
-    nlohmann::json screens = nlohmann::json::object ();
-
-    for (const auto& [screen, path] : this->m_context.settings.general.screenBackgrounds) {
-	if (screen.rfind ("span:", 0) == 0) {
-	    continue;
-	}
-
-	screens[screen] = path.string ();
-    }
-
     const auto uptime
 	= std::chrono::duration_cast<std::chrono::seconds> (std::chrono::steady_clock::now () - this->m_startTime);
+
+    // the fields older than `screens` describe the first screen; a command without `screens` makes all of them equal
+    const auto& first = this->m_screens.first ();
+    const auto& look = first.look;
+    const auto screens = this->m_screens.status ();
 
     nlohmann::json result = nlohmann::json::object ();
     result["api"] = 1;
@@ -2072,24 +1921,19 @@ nlohmann::json WallpaperApplication::apiStatus () const {
     result["uptime_s"] = uptime.count ();
     result["restore_refused"] = this->m_bootGuard.restoreRefused ();
     result["screens"] = screens;
-    result["manual_pause"] = this->m_manualPauseRequested.load ();
+    result["manual_pause"] = this->m_screens.allPaused ();
     result["classic_k"] = g_LweClassicDivisor;
     result["classic_exp"] = g_LweFalloffExp;
     result["audio_gain"] = g_LweAudioGain;
     result["audio_smooth"] = g_LweAudioSmoothMs;
     result["clients"] = this->m_commandServer->clientCount ();
-    result["cc"] = { this->m_colorCorrection.x, this->m_colorCorrection.y, this->m_colorCorrection.z,
-		     this->m_colorCorrection.w };
-    result["speed"] = this->m_timescale;
+    result["cc"] = { look.cc.x, look.cc.y, look.cc.z, look.cc.w };
+    // a running-apps pause is reported as speed 0
+    result["speed"] = this->m_screens.frozen () ? 0.0f : look.run.speed;
 
-    const std::string currentId = this->statusCurrentId ();
-    const Api::ShownTitle none {};
-    const auto& kept = this->m_releaseReason == ReleaseReason::Live ? none : this->m_shownTitle;
-
-    result["current"] = { { "id", currentId },
-			  { "path", this->m_current.path },
-			  { "ui_id", this->m_current.uiId },
-			  { "title", Api::statusTitle (kept, currentId, this->loadedTitle ()) } };
+    result["current"] = { { "id", look.show.id.empty () ? look.build.path.filename ().string () : look.show.id },
+			  { "ui_id", look.show.uiId },
+			  { "title", first.title } };
     result["outputs"] = { { "state", this->m_releaseReason == ReleaseReason::Live ? "live" : "released" },
 			  { "reason",
 			    this->m_releaseReason == ReleaseReason::Deadman            ? "deadman"
@@ -2103,14 +1947,14 @@ nlohmann::json WallpaperApplication::apiStatus () const {
     result["app_condition"] = { { "behavior", this->m_appCondition.behavior },
 				{ "count", this->m_appCondition.names.size () },
 				{ "engaged", this->m_appCondition.pauseEngaged || this->appConditionStopEngaged () } };
-    result["volume"] = this->m_context.settings.audio.volume;
-    result["audio_processing"] = this->m_context.settings.audio.audioprocessing;
-    result["mouse"] = this->m_context.settings.mouse.enabled;
+    result["volume"] = look.volume;
+    result["audio_processing"] = look.run.audioProcessing;
+    result["mouse"] = look.run.mouse;
     result["automute"] = this->m_context.settings.audio.automute;
     result["fps"] = this->m_context.settings.render.maximumFPS;
     result["frames"] = this->m_videoDriver != nullptr ? this->m_videoDriver->getFrameCounter () : 0;
-    result["parallax"] = !this->m_context.settings.mouse.disableparallax;
-    result["particles"] = !this->m_context.settings.general.disableParticles;
+    result["parallax"] = look.run.parallax;
+    result["particles"] = look.build.particles;
     {
 	const auto overlay = Render::OverlayLabel::current ();
 	result["overlay"] = { { "visible", overlay.visible && !overlay.text.empty () },
@@ -2123,10 +1967,10 @@ nlohmann::json WallpaperApplication::apiStatus () const {
     result["instruments"] = Logging::instrumentsEnabled ();
     result["fullscreen_pause"] = this->m_context.settings.render.fullscreenBehavior != FullscreenBehavior::Off;
     // the quality switches this show set; empty = the launch value (the flag, else the environment)
-    result["quality"] = { { "ssfactor", this->m_context.settings.render.quality.ssfactor },
-			  { "clampcomposites", this->m_context.settings.render.quality.clampComposites },
-			  { "texcomp", this->m_context.settings.render.quality.texcomp },
-			  { "texdetail", this->m_context.settings.render.quality.texdetail } };
+    result["quality"] = { { "ssfactor", look.build.quality.ssfactor },
+			  { "clampcomposites", look.build.quality.clampComposites },
+			  { "texcomp", look.build.quality.texcomp },
+			  { "texdetail", look.build.quality.texdetail } };
     const auto& config = Config::get ();
     result["config"] = {
 	{ "LWE_SOCKET", { { "value", config.socket.value.string () }, { "source", config.socket.source } } },
@@ -2138,11 +1982,9 @@ nlohmann::json WallpaperApplication::apiStatus () const {
 	  { { "value", config.texdetailAuto.value ? "auto" : "full" }, { "source", config.texdetailAuto.source } } },
 	{ "LWE_HWDEC", { { "value", config.hwdec.value }, { "source", config.hwdec.source } } },
 	{ "LWE_CC",
-	  { { "value",
-	      { this->m_showDefaults.cc.x, this->m_showDefaults.cc.y, this->m_showDefaults.cc.z,
-		this->m_showDefaults.cc.w } },
+	  { { "value", { first.launch.cc.x, first.launch.cc.y, first.launch.cc.z, first.launch.cc.w } },
 	    { "source", config.cc.source } } },
-	{ "LWE_TIMESCALE", { { "value", this->m_showDefaults.timescale }, { "source", config.timescale.source } } },
+	{ "LWE_TIMESCALE", { { "value", first.launch.run.speed }, { "source", config.timescale.source } } },
 	{ "LWE_DEADMAN", { { "value", config.deadman.value }, { "source", config.deadman.source } } },
 	{ "LWE_CLASSICK", { { "value", config.classicK.value }, { "source", config.classicK.source } } },
 	{ "LWE_CLASSICEXP", { { "value", config.classicExp.value }, { "source", config.classicExp.source } } },
@@ -2150,49 +1992,13 @@ nlohmann::json WallpaperApplication::apiStatus () const {
 	{ "LWE_AUDIOSMOOTH", { { "value", config.audioSmooth.value }, { "source", config.audioSmooth.source } } },
     };
 
-    for (const auto& [screen, bg] : this->m_context.settings.general.screenBackgrounds) {
-	if (screen.rfind ("span:", 0) == 0) {
-	    continue;
-	}
-
-	const auto scalingIt = this->m_context.settings.general.screenScalings.find (screen);
-	const auto scaling = scalingIt != this->m_context.settings.general.screenScalings.end ()
-	    ? scalingIt->second
-	    : this->m_context.settings.render.window.scalingMode;
-	const auto clampIt = this->m_context.settings.general.screenClamps.find (screen);
-	const auto clamp = clampIt != this->m_context.settings.general.screenClamps.end ()
-	    ? clampIt->second
-	    : this->m_context.settings.render.window.clamp;
-
-	switch (scaling) {
-	    case WallpaperEngine::Render::WallpaperState::TextureUVsScaling::StretchUVs:
-		result["scaling"] = "stretch";
-		break;
-	    case WallpaperEngine::Render::WallpaperState::TextureUVsScaling::ZoomFitUVs:
-		result["scaling"] = "fit";
-		break;
-	    case WallpaperEngine::Render::WallpaperState::TextureUVsScaling::ZoomFillUVs:
-		result["scaling"] = "fill";
-		break;
-	    default:
-		result["scaling"] = "default";
-		break;
-	}
-
-	if (clamp == TextureFlags_ClampUVs) {
-	    result["clamp"] = "clamp";
-	} else if (clamp == TextureFlags_ClampUVsBorder) {
-	    result["clamp"] = "border";
-	} else {
-	    result["clamp"] = "repeat";
-	}
-
-	// all-outputs show semantics: every non-span screen carries the same values
-	break;
+    if (!screens.empty ()) {
+	const auto& shown = screens.begin ().value ();
+	result["scaling"] = shown["scaling"];
+	result["clamp"] = shown["clamp"];
     }
 
-    // the fit window of the wallpaper on screen, as the show or set-fit set it
-    result["fit"] = { { "zoom", this->m_fit.zoom }, { "pan_x", this->m_fit.panX }, { "pan_y", this->m_fit.panY } };
+    result["fit"] = Api::toJson (look.fit);
 
     return result;
 }
@@ -2225,40 +2031,6 @@ std::optional<std::filesystem::path> WallpaperApplication::resolveLibraryBackgro
     }
 }
 
-void WallpaperApplication::clearWallpapers () {
-    if (!this->m_renderContext->getWallpapers ().empty ()) {
-	this->makeAnyViewportCurrent ();
-    }
-
-    this->m_renderContext->clearWallpapers ();
-}
-
-void WallpaperApplication::rebuildForCurrentBackgrounds () {
-    // teardown order matters: the renderers reference project data, so they die first
-    this->clearWallpapers ();
-    this->m_backgrounds.clear ();
-
-    const auto evicted = this->m_renderContext->evictUnusedTextures ();
-
-    this->loadBackgrounds ();
-    this->setupProperties ();
-
-    for (const auto& [screen, project] : this->m_backgrounds) {
-	this->ensureBrowserForProject (*project);
-	this->ensureAudioForProject (*project);
-    }
-
-    this->buildWallpapers ();
-
-#ifdef __GLIBC__
-    // scene churn (especially mpv/FFmpeg teardown) leaves freed-but-unreturned heap
-    // pages; hand what is reclaimable back to the OS at the natural quiet point
-    malloc_trim (0);
-#endif
-
-    sLog.out ("API: rebuild complete, evicted ", evicted, " cached textures");
-}
-
 void WallpaperApplication::apiShow (
     int client, int64_t requestId, const std::string& backgroundId, const nlohmann::json& args
 ) {
@@ -2266,6 +2038,13 @@ void WallpaperApplication::apiShow (
 
     if (this->m_bootGuard.holdsShow (args)) {
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "held", true } }));
+	return;
+    }
+
+    const auto names = this->m_screens.select (args);
+
+    if (!names) {
+	this->m_commandServer->respond (client, Api::CommandDispatcher::failure (requestId, names.error ()));
 	return;
     }
 
@@ -2304,7 +2083,7 @@ void WallpaperApplication::apiShow (
 	}
     }
 
-    if (this->m_renderContext->getOutput ().getViewports ().empty ()) {
+    if (!this->makeAnyViewportCurrent ()) {
 	this->m_commandServer->respond (
 	    client, Api::CommandDispatcher::failure (requestId, "no active viewport to switch on")
 	);
@@ -2313,11 +2092,25 @@ void WallpaperApplication::apiShow (
 
     this->m_commandServer->respond (client, Api::CommandDispatcher::accepted (requestId));
 
-    if (const auto shown = this->applyShowCore (*path, args); !shown) {
+    Screens::Looks looks;
+
+    for (const auto& name : *names) {
+	// a span group keeps the wallpaper it was launched with
+	if (const auto& screen = this->m_screens.all ().at (name); !screen.span) {
+	    looks.emplace (name, screen.look.shown (screen.launch, *path, args));
+	}
+    }
+
+    if (const auto shown = this->changeScreens (looks, true); !shown) {
+	sLog.error ("API: show failed for ", path->string (), ": ", shown.error (), "; nothing changed");
 	this->m_commandServer->respond (
 	    client, Api::CommandDispatcher::failure (requestId, "show failed: " + shown.error ())
 	);
 	return;
+    }
+
+    if (!args.contains ("screens")) {
+	this->applyShowPolicy (args);
     }
 
     if (this->m_bootGuard.release (args, true)) {
@@ -2333,236 +2126,37 @@ void WallpaperApplication::apiShow (
     this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "path", path->string () } }));
 }
 
-std::expected<void, std::string>
-WallpaperApplication::applyShowCore (const std::filesystem::path& path, const nlohmann::json& args) {
-    this->m_context.settings.render.debug.skipObjects.clear ();
-
-    if (args.contains ("skip_objects")) {
-	auto& skips = this->m_context.settings.render.debug.skipObjects;
-
-	for (const auto& entry : args["skip_objects"]) {
-	    skips.push_back (entry.get<int> ());
-	}
-
-	sLog.out ("API: hiding ", skips.size (), " object id(s) for this wallpaper");
-    }
-
-    // skip_effects rides the show because effects are consumed at scene BUILD time:
-    // this rebuild constructs the scene without them, and the next plain show restores
-    // the full chain. Diagnostic contract, same family as set-skip.
-    auto& skipFx = this->m_context.settings.render.debug.skipEffects;
-    skipFx.clear ();
-
-    if (args.contains ("skip_effects")) {
-	for (const auto& entry : args["skip_effects"]) {
-	    skipFx.push_back (entry.get<int> ());
-	}
-
-	sLog.out ("API: building without ", skipFx.size (), " effect id(s)");
-    }
-
-    // keep the previous assignment for rollback
-    const auto previousBackgrounds = this->m_context.settings.general.screenBackgrounds;
-    const auto previousDefault = this->m_context.settings.general.defaultBackground;
-    const auto previousCC = this->m_colorCorrection;
-    const auto previousTimescale = this->m_timescale;
-    const auto previousProperties = this->m_context.settings.general.properties;
-    const auto previousScalings = this->m_context.settings.general.screenScalings;
-    const auto previousClamps = this->m_context.settings.general.screenClamps;
-    const auto previousFit = this->m_fit;
-    const auto previousVolume = this->m_context.settings.audio.volume;
-    const auto previousAudioProcessing = this->m_context.settings.audio.audioprocessing;
-    const auto previousMouse = this->m_context.settings.mouse.enabled;
-    const auto previousAutomute = this->m_context.settings.audio.automute;
-    const auto previousFullscreenBehavior = this->m_context.settings.render.fullscreenBehavior;
-    const auto previousQuality = this->m_context.settings.render.quality;
-
-    if (args.contains ("cc")) {
-	this->setColorCorrection (
-	    { args["cc"][0].get<float> (), args["cc"][1].get<float> (), args["cc"][2].get<float> (),
-	      args["cc"][3].get<float> () }
-	);
-    } else {
-	this->setColorCorrection (this->m_showDefaults.cc);
-    }
-
-    if (args.contains ("speed")) {
-	this->setTimescale (args["speed"].get<float> ());
-    } else {
-	this->setTimescale (this->m_showDefaults.timescale);
-    }
-
-    auto& propertyOverrides = this->m_context.settings.general.properties;
-    propertyOverrides.clear ();
-
-    if (args.contains ("properties")) {
-	for (const auto& [key, value] : args["properties"].items ()) {
-	    propertyOverrides[key] = value.is_string () ? value.get<std::string> () : value.dump ();
-	}
-
-	sLog.out ("API: applying ", propertyOverrides.size (), " property override(s)");
-    }
-
-    const auto boolArg = [&args] (const char* key, const bool fallback) -> bool {
-	return args.contains (key) ? args[key].get<bool> () : fallback;
-    };
-
-    this->m_context.settings.audio.volume
-	= args.contains ("volume") ? args["volume"].get<int> () : this->m_showDefaults.volume;
-    this->m_context.state.audio.volume = this->m_context.settings.audio.volume;
-    this->m_context.settings.audio.audioprocessing = boolArg ("audio_processing", this->m_showDefaults.audioProcessing);
-    this->m_context.settings.mouse.enabled = boolArg ("mouse", this->m_showDefaults.mouseEnabled);
-    this->m_context.settings.audio.automute = boolArg ("automute", this->m_showDefaults.automute);
-    this->m_context.settings.render.fullscreenBehavior = this->m_showDefaults.fullscreenBehavior;
+void WallpaperApplication::applyShowPolicy (const nlohmann::json& args) {
+    this->m_context.settings.audio.automute = args.value ("automute", this->m_launchPolicy.automute);
+    auto& behavior = this->m_context.settings.render.fullscreenBehavior;
+    behavior = this->m_launchPolicy.fullscreenBehavior;
 
     if (args.contains ("fullscreen_pause")) {
-	this->m_context.settings.render.fullscreenBehavior
-	    = args["fullscreen_pause"].get<bool> () ? FullscreenBehavior::Pause : FullscreenBehavior::Off;
+	behavior = args["fullscreen_pause"].get<bool> () ? FullscreenBehavior::Pause : FullscreenBehavior::Off;
     }
 
     if (args.contains ("fullscreen_behavior")) {
-	if (const auto parsed = parseFullscreenBehavior (args["fullscreen_behavior"].get<std::string> ());
-	    parsed.has_value ()) {
-	    this->m_context.settings.render.fullscreenBehavior = *parsed;
-	}
-    }
-
-    // scaling/clamp are part of the mirror-group key (path|scaling|clamp), so they must
-    // land in the per-screen maps BEFORE buildWallpapers re-derives the groups. One value
-    // for every non-span screen (all-outputs show semantics); omitted restores the launch
-    // maps wholesale. Span groups keep their own authored scaling.
-    if (args.contains ("scaling")) {
-	const auto& mode = args["scaling"].get<std::string> ();
-	auto scaling = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::DefaultUVs;
-
-	if (mode == "stretch") {
-	    scaling = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::StretchUVs;
-	} else if (mode == "fit") {
-	    scaling = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::ZoomFitUVs;
-	} else if (mode == "fill") {
-	    scaling = WallpaperEngine::Render::WallpaperState::TextureUVsScaling::ZoomFillUVs;
-	}
-
-	for (const auto& [screen, bg] : this->m_context.settings.general.screenBackgrounds) {
-	    if (screen.rfind ("span:", 0) != 0) {
-		this->m_context.settings.general.screenScalings[screen] = scaling;
-	    }
-	}
-    } else {
-	this->m_context.settings.general.screenScalings = this->m_showDefaults.screenScalings;
-    }
-
-    if (args.contains ("clamp")) {
-	const auto& mode = args["clamp"].get<std::string> ();
-	TextureFlags clamp = TextureFlags_NoFlags;
-
-	if (mode == "clamp") {
-	    clamp = TextureFlags_ClampUVs;
-	} else if (mode == "border") {
-	    clamp = TextureFlags_ClampUVsBorder;
-	}
-
-	for (const auto& [screen, bg] : this->m_context.settings.general.screenBackgrounds) {
-	    if (screen.rfind ("span:", 0) != 0) {
-		this->m_context.settings.general.screenClamps[screen] = clamp;
-	    }
-	}
-    } else {
-	this->m_context.settings.general.screenClamps = this->m_showDefaults.screenClamps;
-    }
-
-    // the wallpaper layer of the fit window: omitted means identity, set before the
-    // rebuild so buildWallpapers applies it, rolled back with the show
-    this->m_fit = args.contains ("fit") ? Api::fitFromJson (args["fit"]) : Api::Fit {};
-
-    // read at scene load, so set before the rebuild; rolled back with the show
-    auto& quality = this->m_context.settings.render.quality;
-    const auto factorArg = [&args] (const char* key) -> std::optional<float> {
-	if (!args.contains (key)) {
-	    return std::nullopt;
-	}
-
-	const double value = args[key].get<double> ();
-	return value <= 0.0 ? 0.0f : value > 4.0 ? 4.0f : static_cast<float> (value);
-    };
-    quality.ssfactor = factorArg ("ssfactor");
-    quality.clampComposites = factorArg ("clampcomposites");
-    quality.texcomp = args.contains ("texcomp") ? (args["texcomp"].get<bool> () ? "1" : "0") : "";
-    quality.texdetail = args.value ("texdetail", "");
-
-    try {
-	for (auto& [screen, bg] : this->m_context.settings.general.screenBackgrounds) {
-	    if (screen.rfind ("span:", 0) == 0) {
-		continue;
-	    }
-
-	    bg = path;
-	}
-
-	this->m_context.settings.general.defaultBackground = path;
-
-	this->rebuildForCurrentBackgrounds ();
-    } catch (const std::exception& e) {
-	sLog.error ("API: show failed for ", path.string (), ": ", e.what (), "; rolling back");
-
-	this->m_context.settings.general.screenBackgrounds = previousBackgrounds;
-	this->m_context.settings.general.defaultBackground = previousDefault;
-	this->m_colorCorrection = previousCC;
-	this->m_timescale = previousTimescale;
-	this->m_context.settings.general.properties = previousProperties;
-	this->m_context.settings.general.screenScalings = previousScalings;
-	this->m_context.settings.general.screenClamps = previousClamps;
-	this->m_fit = previousFit;
-	this->m_context.settings.audio.volume = previousVolume;
-	this->m_context.state.audio.volume = previousVolume;
-	this->m_context.settings.audio.audioprocessing = previousAudioProcessing;
-	this->m_context.settings.mouse.enabled = previousMouse;
-	this->m_context.settings.audio.automute = previousAutomute;
-	this->m_context.settings.render.fullscreenBehavior = previousFullscreenBehavior;
-	this->m_context.settings.render.quality = previousQuality;
-
-	try {
-	    this->rebuildForCurrentBackgrounds ();
-	} catch (const std::exception& rollbackError) {
-	    sLog.error ("API: rollback ALSO failed: ", rollbackError.what ());
-	}
-
-	return std::unexpected (e.what ());
-    }
-
-    // the swap is live: record the FULL show (args included) so a restart restores the
-    // wallpaper's look, not just its id
-    const bool file = args.contains ("path");
-    this->m_current = { .id = file ? "" : path.filename ().string (),
-			.path = file ? path.string () : "",
-			.uiId = args.contains ("ui_id") ? args["ui_id"].get<std::string> () : "",
-			.args = args };
-    return {};
-}
-
-void WallpaperApplication::applyFitWindow () {
-    if (!this->m_renderContext) {
-	return;
-    }
-
-    this->m_videoDriver->requestRedraw ();
-
-    const WallpaperEngine::Render::WallpaperState::Fit fit { .zoom = this->m_fit.zoom,
-							     .panX = this->m_fit.panX,
-							     .panY = this->m_fit.panY };
-
-    // mirror and span groups share one wallpaper; setting it per screen is idempotent
-    for (const auto& wallpaper : this->m_renderContext->getWallpapers () | std::views::values) {
-	wallpaper->setFit (fit);
+	behavior = parseFullscreenBehavior (args["fullscreen_behavior"].get<std::string> ()).value_or (behavior);
     }
 }
 
 void WallpaperApplication::apiSetFit (int client, int64_t requestId, const nlohmann::json& args) {
+    auto names = this->m_screens.select (args);
+
+    if (!names) {
+	this->m_commandServer->respond (client, Api::CommandDispatcher::failure (requestId, names.error ()));
+	return;
+    }
+
     // a push that names its wallpaper must not land the window on a scene swapped in since
     if (args.contains ("id")) {
 	const auto id = args["id"].get<std::string> ();
+	std::erase_if (*names, [&] (const std::string& name) {
+	    const auto& show = this->m_screens.all ().at (name).look.show;
+	    return id != show.id && id != show.uiId;
+	});
 
-	if (id != this->m_current.id && id != this->m_current.uiId) {
+	if (names->empty ()) {
 	    this->m_commandServer->respond (
 		client, Api::CommandDispatcher::failure (requestId, "wallpaper '" + id + "' is not on screen")
 	    );
@@ -2570,48 +2164,31 @@ void WallpaperApplication::apiSetFit (int client, int64_t requestId, const nlohm
 	}
     }
 
-    // written into the current show record too, so a restart carries it like a fit arg would
-    auto& fit = this->m_fit;
-    fit.zoom = std::clamp (args.value ("zoom", fit.zoom), 1.0f, 2.0f);
-    fit.panX = std::clamp (args.value ("pan_x", fit.panX), -1.0f, 1.0f);
-    fit.panY = std::clamp (args.value ("pan_y", fit.panY), -1.0f, 1.0f);
+    nlohmann::json applied;
+    const auto edited = this->editScreens (names, [&] (Look& look) {
+	auto& fit = look.fit;
+	fit.zoom = std::clamp (args.value ("zoom", fit.zoom), 1.0f, 2.0f);
+	fit.panX = std::clamp (args.value ("pan_x", fit.panX), -1.0f, 1.0f);
+	fit.panY = std::clamp (args.value ("pan_y", fit.panY), -1.0f, 1.0f);
+	applied = Api::toJson (fit);
+    });
 
-    if (this->m_current.shown ()) {
-	this->m_current.args["fit"] = { { "zoom", fit.zoom }, { "pan_x", fit.panX }, { "pan_y", fit.panY } };
+    if (!edited) {
+	this->m_commandServer->respond (client, Api::CommandDispatcher::failure (requestId, edited.error ()));
+	return;
     }
 
-    this->applyFitWindow ();
-    sLog.out ("API: fit zoom ", fit.zoom, " pan ", fit.panX, ",", fit.panY);
-
-    this->m_commandServer->respond (
-	client,
-	Api::CommandDispatcher::done (
-	    requestId, { { "fit", { { "zoom", fit.zoom }, { "pan_x", fit.panX }, { "pan_y", fit.panY } } } }
-	)
-    );
+    sLog.out ("API: fit ", applied.dump ());
+    this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "fit", applied } }));
 }
 
-void WallpaperApplication::screenRemoved (const std::string& name) {
-    if (!this->m_renderContext) {
-	return;
+void WallpaperApplication::screensChanged () {
+    if (this->m_videoDriver != nullptr) {
+	this->m_screens.setOutputs (
+	    this->m_videoDriver->getOutput ().getViewports () | std::views::keys
+	    | std::ranges::to<std::set<std::string>> ()
+	);
     }
-
-    const auto& wallpapers = this->m_renderContext->getWallpapers ();
-    const auto it = wallpapers.find (name);
-
-    if (it == wallpapers.end () || it->second->getMirrorOwner () != name) {
-	return;
-    }
-
-    std::set<std::string> live;
-
-    for (const auto& [screen, viewport] : this->m_renderContext->getOutput ().getViewports ()) {
-	live.insert (screen);
-    }
-
-    const auto owner = Render::MirrorOwner::next (wallpapers, name, live);
-    it->second->setMirrorOwner (owner);
-    sLog.out ("Mirror group: owner ", name, " left, ", owner.empty () ? "no member remains" : "now owned by " + owner);
 }
 
 namespace {
@@ -2672,20 +2249,10 @@ void WallpaperApplication::persistRuntimeState () const {
 	return;
     }
 
-    nlohmann::json state = nlohmann::json::object ();
+    auto state = this->m_screens.save ();
     state["version"] = RUNTIME_STATE_VERSION;
-    state["current"] = Api::toJson (this->m_current);
-    state["paused"] = this->m_manualPauseRequested.load ();
     state["fps"] = this->m_context.settings.render.maximumFPS;
-    state["volume"] = this->m_context.settings.audio.volume;
-    state["audio_processing"] = this->m_context.settings.audio.audioprocessing;
     state["automute"] = this->m_context.settings.audio.automute;
-    state["mouse"] = this->m_context.settings.mouse.enabled;
-    state["parallax"] = !this->m_context.settings.mouse.disableparallax;
-    state["particles"] = !this->m_context.settings.general.disableParticles;
-    state["speed"] = this->m_timescale;
-    state["cc"] = { this->m_colorCorrection.x, this->m_colorCorrection.y, this->m_colorCorrection.z,
-		    this->m_colorCorrection.w };
     state["fullscreen_behavior"] = fullscreenBehaviorName (this->m_context.settings.render.fullscreenBehavior);
     state["fullscreen_ignore"] = this->m_context.settings.render.fullscreenPauseIgnoreAppIds;
     state["tuning"] = { { "classic_k", g_LweClassicDivisor },
@@ -2776,47 +2343,8 @@ void WallpaperApplication::restoreRuntimeState () {
 	    this->m_context.settings.render.maximumFPS = state["fps"].get<int> ();
 	}
 
-	if (state.contains ("volume")) {
-	    const auto volume = state["volume"].get<int> ();
-	    this->m_context.settings.audio.volume = volume;
-	    this->m_context.state.audio.volume = volume;
-
-	    if (this->m_renderContext != nullptr) {
-		this->m_renderContext->setAudioVolume (volume);
-	    }
-	}
-
-	if (state.contains ("audio_processing")) {
-	    this->m_context.settings.audio.audioprocessing = state["audio_processing"].get<bool> ();
-	}
-
 	if (state.contains ("automute")) {
 	    this->m_context.settings.audio.automute = state["automute"].get<bool> ();
-	}
-
-	if (state.contains ("mouse")) {
-	    this->m_context.settings.mouse.enabled = state["mouse"].get<bool> ();
-	}
-
-	if (state.contains ("parallax")) {
-	    this->m_context.settings.mouse.disableparallax = !state["parallax"].get<bool> ();
-	}
-
-	if (state.contains ("particles")) {
-	    // restore runs before the show below, so the scene BUILDS with the flag;
-	    // no rebuild step is owed here
-	    this->m_context.settings.general.disableParticles = !state["particles"].get<bool> ();
-	}
-
-	if (state.contains ("speed")) {
-	    this->setTimescale (state["speed"].get<float> ());
-	}
-
-	if (state.contains ("cc") && state["cc"].is_array () && state["cc"].size () == 4) {
-	    this->setColorCorrection (
-		{ state["cc"][0].get<float> (), state["cc"][1].get<float> (), state["cc"][2].get<float> (),
-		  state["cc"][3].get<float> () }
-	    );
 	}
 
 	if (state.contains ("fullscreen_behavior")) {
@@ -2825,7 +2353,7 @@ void WallpaperApplication::restoreRuntimeState () {
 	    if (const auto parsed = parseFullscreenBehavior (state["fullscreen_behavior"].get<std::string> ());
 		parsed.has_value ()) {
 		this->m_context.settings.render.fullscreenBehavior = *parsed;
-		this->m_showDefaults.fullscreenBehavior = *parsed;
+		this->m_launchPolicy.fullscreenBehavior = *parsed;
 	    }
 	}
 
@@ -2856,38 +2384,22 @@ void WallpaperApplication::restoreRuntimeState () {
 	    this->m_appCondition.behavior = cond.value ("behavior", "off");
 	}
 
-	// version 1 and 2 files both carry the show on screen at the top; the rotation,
-	// lanes, playlists, groups and schedule older engines wrote beside it are ignored
-	const auto current = Api::showRecordFromJson (state.value ("current", nlohmann::json::object ()));
+	// a file from before `screens` carries one show at the top; the rotation, lanes, playlists,
+	// groups and schedule older engines wrote beside it are ignored
+	const auto saved = this->m_screens.restore (state, [this] (const std::string& id) {
+	    auto path = resolveLibraryBackground (id);
+	    return path.has_value () && this->preflightWallpaper (path->string ()) ? path : std::nullopt;
+	});
 
-	if (current.shown ()) {
-	    // same recipe as the show verb: resolve, preflight, current viewport, core
-	    const bool file = !current.path.empty ();
-	    const auto& name = file ? current.path : current.id;
-	    const auto path = file ? current.path : resolveLibraryBackground (current.id);
-	    // a set-* command after the show is newer than the show's own arguments
-	    auto args = current.args;
-
-	    for (const auto* key :
-		 { "volume", "audio_processing", "automute", "mouse", "speed", "cc", "fullscreen_behavior" }) {
-		if (state.contains (key)) {
-		    args[key] = state[key];
-		}
+	for (const auto& [name, screen] : saved) {
+	    if (const auto shown = this->changeScreens ({ { name, screen.look } }, true); !shown) {
+		sLog.error ("state restore: show failed on ", name, ": ", shown.error ());
+	    } else if (!screen.look.build.path.empty ()) {
+		sLog.out ("state restore: showing ", screen.look.build.path.string (), " on ", name);
 	    }
 
-	    if (!path.has_value () || (!file && !this->preflightWallpaper (path->string ()))) {
-		sLog.error ("state restore: persisted background no longer resolves: ", name);
-	    } else if (this->m_renderContext->getOutput ().getViewports ().empty ()) {
-		sLog.error ("state restore: no active viewport to restore onto");
-	    } else if (const auto shown = this->applyShowCore (*path, args); !shown) {
-		sLog.error ("state restore: show failed: ", shown.error ());
-	    } else {
-		this->m_current = current;
-		sLog.out ("state restore: showing ", name);
-	    }
+	    this->m_screens.setPaused ({ name }, screen.paused);
 	}
-
-	this->m_manualPauseRequested = state.value ("paused", false);
     } catch (const std::exception& e) {
 	sLog.error ("state restore failed: ", e.what ());
     }
@@ -2937,27 +2449,24 @@ std::expected<void, std::string> WallpaperApplication::apiReleaseOutputs (const 
 
     // GL teardown FIRST, while a surface still exists to hold the context current:
     // scenes, decoders and sole-owner cached textures all die here (VRAM freed)
-    if (this->m_renderContext->getOutput ().getViewports ().empty ()) {
+    if (!this->makeAnyViewportCurrent ()) {
 	return std::unexpected ("no active viewport");
     }
 
-    Api::keepTitle (this->m_shownTitle, this->statusCurrentId (), this->loadedTitle ());
-    this->clearWallpapers ();
-    this->m_backgrounds.clear ();
+    this->m_screens.unload ();
     const auto evicted = this->m_renderContext->evictUnusedTextures ();
 
     if (!this->m_videoDriver->releaseOutputSurfaces ()) {
 	sLog.error ("API: release-outputs unsupported or no surfaces; rebuilding");
 
-	try {
-	    this->rebuildForCurrentBackgrounds ();
-	} catch (const std::exception& e) {
-	    sLog.error ("API: rebuild after failed release also failed: ", e.what ());
+	if (const auto rebuilt = this->m_screens.reload (this->loader ()); !rebuilt) {
+	    sLog.error ("API: rebuild after failed release also failed: ", rebuilt.error ());
 	}
 
 	return std::unexpected ("driver does not support releasing outputs");
     }
 
+    this->screensChanged ();
     this->m_releaseReason = reason;
     sLog.out (
 	"API: outputs RELEASED (",
@@ -3066,11 +2575,11 @@ std::expected<void, std::string> WallpaperApplication::apiAcquireOutputs () {
     // dead-man reads it as a dead client and releases the outputs it just restored
     this->m_lastRender.store (std::chrono::steady_clock::now ().time_since_epoch ().count ());
 
-    try {
-	this->rebuildForCurrentBackgrounds ();
-    } catch (const std::exception& e) {
-	sLog.error ("API: rebuild after acquire failed: ", e.what ());
-	return std::unexpected (std::string ("outputs acquired but rebuild failed: ") + e.what ());
+    this->screensChanged ();
+
+    if (const auto rebuilt = this->m_screens.reload (this->loader ()); !rebuilt) {
+	sLog.error ("API: rebuild after acquire failed: ", rebuilt.error ());
+	return std::unexpected ("outputs acquired but rebuild failed: " + rebuilt.error ());
     }
 
     sLog.out ("API: outputs ACQUIRED, wallpapers rebuilt");
@@ -3171,7 +2680,7 @@ void WallpaperApplication::tickAppCondition () {
     // revert side first: a standing hold whose trigger vanished, or whose behavior was
     // reconfigured out from under it, must let go before any new engagement
     if (cond.pauseEngaged && (!wantActive || behavior != FullscreenBehavior::Pause)) {
-	this->setTimescale (cond.prevTimescale);
+	this->m_screens.setFrozen (false);
 	cond.pauseEngaged = false;
 	sLog.out ("API: app-condition pause RELEASED (no listed process running)");
     }
@@ -3187,10 +2696,7 @@ void WallpaperApplication::tickAppCondition () {
     }
 
     if (behavior == FullscreenBehavior::Pause && !cond.pauseEngaged) {
-	// the master-pause fact (timescale 0) - the same single fact the panel's header
-	// pause drives; never a second pause mechanism
-	cond.prevTimescale = this->m_timescale;
-	this->setTimescale (0.0f);
+	this->m_screens.setFrozen (true);
 	cond.pauseEngaged = true;
 	sLog.out ("API: app-condition pause ENGAGED (listed process running)");
     } else if (behavior == FullscreenBehavior::Stop && this->m_releaseReason == ReleaseReason::Live) {
@@ -3250,6 +2756,7 @@ void WallpaperApplication::show () {
 
 	render ();
     }
+    this->m_screens.unload ();
     this->m_renderContext.reset ();
     cleanup ();
 }
@@ -3266,23 +2773,7 @@ void WallpaperApplication::update (Render::Drivers::Output::OutputViewport* view
 }
 
 bool WallpaperApplication::willRenderScene (const Render::Drivers::Output::OutputViewport* viewport) const {
-    return !this->needsGpu (viewport->name)
-	|| (m_renderContext != nullptr && m_renderContext->willRenderScene (viewport));
-}
-
-void WallpaperApplication::setColorCorrection (const glm::vec4& cc) {
-    this->m_colorCorrection = { std::clamp (cc.x, 0.0f, 4.0f), std::clamp (cc.y, 0.0f, 4.0f),
-				std::clamp (cc.z, 0.0f, 4.0f), std::clamp (cc.w, -6.4f, 6.4f) };
-}
-
-void WallpaperApplication::setTimescale (const float timescale) {
-    this->m_timescale = std::clamp (timescale, 0.0f, 20.0f);
-    if (this->m_renderContext != nullptr) {
-	this->m_renderContext->setPause (this->m_isPaused || this->m_timescale == 0.0f);
-	if (this->m_timescale > 0.0f) {
-	    this->m_renderContext->setPlaybackSpeed (std::min (this->m_timescale, 100.0f));
-	}
-    }
+    return !this->needsGpu (viewport->name) || this->m_screens.willRender (viewport->name);
 }
 
 double WallpaperApplication::secondsSinceLastRender () const {
@@ -3305,8 +2796,12 @@ void WallpaperApplication::signal (int signal) {
     }
 
     if (signal == SIGUSR2) {
-	this->m_manualPauseRequested = !this->m_manualPauseRequested;
-	sLog.out ("Manual pause ", this->m_manualPauseRequested ? "REQUESTED" : "RELEASED", " by signal");
+	const bool paused = !this->m_screens.allPaused ();
+	this->makeAnyViewportCurrent ();
+	this->m_screens.setPaused (
+	    this->m_screens.all () | std::views::keys | std::ranges::to<std::vector<std::string>> (), paused
+	);
+	sLog.out ("Manual pause ", paused ? "REQUESTED" : "RELEASED", " by signal");
 	return;
     }
 
@@ -3339,24 +2834,6 @@ void WallpaperApplication::dispatchSignals () {
     }
 }
 
-std::string WallpaperApplication::resolveWallpaperLookupKey (const std::string& backgroundKey) const {
-    if (backgroundKey.rfind ("span:", 0) != 0) {
-	return backgroundKey;
-    }
-
-    for (const auto& spanGroup : this->m_context.settings.general.spanGroups) {
-	if (spanGroup.screens.empty ()) {
-	    continue;
-	}
-
-	if ("span:" + spanGroup.screens.front () == backgroundKey) {
-	    return spanGroup.screens.front ();
-	}
-    }
-
-    return backgroundKey;
-}
-
 void WallpaperApplication::checkPropertyReload () {
     if (!this->m_reloadPropertiesRequested.exchange (false)) {
 	return;
@@ -3383,10 +2860,13 @@ void WallpaperApplication::checkPropertyReload () {
 	return;
     }
 
-    for (const auto& [screen, project] : this->m_backgrounds) {
-	if (!overrides.contains (screen)) {
+    for (const auto& [screen, shown] : this->m_screens.all ()) {
+	if (!overrides.contains (screen) || shown.loaded == nullptr) {
 	    continue;
 	}
+
+	const auto& [id, project, wallpaper] = *shown.loaded;
+	const Screens::Scope scope (this->m_context, shown.look, this->m_audioRecorder.get ());
 
 	const auto& screenOverrides = overrides[screen];
 	std::map<std::string, PropertySharedPtr> changed;
@@ -3411,28 +2891,17 @@ void WallpaperApplication::checkPropertyReload () {
 	    continue;
 	}
 
-	const auto wallpaperIt
-	    = this->m_renderContext->getWallpapers ().find (this->resolveWallpaperLookupKey (screen));
-
-	if (wallpaperIt == this->m_renderContext->getWallpapers ().end ()) {
-	    continue;
-	}
-
-	if (auto* scene = dynamic_cast<WallpaperEngine::Render::Wallpapers::CScene*> (wallpaperIt->second.get ())) {
+	if (auto* scene = dynamic_cast<WallpaperEngine::Render::Wallpapers::CScene*> (wallpaper.get ())) {
 	    scene->getScriptEngine ().notifyUserPropertiesChanged (changed);
 	    continue;
 	}
 
-	if (auto* web = dynamic_cast<WallpaperEngine::Render::Wallpapers::CWeb*> (wallpaperIt->second.get ())) {
+	if (auto* web = dynamic_cast<WallpaperEngine::Render::Wallpapers::CWeb*> (wallpaper.get ())) {
 	    for (const auto& [key, property] : changed) {
 		web->notifyPropertyChanged (key);
 	    }
 	}
     }
-}
-
-const std::map<std::string, ProjectUniquePtr>& WallpaperApplication::getBackgrounds () const {
-    return this->m_backgrounds;
 }
 
 ApplicationContext& WallpaperApplication::getContext () const { return this->m_context; }
@@ -3443,10 +2912,6 @@ const WallpaperEngine::Render::Drivers::Output::Output& WallpaperApplication::ge
 
 void WallpaperApplication::setDestinationFramebuffer (GLuint framebuffer) {
     this->m_destinationFramebuffer = framebuffer;
-    // Update all wallpapers with the new destination framebuffer
-    for (const auto& [screen, wallpaper] : this->m_renderContext->getWallpapers ()) {
-	wallpaper->setDestinationFramebuffer (framebuffer);
-    };
 }
 
 GLuint WallpaperApplication::getDestinationFramebuffer () const { return this->m_destinationFramebuffer; }

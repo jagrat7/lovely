@@ -83,7 +83,7 @@ public:
     bool releaseOutputSurfaces () override;
     bool acquireOutputSurfaces () override;
     [[nodiscard]] bool canShowPixels () const override { return true; }
-    void requestRedraw () override;
+    void requestRedraw (const std::string& output) override;
     void releaseGL () override;
     /** starts EGL if it isn't running */
     void startEGL ();

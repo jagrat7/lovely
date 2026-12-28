@@ -38,33 +38,25 @@ namespace Render {
 	RenderContext (Drivers::VideoDriver& driver, WallpaperApplication& app, Media::MediaSource& mediaSource);
 
 	void render (Drivers::Output::OutputViewport* viewport);
-	[[nodiscard]] bool willRenderScene (const Drivers::Output::OutputViewport* viewport) const;
-	void setWallpaper (const std::string& display, std::shared_ptr<CWallpaper> wallpaper);
-	void clearWallpapers ();
 	/** drop sole-owner texture cache entries; see TextureCache::evictUnused. Needs a current GL context */
 	size_t evictUnusedTextures ();
 	/** makes the texture cache, once an output is current */
 	void startGL ();
-	/** frees every GL object kept between wallpapers, for a context that is about to go */
+	/** frees what is left of OpenGL once no wallpaper uses it, for a context that is about to go */
 	void releaseGL ();
-	void setPause (bool newState) const;
-	/** fan a playback-speed change to every wallpaper (mpv-backed ones consume it) */
-	void setPlaybackSpeed (float speed) const;
-	/** fan a live volume change (0..128) to every wallpaper (mpv-backed ones consume it) */
-	void setAudioVolume (int volume) const;
+	[[nodiscard]] bool usesGL () const { return this->m_textureCache != nullptr; }
 	[[nodiscard]] Input::InputContext& getInputContext () const;
 	[[nodiscard]] const WallpaperApplication& getApp () const;
 	[[nodiscard]] const Drivers::VideoDriver& getDriver () const;
 	[[nodiscard]] const Drivers::Output::Output& getOutput () const;
-	[[nodiscard]] std::shared_ptr<const TextureProvider> resolveTexture (const std::string& name) const;
-	[[nodiscard]] const std::map<std::string, std::shared_ptr<CWallpaper>>& getWallpapers () const;
+	/** A texture of the given wallpaper; two wallpapers may use one name for different files */
+	[[nodiscard]] std::shared_ptr<const TextureProvider>
+	resolveTexture (const Data::Model::Project& project, const std::string& name) const;
 	[[nodiscard]] Media::MediaSource& getMediaSource () const;
 
     private:
 	/** Video driver in use */
 	Drivers::VideoDriver& m_driver;
-	/** Maps screen -> wallpaper list */
-	std::map<std::string, std::shared_ptr<CWallpaper>> m_wallpapers = {};
 	/** App that holds the render context */
 	WallpaperApplication& m_app;
 	/** Source for the media playback information */

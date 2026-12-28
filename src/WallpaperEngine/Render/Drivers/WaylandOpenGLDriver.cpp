@@ -282,8 +282,6 @@ void WaylandOpenGLDriver::onLayerClose (Output::WaylandOutputViewport* viewport)
 	this->viewportInFocus = nullptr;
     }
 
-    this->getApp ().screenRemoved (viewport->name);
-
     // the same teardown the bench release path uses, so a pending frame callback and
     // the cursor objects go with the surfaces here too
     viewport->teardownSurfaces ();
@@ -303,6 +301,8 @@ void WaylandOpenGLDriver::onLayerClose (Output::WaylandOutputViewport* viewport)
 
     // reset the viewports
     this->getOutput ().reset ();
+
+    this->getApp ().screensChanged ();
 
     // finally free memory used by the viewport
     delete viewport;
@@ -416,8 +416,7 @@ void WaylandOpenGLDriver::onOutputAnnounced (Output::WaylandOutputViewport* view
 
     viewport->setupLS ();
     this->getOutput ().reset ();
-    // prime the frame-callback chain for the new surface; the keepalive is the backstop
-    this->getApp ().update (viewport);
+    this->getApp ().screensChanged ();
 }
 
 void WaylandOpenGLDriver::setupOutputLayerSurfaces () {
@@ -518,9 +517,11 @@ void WaylandOpenGLDriver::releaseGL () {
     m_glLoaded = false;
 }
 
-void WaylandOpenGLDriver::requestRedraw () {
+void WaylandOpenGLDriver::requestRedraw (const std::string& output) {
     for (const auto& viewport : this->m_screens) {
-	viewport->framePending = viewport->layerSurface != nullptr;
+	if (viewport->name == output) {
+	    viewport->framePending = viewport->layerSurface != nullptr;
+	}
     }
 }
 
@@ -557,10 +558,17 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
 	polled.push_back ({ .fd = fd, .events = POLLIN, .revents = 0 });
     }
 
+    // a paused screen's surface keeps its last frame, unless the surface is new or was resized since
+    const auto needsFrame = [this] (const Output::WaylandOutputViewport& viewport) -> bool {
+	return !viewport.callbackInitialized || this->getApp ().getScreens ().needsFrame (viewport.name);
+    };
+
     // The timeout is always bounded so the keepalive below gets a tick even with the API
     // off and the callback chain dead; 100 ms with the API keeps command latency low. Still
     // pictures need neither: whatever changes one wakes the poll.
-    const bool pending = std::ranges::any_of (this->m_screens, &Output::WaylandOutputViewport::framePending);
+    const bool pending = std::ranges::any_of (this->m_screens, [&needsFrame] (const auto* viewport) {
+	return viewport->framePending && needsFrame (*viewport);
+    });
     const int timeout = pending ? 0 : apiFds.empty () || !this->getApp ().needsGpu () ? 2000 : 100;
     const int ready = poll (polled.data (), polled.size (), timeout);
 
@@ -597,7 +605,7 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
 	for (const auto& viewport : this->getOutput ().getViewports () | std::views::values) {
 	    auto* wlViewport = dynamic_cast<Output::WaylandOutputViewport*> (viewport);
 
-	    if (wlViewport == nullptr || !wlViewport->framePending) {
+	    if (wlViewport == nullptr || !wlViewport->framePending || !needsFrame (*wlViewport)) {
 		continue;
 	    }
 
@@ -617,7 +625,8 @@ void WaylandOpenGLDriver::dispatchEventQueue () {
 
     if (!m_requestedExit && this->getApp ().secondsSinceLastRender () > 2.0) {
 	for (const auto& viewport : this->getOutput ().getViewports () | std::views::values) {
-	    if (!this->getApp ().needsGpu (viewport->name)) {
+	    if (const auto* wlViewport = dynamic_cast<Output::WaylandOutputViewport*> (viewport);
+		!this->getApp ().needsGpu (viewport->name) || (wlViewport != nullptr && !needsFrame (*wlViewport))) {
 		continue;
 	    }
 

@@ -433,6 +433,8 @@ void WaylandOutputViewport::resize () {
     this->viewport = { 0, 0, this->size.x * this->scale, this->size.y * this->scale };
     this->framePending = true;
 
+    this->callbackInitialized = false;
+
     if (this->eglWindow) {
 	wl_egl_window_resize (this->eglWindow, this->size.x * this->scale, this->size.y * this->scale, 0, 0);
     }

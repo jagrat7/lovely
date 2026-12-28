@@ -9,6 +9,28 @@ const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
 const FILES = fileURLToPath(new URL("./files", import.meta.url));
 const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/linux-wallpaperengine", import.meta.url)));
 
+/** The private sway's two screens, of different sizes so nothing can pass by mixing them up. */
+export const SCREENS = ["HEADLESS-1", "HEADLESS-2"] as const;
+export type ScreenName = (typeof SCREENS)[number];
+
+/** What `status` says about one screen. */
+export interface ScreenStatus {
+  id: string;
+  ui_id: string;
+  title: string;
+  path: string;
+  paused: boolean;
+  volume: number;
+  speed: number;
+  mouse: boolean;
+  audio_processing: boolean;
+  fit: { zoom: number; pan_x: number; pan_y: number };
+  connected: boolean;
+  /** Which loaded wallpaper it shows; 0 for none, equal on screens that share one, new after a rebuild */
+  load: number;
+  frames: number;
+}
+
 /** The parts of the engine's `status` reply the tests read. */
 export interface Status {
   volume: number;
@@ -17,9 +39,11 @@ export interface Status {
   speed: number;
   fps: number;
   manual_pause: boolean;
-  current: { id: string; path: string; title: string };
+  fit: { zoom: number };
+  current: { id: string };
+  screens: Record<ScreenName, ScreenStatus>;
   uptime_s: number;
-  /** how many times the engine has drawn */
+  /** How many times the engine has drawn */
   frames: number;
 }
 
@@ -65,7 +89,8 @@ export class Engine {
     return join(this.dir, "files", name);
   }
 
-  static async open(): Promise<Engine> {
+  /** `prepare` can put files in the temporary folder before the engine first starts. */
+  static async open(prepare: (dir: string) => void = () => {}): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
@@ -84,7 +109,9 @@ export class Engine {
     huge.writeUInt32BE(2_000_000, 16);
     huge.writeUInt32BE(2_000_000, 20);
     writeFileSync(at("files/huge.png"), huge);
-    writeFileSync(at("sway.conf"), "output HEADLESS-1 resolution 320x180\nxwayland disable\n");
+    writeFileSync(at("sway.conf"), "output HEADLESS-1 resolution 320x180\noutput HEADLESS-2 resolution 240x320\nxwayland disable\n");
+
+    prepare(dir);
 
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "/usr/bin",
@@ -96,6 +123,7 @@ export class Engine {
       XDG_DATA_HOME: at("data"),
       XDG_SESSION_TYPE: "wayland",
       WLR_BACKENDS: "headless",
+      WLR_HEADLESS_OUTPUTS: `${SCREENS.length}`,
       WLR_LIBINPUT_NO_DEVICES: "1",
       WLR_RENDERER: "pixman",
       LIBGL_ALWAYS_SOFTWARE: "1",
@@ -119,7 +147,7 @@ export class Engine {
     const log = openSync(join(this.dir, "engine.log"), "a");
     const engine = spawn(
       ENGINE,
-      ["--daemon", "--screen-root", "HEADLESS-1", "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
+      ["--daemon", ...SCREENS.flatMap((name) => ["--screen-root", name]), "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
       { env: this.env, stdio: ["ignore", log, log] },
     );
     this.engine = engine;
@@ -164,18 +192,9 @@ export class Engine {
     return reply.result as Status;
   }
 
-  /** Quits the engine and starts it again on the same saved state, as a service restart does. */
-  async restart(): Promise<Reply> {
-    const reply = await this.send("quit");
-    await exited(this.engine!);
-    this.socket!.destroy();
-    await this.start();
-    return reply;
-  }
-
-  /** What the private screen shows now, as a PNG. */
-  screenshot(): Buffer {
-    const grim = spawnSync("grim", ["-t", "png", "-"], { env: this.env, maxBuffer: 1 << 26 });
+  /** What a private screen shows now, as a PNG. */
+  screenshot(screen: ScreenName): Buffer {
+    const grim = spawnSync("grim", ["-o", screen, "-t", "png", "-"], { env: this.env, maxBuffer: 1 << 26 });
     if (grim.status !== 0) throw new Error(`grim failed: ${grim.error ?? grim.stderr}`);
     return grim.stdout;
   }
@@ -185,12 +204,32 @@ export class Engine {
     return /libgallium|_dri\.so/.test(readFileSync(`/proc/${this.engine!.pid}/maps`, "utf8"));
   }
 
-  /** Changes the size of the private screen, as unplugging a monitor for another does. */
-  resizeScreen(size: string): void {
-    const socket = readdirSync(this.env.XDG_RUNTIME_DIR!).find((f) => f.startsWith("sway-ipc"))!;
-    const args = ["-s", join(this.env.XDG_RUNTIME_DIR!, socket), "output", "HEADLESS-1", "resolution", size];
-    const swaymsg = spawnSync("swaymsg", args, { env: this.env });
-    if (swaymsg.status !== 0) throw new Error(`swaymsg failed: ${swaymsg.stderr}`);
+  /** Plugs a screen in or out. */
+  async plug(screen: ScreenName, plugged: boolean): Promise<void> {
+    await this.configureScreen(screen, plugged ? "enable" : "disable");
+  }
+
+  /** Runs sway's `output` command on a private screen. */
+  async configureScreen(screen: ScreenName, ...command: string[]): Promise<void> {
+    const sway = spawn("swaymsg", ["-q", "output", screen, ...command], {
+      env: { ...this.env, SWAYSOCK: join(this.env.XDG_RUNTIME_DIR!, this.swaySocket()) },
+    });
+    await exited(sway);
+    if (sway.exitCode !== 0) throw new Error(`swaymsg could not ${command.join(" ")} ${screen}`);
+  }
+
+  private swaySocket(): string {
+    return readdirSync(this.env.XDG_RUNTIME_DIR!).find((file) => file.startsWith("sway-ipc."))!;
+  }
+
+  /** Quits the engine and starts it again on the same saved state, as a service restart does. */
+  async restart(whileDown: () => Promise<void> = async () => {}): Promise<Reply> {
+    const reply = await this.send("quit");
+    await exited(this.engine!);
+    this.socket!.destroy();
+    await whileDown();
+    await this.start();
+    return reply;
   }
 
   async close(): Promise<void> {
