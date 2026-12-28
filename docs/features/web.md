@@ -7,7 +7,8 @@ with the first page and end when none is left, so the others never pay for them.
 
 | What | Automatic test |
 |---|---|
-| A page is drawn, and comes on once it has painted | `frames.test.ts` |
+| A page is drawn, and comes on once it has painted | `frames.test.ts`, `web.test.ts` |
+| Pages without a workshop id, from outside the library, or beside another page | `web.test.ts` |
 | The browser ends after the last page | none |
 | A crash of the browser leaves the engine running | none |
 
@@ -22,7 +23,6 @@ with the first page and end when none is left, so the others never pay for them.
 ```
 tools/verify.ts start 640x360
 tools/verify.ts show web | jq -c '.[] | {id}'; sleep 5
-tools/verify.ts show web | jq -c '.[] | {id}'; sleep 2
 tools/verify.ts shot web
 tools/verify.ts status | jq -c .memory_mb
 tools/verify.ts show gif | jq -c '.[] | {id}'; sleep 1; tools/verify.ts shot gif
@@ -39,6 +39,4 @@ tools/verify.ts stop
 
 ## Gotchas
 
-- Show the page twice. Without a graphics card the browser restarts its drawing process at
-  first, and a page opened before that stays black.
 - It needs Xwayland, and errors about Vulkan, EGL and GPU in the log are normal here.
