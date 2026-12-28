@@ -182,6 +182,20 @@ void main() {
   }
 }, 60_000);
 
+test("a failed switch from a photo gives OpenGL back", async () => {
+  const app = await Engine.open((dir) => addScene(join(dir, "data/lwe/wallpapers"), "bad", (layer) => [{ ...layer, size: "99999 1" }]));
+  try {
+    const gone = () => until("OpenGL to go", async () => ((await app.status()).graphics === null && !app.usesOpenGL()) || undefined);
+    expect(await app.send("show", { path: app.file("photo.jpg") })).toMatchObject({ ok: true });
+    await gone();
+    expect(await app.send("show", { id: "bad" })).toMatchObject({ ok: false });
+    await gone();
+    expect((await app.status()).screens[ONE]).toMatchObject({ id: "photo.jpg" });
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
 test("the engine still quits cleanly when it is told to stop after a video", async () => {
   const app = await Engine.open();
   try {

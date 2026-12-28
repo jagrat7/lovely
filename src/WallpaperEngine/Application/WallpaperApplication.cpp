@@ -214,6 +214,9 @@ std::expected<void, std::string> WallpaperApplication::changeScreens (
 
     if (result) {
 	this->m_screens.begin (std::move (changes));
+    } else {
+	// it can have started OpenGL, which the still pictures that stay don't need
+	this->m_stillsDrawn = true;
     }
 
     if (!result || before != this->m_screens.loaded ()) {
