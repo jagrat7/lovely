@@ -446,7 +446,9 @@ std::expected<void, std::string> Screens::change (const Looks& looks, const bool
 
 	if (wallpaper != screen.loaded || look.build.path.empty () || look.fit != screen.look.fit
 	    || look.cc != screen.look.cc || look.padding != screen.look.padding) {
-	    screen.held.clear ();
+	    if (!screen.holdForPicture) {
+		screen.held.clear ();
+	    }
 
 	    if (screen.change != nullptr) {
 		screen.change->to.clear ();
@@ -504,6 +506,29 @@ Screens::Changes Screens::prepare (
     }
 
     return result;
+}
+
+void Screens::hold (const Looks& looks, const Render::Drivers::Output::Output& output, const GLuint framebuffer) {
+    for (const auto& name : looks | std::views::keys) {
+        auto& screen = this->m_screens.at (name);
+        screen.held.clear ();
+        for (const auto& [outputName, viewport] : output.getViewports ()) {
+            if (!std::ranges::contains (screen.outputs, outputName)) {
+                continue;
+            }
+            viewport->makeCurrent ();
+            if (this->m_stills.has && this->m_stills.has (outputName)) {
+                (void)this->still (screen.held, *viewport);
+            } else {
+                this->draw (*viewport, output.renderVFlip (), framebuffer);
+                screen.held.try_emplace (outputName, viewport->viewport, framebuffer);
+            }
+        }
+        if (!screen.held.empty ()) {
+            screen.holdForPicture = true;
+            screen.heldAt = std::chrono::steady_clock::now ();
+        }
+    }
 }
 
 const HeldFrame*
@@ -685,7 +710,12 @@ void Screens::tick (const float renderTime) {
     }
 
     // nothing is drawn while suspended, so a transition waits too
-    for (const auto& screen : this->m_screens | std::views::values) {
+    for (auto& screen : this->m_screens | std::views::values) {
+	if (screen.holdForPicture && renderTime >= 0.0f
+	    && std::chrono::steady_clock::now () - screen.heldAt >= HOLD_FOR_PICTURE_LIMIT) {
+	    screen.held.clear ();
+	    screen.holdForPicture = false;
+	}
 	if (screen.change != nullptr && !this->m_suspended) {
 	    screen.change->clock.tick (seconds);
 	}
@@ -715,6 +745,15 @@ void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const
 	wallpaper.render (output.viewport, vflip, output.globalPosition, output.logicalSize, output.name);
 	// one that only presents a shared wallpaper can come before the screen that draws it
 	picture = wallpaper.getFramesDrawn () > 0 && wallpaper.hasPicture ();
+	if (screen->holdForPicture && picture) {
+	    screen->held.clear ();
+	    screen->holdForPicture = false;
+	} else if (screen->holdForPicture) {
+	    if (const auto held = screen->held.find (output.name); held != screen->held.end ()) {
+		held->second.draw (output.viewport, framebuffer);
+		return;
+	    }
+	}
 
 	if (const auto drawn = wallpaper.getFramesDrawn (); drawn != screen->lastFrame) {
 	    screen->lastFrame = drawn;

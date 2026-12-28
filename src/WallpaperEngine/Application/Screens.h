@@ -2,6 +2,7 @@
 
 #include <expected>
 #include <functional>
+#include <chrono>
 #include <map>
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -160,6 +161,8 @@ public:
 	std::shared_ptr<LoadedWallpaper> loaded;
 	/** While paused, by output */
 	std::map<std::string, HeldFrame> held;
+	bool holdForPicture = false;
+	std::chrono::steady_clock::time_point heldAt {};
 	/** While a transition runs */
 	std::unique_ptr<Change> change;
 	/** New pictures it showed, over every wallpaper; a frame presented again does not count */
@@ -195,6 +198,8 @@ public:
 	const Looks& looks, const Transition& transition, const Render::Drivers::Output::Output& output,
 	GLuint framebuffer
     );
+    /** Keeps the current pixels while a replacement wallpaper obtains its first picture. */
+    void hold (const Looks& looks, const Render::Drivers::Output::Output& output, GLuint framebuffer);
     /** Goes from the copied pictures to what the screens show since */
     void begin (Changes changes);
     /** Drops every wallpaper and remembers what to show; until reload, changes load nothing */
@@ -274,6 +279,7 @@ private:
     std::set<std::string> m_outputs;
     Audio::Drivers::Recorders::PlaybackRecorder* m_recorder = nullptr;
     std::optional<float> m_lastTick;
+    static constexpr std::chrono::seconds HOLD_FOR_PICTURE_LIMIT { 2 };
     bool m_released = false;
     bool m_suspended = false;
     bool m_frozen = false;

@@ -210,6 +210,10 @@ std::expected<void, std::string> WallpaperApplication::changeScreens (
 	}
     }
 
+    if (!transition.has_value () && !reload) {
+        this->m_screens.hold (looks, this->m_videoDriver->getOutput (), this->m_destinationFramebuffer);
+    }
+
     auto result = this->m_screens.change (looks, reload, this->loader ());
 
     if (result) {
