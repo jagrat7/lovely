@@ -10,7 +10,7 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, faster-ci]
     # nothing here can change a build; don't add *.png, the tests compare against some
     paths-ignore: &docs ["**.md", "docs/**", LICENSE]
   pull_request:
