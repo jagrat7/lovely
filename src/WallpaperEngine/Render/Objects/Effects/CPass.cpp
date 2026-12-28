@@ -513,6 +513,20 @@ void CPass::bindTextureOverrides (uint32_t currentTexture, std::shared_ptr<const
 									  : EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
 	}
     }
+
+    // Soft-blended particles read the depth produced by the pass target.  The
+    // stock shader names this input g_Texture2, while the scene FBO keeps it as
+    // a depth attachment rather than a normal color texture.
+    if (const auto it = this->m_combos.find ("SOFTBLENDING"); it != this->m_combos.end () && it->second != 0
+        && this->m_drawTo != nullptr) {
+        this->m_drawTo->ensureDepthTextureAttachment ();
+        if (this->m_drawTo->getDepthTexture () == GL_NONE) {
+            return;
+        }
+        glActiveTexture (GL_TEXTURE2);
+        glBindTexture (GL_TEXTURE_2D, this->m_drawTo->getDepthTexture ());
+        glActiveTexture (GL_TEXTURE0);
+    }
 }
 
 static bool unifValsEnabled () {

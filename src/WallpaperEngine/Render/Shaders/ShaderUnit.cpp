@@ -171,6 +171,23 @@ void ShaderUnit::preprocess () {
 
     this->preprocessIncludes ();
     this->preprocessRequires ();
+
+    // Includes are hoisted before the shader body.  Wallpaper Engine's soft-blend
+    // header therefore cannot see the sampler declaration that some stock shaders
+    // put inside `#if SOFTBLENDING`.  Keep that declaration visible to the hoisted
+    // helper and leave the combo to control only the call site.
+    if (this->m_preprocessed.find ("SOFTBLEND_DEPTH_SAMPLER") != std::string::npos) {
+        const std::string define = "#define SOFTBLEND_DEPTH_SAMPLER g_Texture2\n";
+        const std::string uniform = "uniform sampler2D g_Texture2;\n";
+        for (const std::string& text : { define, uniform }) {
+            size_t at = 0;
+            while ((at = this->m_preprocessed.find (text, at)) != std::string::npos) {
+                this->m_preprocessed.erase (at, text.length ());
+            }
+        }
+        this->m_preprocessed.insert (0, define + uniform);
+    }
+
     this->preprocessVariables ();
     this->preprocessGlobalConsts ();
 
