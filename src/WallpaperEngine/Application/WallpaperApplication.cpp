@@ -64,9 +64,6 @@
 #include <stb_image_write.h>
 #include <thread>
 
-// microseconds between fullscreen checks while paused; the loop does nothing else then
-#define FULLSCREEN_CHECK_WAIT_TIME 250000
-
 float g_Time;
 float g_TimeLast;
 float g_Daytime;
@@ -1332,6 +1329,17 @@ bool WallpaperApplication::pauseWanted () const {
 		&& this->m_fullScreenDetector->anythingFullscreen ()));
 }
 
+void WallpaperApplication::driverServiced () {
+    if (this->m_videoDriver->closeRequested ()) {
+	sLog.out ("Stop requested by driver");
+	this->m_context.state.general.keepRunning = false;
+    }
+
+    if (this->m_stillsDrawn) {
+	this->settleStills ();
+    }
+}
+
 void WallpaperApplication::render () {
     static time_t seconds;
     static struct tm* timeinfo;
@@ -1340,14 +1348,18 @@ void WallpaperApplication::render () {
     this->redrawChanged ();
 
     if (this->m_isPaused) {
-	usleep (FULLSCREEN_CHECK_WAIT_TIME);
-	// Keep the compositor alive while resting. The event wait is bounded by the
-	// driver's normal idle timeout, and lets a new or resized output receive its
-	// held frame without advancing the wallpaper.
-	m_videoDriver->dispatchEventQueue ();
+	// asked before the wait, so a resume takes effect in the pass that received it
+	const bool stay = this->pauseWanted ();
+
+	if (stay) {
+	    m_videoDriver->waitPaused ();
+	    this->driverServiced ();
+	}
+
 	// a paused wallpaper's clock stands still for as long as this lasts
 	this->m_screens.tick (m_videoDriver->getRenderTime ());
-	if (this->pauseWanted ()) {
+
+	if (stay) {
 	    return;
 	}
 	this->m_screens.setSuspended (false);
@@ -1409,11 +1421,7 @@ void WallpaperApplication::render () {
 	}
 	// process driver events
 	m_videoDriver->dispatchEventQueue ();
-
-	if (m_videoDriver->closeRequested ()) {
-	    sLog.out ("Stop requested by driver");
-	    this->m_context.state.general.keepRunning = false;
-	}
+	this->driverServiced ();
 
 #if DEMOMODE
 	// wait for a full render cycle before actually starting
@@ -1443,10 +1451,6 @@ void WallpaperApplication::render () {
 	    }
 	}
 #endif /* DEMOMODE */
-	if (this->m_stillsDrawn) {
-	    this->settleStills ();
-	}
-
 	if (this->pauseWanted ()) {
 	    this->m_isPaused = true;
 	    this->m_pauseStart = std::chrono::steady_clock::now ();
