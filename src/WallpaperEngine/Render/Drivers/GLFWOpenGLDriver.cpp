@@ -1,8 +1,9 @@
-#include <algorithm>
 #include "GLFWOpenGLDriver.h"
 #include "VideoFactories.h"
+#include "WallpaperEngine/Application/Config.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/Output/GLFWWindowOutput.h"
+#include <algorithm>
 #ifdef ENABLE_X11
 #include "WallpaperEngine/Render/Drivers/Output/X11Output.h"
 #endif
@@ -47,8 +48,17 @@ GLFWOpenGLDriver::GLFWOpenGLDriver (const char* windowTitle, ApplicationContext&
     glfwWindowHint (GLFW_OPENGL_DEBUG_CONTEXT, GL_TRUE);
 #endif /* DEBUG */
 
-    // create window, size doesn't matter as long as we don't show it
+    // Direct VA-API requires EGL on X11. Keep native GLX for drivers without EGL.
+    const auto& hwdec = Application::Config::get ().hwdec.value;
+    const bool preferEgl = hwdec == "auto-safe" || hwdec == "auto" || hwdec == "vaapi";
+    if (preferEgl) {
+	glfwWindowHint (GLFW_CONTEXT_CREATION_API, GLFW_EGL_CONTEXT_API);
+    }
     this->m_window = glfwCreateWindow (640, 480, windowTitle, nullptr, nullptr);
+    if (!this->m_window && preferEgl) {
+	glfwWindowHint (GLFW_CONTEXT_CREATION_API, GLFW_NATIVE_CONTEXT_API);
+	this->m_window = glfwCreateWindow (640, 480, windowTitle, nullptr, nullptr);
+    }
 
     if (this->m_window == nullptr) {
 	sLog.exception ("Cannot create window");
@@ -58,7 +68,7 @@ GLFWOpenGLDriver::GLFWOpenGLDriver (const char* windowTitle, ApplicationContext&
     glfwMakeContextCurrent (this->m_window);
 
     // initialize glew for rendering
-    if (const GLenum result = glewInit (); result != GLEW_OK) {
+    if (const GLenum result = glewInit (); result != GLEW_OK && result != GLEW_ERROR_NO_GLX_DISPLAY) {
 	sLog.error ("Failed to initialize GLEW: ", glewGetErrorString (result));
     }
 
