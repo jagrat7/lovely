@@ -162,6 +162,8 @@ void GLPlayer::render () const {
 	return;
     }
 
+    bool resized = false;
+
     // read all the events available
     while (true) {
 	const mpv_event* event = mpv_wait_event (this->m_handle, 0);
@@ -190,6 +192,7 @@ void GLPlayer::render () const {
 
 	this->m_width = width;
 	this->m_height = height;
+	resized = true;
 	// reconfigure the texture
 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
 	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -210,6 +213,11 @@ void GLPlayer::render () const {
 
     glColorMask (true, true, true, true);
     mpv_render_context_render (this->m_renderContext, params);
+
+    // mpv compiled its shaders for the new size in that call; the driver keeps 6 MB ready for more
+    if (resized && glReleaseShaderCompiler != nullptr) {
+	glReleaseShaderCompiler ();
+    }
 }
 
 int GLPlayer::getWidth () const { return this->m_width; }

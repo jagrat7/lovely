@@ -2724,6 +2724,7 @@ std::expected<void, std::string> WallpaperApplication::apiReleaseOutputs (const 
     this->m_renderContext->clearWallpapers ();
     this->m_backgrounds.clear ();
     const auto evicted = this->m_renderContext->evictUnusedTextures ();
+    this->m_renderContext->releaseShaderCompilers ();
 
     if (!this->m_videoDriver->releaseOutputSurfaces ()) {
 	sLog.error ("API: release-outputs unsupported or no surfaces; rebuilding");
