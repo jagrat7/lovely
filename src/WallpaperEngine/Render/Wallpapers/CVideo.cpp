@@ -21,7 +21,7 @@ CVideo::CVideo (
 
     // create a player with a small framebuffer
     // this will be changed after mpv starts playback and sees the video resolution
-    this->m_player = std::make_unique<GLPlayer> (
+    this->m_player = createPlayer (
 	this->getContext (), this->CWallpaper::getWallpaperTexture (), videopath, 64, 64,
 	this->CWallpaper::getWallpaperFramebuffer ()
     );

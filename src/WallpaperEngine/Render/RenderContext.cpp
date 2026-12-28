@@ -5,9 +5,11 @@
 #include "CWallpaper.h"
 #include "OverlayLabel.h"
 #include "RenderContext.h"
+#include "Shaders/GLSLContext.h"
 
 #include "WallpaperEngine/Data/Model/Project.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Profiling.h"
 
 namespace WallpaperEngine::Render {
 RenderContext::RenderContext (
@@ -15,6 +17,7 @@ RenderContext::RenderContext (
 ) : m_driver (driver), m_app (app), m_mediaSource (mediaSource) { }
 
 void RenderContext::render (Drivers::Output::OutputViewport* viewport) {
+    ZoneScopedN ("screen");
     viewport->makeCurrent ();
     this->startGL ();
 
@@ -32,25 +35,38 @@ void RenderContext::render (Drivers::Output::OutputViewport* viewport) {
     glPopDebugGroup ();
 #endif /* DEBUG */
 
-    viewport->swapOutput ();
+    {
+	ZoneScopedN ("swap");
+	viewport->swapOutput ();
+    }
+
+    FrameMark;
 }
 
 size_t RenderContext::evictUnusedTextures () {
     return this->m_textureCache != nullptr ? this->m_textureCache->evictUnused () : 0;
 }
 
+void RenderContext::releaseShaderCompilers () {
+    Shaders::GLSLContext::releaseBuiltIns ();
+
+    if (this->usesGL () && glReleaseShaderCompiler != nullptr) {
+	glReleaseShaderCompiler ();
+    }
+}
+
 void RenderContext::startGL () {
     if (this->m_textureCache == nullptr) {
 	this->m_textureCache = std::make_unique<TextureCache> (*this);
-    const auto* name = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
-    const std::string_view renderer = name ? name : "unknown";
-    const bool software
-	= renderer.contains ("llvmpipe") || renderer.contains ("softpipe") || renderer.contains ("Software Rasterizer");
-    const char* why = software ? "fallback" : getenv ("DRI_PRIME") ? "DRI_PRIME" : "auto";
-    this->m_graphics = { { "using", software ? "software-gl" : "gpu" }, { "why", why }, { "renderer", renderer } };
-    if (software) {
-	sLog.out ("Using software GL (", renderer, ")");
-    }
+	const auto* name = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
+	const std::string_view renderer = name ? name : "unknown";
+	const bool software = renderer.contains ("llvmpipe") || renderer.contains ("softpipe")
+	    || renderer.contains ("Software Rasterizer");
+	const char* why = software ? "fallback" : getenv ("DRI_PRIME") ? "DRI_PRIME" : "auto";
+	this->m_graphics = { { "using", software ? "software-gl" : "gpu" }, { "why", why }, { "renderer", renderer } };
+	if (software) {
+	    sLog.out ("Using software GL (", renderer, ")");
+	}
     }
 }
 

@@ -124,6 +124,13 @@ GLSLContext::GLSLContext () {
 
 GLSLContext::~GLSLContext () { glslang::FinalizeProcess (); }
 
+void GLSLContext::releaseBuiltIns () {
+    if (sInstance != nullptr) {
+	glslang::FinalizeProcess ();
+	glslang::InitializeProcess ();
+    }
+}
+
 GLSLContext& GLSLContext::get () {
     if (sInstance == nullptr) {
 	sInstance = std::make_unique<GLSLContext> ();
