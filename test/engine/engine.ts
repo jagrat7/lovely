@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -113,6 +113,7 @@ export class Client {
   send(cmd: string, args: Record<string, unknown> = {}): Promise<Reply> {
     const id = this.nextId++;
     return new Promise((resolve) => {
+      if (this.socket.destroyed) return resolve({ ok: false, error: "the engine closed the connection" });
       this.waiting.set(id, resolve);
       this.socket.write(`${JSON.stringify({ id, cmd, args })}\n`);
     });
@@ -123,14 +124,20 @@ export class Client {
   }
 }
 
-/** Starts a sway no screen shows, with the `sway.conf` and `runtime` of a temporary folder, and puts it in `env` for others. */
-export const startSway = async (dir: string, env: Record<string, string>): Promise<ChildProcess> => {
+/**
+ * Starts a sway no screen shows, with the `sway.conf` and `runtime` of a temporary folder, and puts it in `env` for others.
+ * With `x11` it has an X server of its own too, which the browser for web pages does not start without.
+ */
+export const startSway = async (dir: string, env: Record<string, string>, x11 = false): Promise<ChildProcess> => {
   const log = openSync(join(dir, "sway.log"), "a");
+  const display = join(dir, "display");
+  if (x11) appendFileSync(join(dir, "sway.conf"), `xwayland enable\nexec echo $DISPLAY > ${display}\n`);
   Object.assign(env, { WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1", WLR_RENDERER: "pixman" });
   // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
   const sway = spawn("sway", ["--unsupported-gpu", "-c", join(dir, "sway.conf")], { env, stdio: ["ignore", log, log] });
   try {
     env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(env.XDG_RUNTIME_DIR!).find((f) => /^wayland-\d+$/.test(f)));
+    if (x11) env.DISPLAY = await until("a private X server", () => (existsSync(display) && readFileSync(display, "utf8").trim()) || undefined);
   } catch (error) {
     sway.kill("SIGKILL");
     throw error;
@@ -166,12 +173,13 @@ export class Engine {
 
   /**
    * `prepare` can put files in the temporary folder before the engine first starts, `extra` is added to the environment,
-   * and `screens` are the flags that say what goes where, from the folder with the wallpapers.
+   * `screens` are the flags that say what goes where, from the folder with the wallpapers, and `x11` lets it show web pages.
    */
   static async open(
     prepare: (dir: string) => void = () => {},
     extra: Record<string, string> = {},
     screens: (library: string) => string[] = () => SCREENS.flatMap((name) => ["--screen-root", name]),
+    x11 = false,
   ): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
@@ -211,7 +219,7 @@ export class Engine {
       XCURSOR_THEME: "none",
       ...extra,
     };
-    const sway = await startSway(dir, env);
+    const sway = await startSway(dir, env, x11);
     const self = new Engine(dir, env, sway, screens(at("data/lwe/wallpapers")));
     try {
       await self.start();
