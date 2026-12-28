@@ -181,3 +181,15 @@ void main() {
     await app.close();
   }
 }, 60_000);
+
+test("the engine still quits cleanly when it is told to stop after a video", async () => {
+  const app = await Engine.open();
+  try {
+    await showVideo(app);
+    await until("the video to play", async () => (await app.status()).screens[ONE].video_decoding ?? undefined);
+    expect(await app.send("clear")).toMatchObject({ ok: true });
+    expect(await app.terminate()).toEqual({ code: 0, signal: null });
+  } finally {
+    await app.close();
+  }
+}, 60_000);

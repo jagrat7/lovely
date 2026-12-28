@@ -380,6 +380,13 @@ export class Engine {
     return reply;
   }
 
+  /** Asks the engine to stop as a service manager does, and says how it ended. */
+  async terminate(): Promise<{ code: number | null; signal: string | null }> {
+    this.engine!.kill("SIGTERM");
+    await exited(this.engine!);
+    return { code: this.engine!.exitCode, signal: this.engine!.signalCode };
+  }
+
   async close(): Promise<void> {
     this.client?.close();
     for (const child of [this.engine, this.sway]) {
