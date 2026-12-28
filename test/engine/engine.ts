@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
-const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/linux-wallpaperengine", import.meta.url)));
+export const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
+export const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/linux-wallpaperengine", import.meta.url)));
 
 /** The private sway's two screens, of different sizes so nothing can pass by mixing them up. */
 export const SCREENS = ["HEADLESS-1", "HEADLESS-2"] as const;
@@ -59,10 +59,78 @@ export const until = async <T>(what: string, read: () => T | undefined | Promise
   throw new Error(`timed out waiting for ${what}`);
 };
 
-const exited = (child: ChildProcess) =>
+export const exited = (child: ChildProcess) =>
   child.exitCode !== null || child.signalCode !== null
     ? Promise.resolve()
     : new Promise<void>((resolve) => child.once("exit", () => resolve()));
+
+/** Commands to an engine and their answers. */
+export class Client {
+  private nextId = 1;
+  private waiting = new Map<number, (reply: Reply) => void>();
+
+  private constructor(private readonly socket: Socket) {
+    let buffered = "";
+    socket.on("data", (chunk) => {
+      const lines = (buffered + chunk).split("\n");
+      buffered = lines.pop()!;
+      for (const line of lines) {
+        const reply = JSON.parse(line) as Reply & { id: number; status?: string };
+        if (reply.status === "accepted") continue;
+        this.waiting.get(reply.id)?.(reply);
+        this.waiting.delete(reply.id);
+      }
+    });
+    socket.on("close", () => {
+      for (const answer of this.waiting.values()) answer({ ok: false, error: "the engine closed the connection" });
+      this.waiting.clear();
+    });
+  }
+
+  /** Connects to an engine that is starting; `log` is where to look when it does not. */
+  static async open(engine: ChildProcess, runtime: string, log: string): Promise<Client> {
+    const path = join(runtime, "lwe/engine.sock");
+    const socket = await until("the engine's socket", () => {
+      if (engine.exitCode !== null) throw new Error(`the engine exited with ${engine.exitCode}: ${log}`);
+      return new Promise<Socket | undefined>((resolve) => {
+        const socket = connect(path);
+        socket.once("connect", () => resolve(socket));
+        socket.once("error", () => resolve(undefined));
+      });
+    });
+    return new Client(socket);
+  }
+
+  /** Sends one command and resolves with its final reply. */
+  send(cmd: string, args: Record<string, unknown> = {}): Promise<Reply> {
+    const id = this.nextId++;
+    return new Promise((resolve) => {
+      this.waiting.set(id, resolve);
+      this.socket.write(`${JSON.stringify({ id, cmd, args })}\n`);
+    });
+  }
+
+  close(): void {
+    this.socket.destroy();
+  }
+}
+
+/** Starts a sway no screen shows, in a temporary folder with a `runtime` in it, and puts it in `env` for others to use. */
+export const startSway = async (dir: string, env: Record<string, string>, config: string): Promise<ChildProcess> => {
+  const conf = join(dir, "sway.conf");
+  writeFileSync(conf, config);
+  const log = openSync(join(dir, "sway.log"), "a");
+  Object.assign(env, { WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1", WLR_RENDERER: "pixman" });
+  // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
+  const sway = spawn("sway", ["--unsupported-gpu", "-c", conf], { env, stdio: ["ignore", log, log] });
+  try {
+    env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(env.XDG_RUNTIME_DIR!).find((f) => /^wayland-\d+$/.test(f)));
+  } catch (error) {
+    sway.kill("SIGKILL");
+    throw error;
+  }
+  return sway;
+};
 
 /**
  * The real engine as a daemon, on a sway of its own that no screen shows. Everything it
@@ -70,9 +138,7 @@ const exited = (child: ChildProcess) =>
  */
 export class Engine {
   private engine?: ChildProcess;
-  private socket?: Socket;
-  private nextId = 1;
-  private waiting = new Map<number, (reply: Reply) => void>();
+  private client?: Client;
 
   private constructor(
     private readonly dir: string,
@@ -88,8 +154,6 @@ export class Engine {
     for (const name of ["config", "state", "cache", "data/lwe", "assets"]) mkdirSync(at(name), { recursive: true });
     mkdirSync(at("runtime"), { mode: 0o700 });
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
-    writeFileSync(at("sway.conf"), "output HEADLESS-1 resolution 320x180\noutput HEADLESS-2 resolution 240x320\nxwayland disable\n");
-
     prepare(dir);
 
     const env: Record<string, string> = {
@@ -101,19 +165,13 @@ export class Engine {
       XDG_CACHE_HOME: at("cache"),
       XDG_DATA_HOME: at("data"),
       XDG_SESSION_TYPE: "wayland",
-      WLR_BACKENDS: "headless",
       WLR_HEADLESS_OUTPUTS: `${SCREENS.length}`,
-      WLR_LIBINPUT_NO_DEVICES: "1",
-      WLR_RENDERER: "pixman",
       LIBGL_ALWAYS_SOFTWARE: "1",
       SDL_AUDIODRIVER: "dummy",
     };
-    const log = openSync(at("sway.log"), "a");
-    // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
-    const sway = spawn("sway", ["--unsupported-gpu", "-c", at("sway.conf")], { env, stdio: ["ignore", log, log] });
+    const sway = await startSway(dir, env, "output HEADLESS-1 resolution 320x180\noutput HEADLESS-2 resolution 240x320\nxwayland disable\n");
     const self = new Engine(dir, env, sway);
     try {
-      env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(at("runtime")).find((f) => /^wayland-\d+$/.test(f)));
       await self.start();
     } catch (error) {
       await self.close();
@@ -130,39 +188,12 @@ export class Engine {
       { env: this.env, stdio: ["ignore", log, log] },
     );
     this.engine = engine;
-    const path = join(this.env.XDG_RUNTIME_DIR!, "lwe/engine.sock");
-    this.socket = await until("the engine's socket", () => {
-      if (engine.exitCode !== null) throw new Error(`the engine exited with ${engine.exitCode}: ${this.dir}/engine.log`);
-      return new Promise<Socket | undefined>((resolve) => {
-        const socket = connect(path);
-        socket.once("connect", () => resolve(socket));
-        socket.once("error", () => resolve(undefined));
-      });
-    });
-    let buffered = "";
-    this.socket.on("data", (chunk) => {
-      const lines = (buffered + chunk).split("\n");
-      buffered = lines.pop()!;
-      for (const line of lines) {
-        const reply = JSON.parse(line) as Reply & { id: number; status?: string };
-        if (reply.status === "accepted") continue;
-        this.waiting.get(reply.id)?.(reply);
-        this.waiting.delete(reply.id);
-      }
-    });
-    this.socket.on("close", () => {
-      for (const answer of this.waiting.values()) answer({ ok: false, error: "the engine closed the connection" });
-      this.waiting.clear();
-    });
+    this.client = await Client.open(engine, this.env.XDG_RUNTIME_DIR!, `${this.dir}/engine.log`);
   }
 
   /** Sends one command and resolves with its final reply. */
   send(cmd: string, args: Record<string, unknown> = {}): Promise<Reply> {
-    const id = this.nextId++;
-    return new Promise((resolve) => {
-      this.waiting.set(id, resolve);
-      this.socket!.write(`${JSON.stringify({ id, cmd, args })}\n`);
-    });
+    return this.client!.send(cmd, args);
   }
 
   async status(): Promise<Status> {
@@ -188,14 +219,14 @@ export class Engine {
   async restart(whileDown: () => Promise<void> = async () => {}): Promise<Reply> {
     const reply = await this.send("quit");
     await exited(this.engine!);
-    this.socket!.destroy();
+    this.client!.close();
     await whileDown();
     await this.start();
     return reply;
   }
 
   async close(): Promise<void> {
-    this.socket?.destroy();
+    this.client?.close();
     for (const child of [this.engine, this.sway]) {
       child?.kill("SIGKILL");
       if (child) await exited(child);

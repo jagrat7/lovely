@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,11 +34,7 @@ public:
     [[nodiscard]] int getHeight () const override { return this->m_height; }
 
     void setSize (int width, int height);
-    /** The browser paints an empty page before the wallpaper has loaded, which does not count */
-    [[nodiscard]] bool hasPicture () const override {
-	return this->m_frameGeneration != 0
-	    && (this->m_helper.isPageLoaded (this->m_instanceId) || this->m_helper.didLoadFail (this->m_instanceId));
-    }
+    [[nodiscard]] bool hasPicture () const override { return this->m_frameGeneration != 0 && this->m_painted; }
     void notifyPropertyChanged (const std::string& key);
 
 protected:
@@ -75,6 +72,11 @@ private:
     WallpaperEngine::WebHelper::FrameReader m_frames;
     /** which generation m_frames is mapped to; 0 = nothing mapped */
     uint32_t m_frameGeneration = 0;
+    std::optional<std::chrono::steady_clock::time_point> m_loadedAt;
+    /** since it loaded */
+    int m_paints = 0;
+    /** the page itself was painted, not the blank the browser has before it loads */
+    bool m_painted = false;
     /** size the GL texture was last allocated for, so uploads can be sub-image only */
     int m_textureWidth = 0;
     int m_textureHeight = 0;

@@ -82,8 +82,6 @@ struct LoadedWallpaper {
 /** A copy of what an output shows: what a paused screen keeps showing, and what a transition starts from. */
 class HeldFrame {
 public:
-    /** Empty, to be drawn into */
-    explicit HeldFrame (const glm::ivec2& size);
     HeldFrame (const glm::ivec4& viewport, GLuint framebuffer);
     ~HeldFrame ();
     HeldFrame (const HeldFrame&) = delete;
@@ -91,7 +89,6 @@ public:
 
     void draw (const glm::ivec4& viewport, GLuint framebuffer) const;
 
-    [[nodiscard]] GLuint framebuffer () const { return this->m_framebuffer; }
     [[nodiscard]] GLuint texture () const { return this->m_texture; }
 
 private:
@@ -165,8 +162,10 @@ public:
      */
     std::expected<void, std::string> change (const Looks& looks, bool reload, const Loader& load);
     /** Copies what the screens of these looks show now, before anything is loaded for them */
-    [[nodiscard]] Changes
-    prepare (const Looks& looks, const Transition& transition, const Render::Drivers::Output::Output& output);
+    [[nodiscard]] Changes prepare (
+	const Looks& looks, const Transition& transition, const Render::Drivers::Output::Output& output,
+	GLuint framebuffer
+    );
     /** Goes from the copied pictures to what the screens show since */
     void begin (Changes changes);
     /** Drops every wallpaper and remembers what to show; until reload, changes load nothing */
@@ -231,10 +230,6 @@ public:
 private:
     /** Tells every wallpaper what its screens now ask for */
     void sync ();
-    void paint (
-	Screen& screen, const Render::Drivers::Output::OutputViewport& output, const glm::ivec4& viewport, bool vflip,
-	GLuint framebuffer
-    );
 
     ApplicationContext& m_context;
     All m_screens;

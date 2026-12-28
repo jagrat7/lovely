@@ -1,20 +1,16 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import pixelmatch from "pixelmatch";
-import { PNG } from "pngjs";
+import { expectApproved } from "./approved.ts";
 
-// Draws each scene in scenes/ with the real engine and compares it to the approved picture in
-// pictures/. LOVELY_APPROVE=1 saves what the engine draws now as the approved pictures.
+// Draws each scene in scenes/ with the real engine and compares it to the approved picture.
 
 const HERE = import.meta.dir;
 const ENGINE = resolve(process.env.LOVELY_ENGINE ?? join(HERE, "../../build/output/linux-wallpaperengine"));
 const MESA = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
 const WIDTH = 320;
 const HEIGHT = 180;
-// edges may land a pixel apart in another version of the software renderer
-const ALLOWED = (WIDTH * HEIGHT) / 1000;
 
 async function draw(scene: string): Promise<Buffer> {
   const dir = mkdtempSync(join(tmpdir(), "lovely-"));
@@ -53,22 +49,5 @@ async function draw(scene: string): Promise<Buffer> {
 }
 
 for (const scene of readdirSync(join(HERE, "scenes")).sort()) {
-  test(`${scene} looks as approved`, async () => {
-    const approved = join(HERE, "pictures", `${scene}.png`);
-    const bytes = await draw(scene);
-    if (process.env.LOVELY_APPROVE) writeFileSync(approved, bytes);
-
-    const now = PNG.sync.read(bytes);
-    const before = PNG.sync.read(readFileSync(approved));
-    expect([now.width, now.height]).toEqual([before.width, before.height]);
-    const marked = new PNG({ width: now.width, height: now.height });
-    const changed = pixelmatch(before.data, now.data, marked.data, now.width, now.height, { threshold: 0.02, includeAA: true });
-    if (changed > ALLOWED) {
-      const out = join(HERE, "changed");
-      mkdirSync(out, { recursive: true });
-      writeFileSync(join(out, `${scene}.png`), bytes);
-      writeFileSync(join(out, `${scene}-marked.png`), PNG.sync.write(marked));
-    }
-    expect(changed).toBeLessThanOrEqual(ALLOWED);
-  }, 60_000);
+  test(`${scene} looks as approved`, async () => expectApproved(scene, await draw(scene)), 60_000);
 }

@@ -25,7 +25,7 @@
   ],
   "buildPresets": [
     { "name": "release", "configurePreset": "release" },
-    { "name": "dev", "configurePreset": "dev", "targets": ["linux-wallpaperengine", "lwe-web-service", "tests"] },
+    { "name": "dev", "configurePreset": "dev", "targets": ["linux-wallpaperengine", "lwe-web-service", "lwe-web-helper", "tests"] },
     { "name": "sanitize", "configurePreset": "sanitize", "targets": ["tests"] }
   ],
   "testPresets": [
