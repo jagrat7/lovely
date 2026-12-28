@@ -82,6 +82,13 @@ public:
     [[nodiscard]] bool canReleaseOutputSurfaces () const override { return true; }
     bool releaseOutputSurfaces () override;
     bool acquireOutputSurfaces () override;
+    [[nodiscard]] bool canShowPixels () const override { return true; }
+    void requestRedraw () override;
+    void releaseGL () override;
+    /** starts EGL if it isn't running */
+    void startEGL ();
+    /** loads the OpenGL functions once a context is current */
+    void loadGL ();
     /**
      * Called from the wl_output `done` event. When outputs are already initialized and
      * this viewport is a configured screen with no layer surface yet, it is a runtime
@@ -111,6 +118,7 @@ private:
     /** The Wayland context in use */
     WaylandContext m_waylandContext = {};
     mutable bool m_requestedExit;
+    bool m_glLoaded = false;
 
     void initWaylandRegistry ();
     void setupOutputLayerSurfaces ();

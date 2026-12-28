@@ -43,6 +43,10 @@ namespace Render {
 	void clearWallpapers ();
 	/** drop sole-owner texture cache entries; see TextureCache::evictUnused. Needs a current GL context */
 	size_t evictUnusedTextures ();
+	/** makes the texture cache, once an output is current */
+	void startGL ();
+	/** frees every GL object kept between wallpapers, for a context that is about to go */
+	void releaseGL ();
 	void setPause (bool newState) const;
 	/** fan a playback-speed change to every wallpaper (mpv-backed ones consume it) */
 	void setPlaybackSpeed (float speed) const;
@@ -65,7 +69,7 @@ namespace Render {
 	WallpaperApplication& m_app;
 	/** Source for the media playback information */
 	Media::MediaSource& m_mediaSource;
-	/** Texture cache for the render */
+	/** Texture cache for the render; none while nothing uses OpenGL */
 	std::unique_ptr<TextureCache> m_textureCache = nullptr;
     };
 } // namespace Render

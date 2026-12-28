@@ -91,6 +91,17 @@ public:
     void update (Render::Drivers::Output::OutputViewport* viewport);
     [[nodiscard]] bool willRenderScene (const Render::Drivers::Output::OutputViewport* viewport) const;
     [[nodiscard]] double secondsSinceLastRender () const;
+    /**
+     * The one rule for what draws a wallpaper. Without anything that moves, or a feature only OpenGL
+     * has, the CPU draws it once, the driver shows the pixels and no GPU memory is held.
+     *
+     * @param project The wallpaper, null for an empty screen
+     */
+    [[nodiscard]] bool needsGpu (const Project* project) const;
+    /** needsGpu for what is on this screen */
+    [[nodiscard]] bool needsGpu (const std::string& screen) const;
+    /** needsGpu for any wallpaper loaded */
+    [[nodiscard]] bool needsGpu () const;
 
     [[nodiscard]] glm::vec4 getColorCorrection () const { return this->m_colorCorrection; }
     void setColorCorrection (const glm::vec4& cc);
@@ -154,6 +165,15 @@ private:
     /** a picture or video file as a wallpaper of its own; throws why it can't be shown */
     [[nodiscard]] ProjectUniquePtr loadFile (const std::filesystem::path& path);
     void scheduleScreenshot ();
+    /** what is on this screen, null for nothing */
+    [[nodiscard]] const Project* backgroundOn (const std::string& screen) const;
+    [[nodiscard]] const ApplicationContext::SpanGroup* spanOf (const std::string& screen) const;
+    /** x, y, width and height around the plugged in screens of the span, none without any */
+    [[nodiscard]] std::optional<glm::ivec4> spanBounds (const ApplicationContext::SpanGroup& spanGroup) const;
+    /** draws the still picture on this screen, or black, without OpenGL */
+    void drawStill (Render::Drivers::Output::OutputViewport* viewport);
+    /** frees what drawing the stills took, OpenGL too when nothing on screen needs it */
+    void settleStills ();
     /**
      * Prepares all background's values and updates their properties if required
      */
@@ -289,6 +309,8 @@ private:
     void ensureBrowserForProject (const Project& project);
     void ensureAudioForProject (const Project& project);
     void buildWallpapers ();
+    /** clearWallpapers of the render context, with an output current for the GL objects that go */
+    void clearWallpapers ();
     /** SIGUSR2 toggle: pause on demand (test hook, also usable by a companion control surface) */
     std::atomic<bool> m_manualPauseRequested = false;
     bool makeAnyViewportCurrent () const;
@@ -299,6 +321,8 @@ private:
     std::map<std::string, ProjectUniquePtr> m_backgrounds {};
     /** The file being shown while its projects load, so each screen doesn't decode it again; null for a video */
     std::shared_ptr<Data::Assets::PictureFile> m_openedFile = nullptr;
+    /** stills were drawn since the last settleStills */
+    bool m_stillsDrawn = false;
     /** The title status reports while the outputs are released and no project is loaded */
     Api::ShownTitle m_shownTitle {};
     /** The show on screen: id, UI id and args, persisted and reported by status */

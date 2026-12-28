@@ -21,6 +21,12 @@ std::optional<Corner> cornerFromName (const std::string& name);
 void set (const std::optional<std::string>& text, std::optional<Corner> corner, std::optional<bool> visible);
 Settings current ();
 
+/** Whether there is a label to draw */
+bool shown ();
+
+/** Forget the GL objects, which went with their context. */
+void contextLost ();
+
 /** Draw the label (if visible and non-empty) into the current viewport. GL context current. */
 void draw (int viewportWidth, int viewportHeight);
 }

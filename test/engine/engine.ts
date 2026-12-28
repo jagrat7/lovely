@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -18,6 +18,9 @@ export interface Status {
   fps: number;
   manual_pause: boolean;
   current: { id: string; path: string; title: string };
+  uptime_s: number;
+  /** how many times the engine has drawn */
+  frames: number;
 }
 
 export interface Reply {
@@ -26,7 +29,7 @@ export interface Reply {
   result?: unknown;
 }
 
-const until = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
+export const until = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     const value = await read();
@@ -168,6 +171,26 @@ export class Engine {
     this.socket!.destroy();
     await this.start();
     return reply;
+  }
+
+  /** What the private screen shows now, as a PNG. */
+  screenshot(): Buffer {
+    const grim = spawnSync("grim", ["-t", "png", "-"], { env: this.env, maxBuffer: 1 << 26 });
+    if (grim.status !== 0) throw new Error(`grim failed: ${grim.error ?? grim.stderr}`);
+    return grim.stdout;
+  }
+
+  /** Whether the engine has loaded an OpenGL driver since it started: Mesa's, by its file name. */
+  hasLoadedOpenGL(): boolean {
+    return /libgallium|_dri\.so/.test(readFileSync(`/proc/${this.engine!.pid}/maps`, "utf8"));
+  }
+
+  /** Changes the size of the private screen, as unplugging a monitor for another does. */
+  resizeScreen(size: string): void {
+    const socket = readdirSync(this.env.XDG_RUNTIME_DIR!).find((f) => f.startsWith("sway-ipc"))!;
+    const args = ["-s", join(this.env.XDG_RUNTIME_DIR!, socket), "output", "HEADLESS-1", "resolution", size];
+    const swaymsg = spawnSync("swaymsg", args, { env: this.env });
+    if (swaymsg.status !== 0) throw new Error(`swaymsg failed: ${swaymsg.stderr}`);
   }
 
   async close(): Promise<void> {

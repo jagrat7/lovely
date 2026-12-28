@@ -9,9 +9,11 @@
 #include <unistd.h>
 
 #include "WallpaperEngine/Data/Assets/PictureFile.h"
+#include "WallpaperEngine/Render/StillPicture.h"
 
 using Catch::Matchers::WithinAbs;
 using namespace WallpaperEngine::Data::Assets;
+using WallpaperEngine::Render::drawStillPicture;
 
 namespace {
 // the four quarters of photo.jpg, left to right and top to bottom, are red, green, blue and yellow
@@ -201,4 +203,28 @@ TEST_CASE ("a picture whose pixels were dropped reads its file again", "[picture
     picture->dropPixels ();
     std::filesystem::remove (copy.path);
     CHECK_THROWS (look (*picture));
+}
+
+TEST_CASE ("a still picture is placed and corrected like one OpenGL draws", "[picture]") {
+    const auto picture = open (file ("photo.bmp"));
+    std::vector<uint32_t> pixels (80 * 20);
+    const auto draw = [&] (const float left, const float right, const uint32_t clamp, const glm::vec4& cc) {
+	drawStillPicture (
+	    *picture, { .ustart = left, .uend = right, .vstart = 0.0f, .vend = 1.0f }, clamp, cc, pixels, 80, 20
+	);
+	return sample (pixels, 80);
+    };
+    const glm::vec4 plain (1.0f, 1.0f, 1.0f, 0.0f);
+
+    // the picture in the middle half of the screen, and what fills the rest
+    CHECK (draw (-0.5f, 1.5f, TextureFlags_ClampUVsBorder, plain) == "..rrgg....bbyy..");
+    CHECK (draw (-0.5f, 1.5f, TextureFlags_ClampUVs, plain) == "rrrrggggbbbbyyyy");
+    CHECK (draw (-0.5f, 1.5f, TextureFlags_NoFlags, plain) == "ggrrggrryybbyybb");
+    // zoomed in on the right half
+    CHECK (draw (0.5f, 1.0f, TextureFlags_ClampUVs, plain) == "ggggggggyyyyyyyy");
+    // no brightness is black, and no colour is grey
+    CHECK (draw (0.0f, 1.0f, TextureFlags_ClampUVs, { 0.0f, 1.0f, 1.0f, 0.0f }) == "................");
+    draw (0.0f, 1.0f, TextureFlags_ClampUVs, { 1.0f, 1.0f, 0.0f, 0.0f });
+    CHECK ((pixels[0] & 0xFF) == (pixels[0] >> 8 & 0xFF));
+    CHECK ((pixels[0] & 0xFF) == (pixels[0] >> 16 & 0xFF));
 }

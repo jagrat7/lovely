@@ -500,6 +500,8 @@ set(COMMON_SOURCES
 
     src/WallpaperEngine/Render/LoadQuality.cpp
     src/WallpaperEngine/Render/WallpaperState.h
+    src/WallpaperEngine/Render/StillPicture.h
+    src/WallpaperEngine/Render/StillPicture.cpp
     src/WallpaperEngine/Render/WallpaperState.cpp
     src/WallpaperEngine/Render/Wallpapers/CScene.h
     src/WallpaperEngine/Render/Wallpapers/CScene.cpp

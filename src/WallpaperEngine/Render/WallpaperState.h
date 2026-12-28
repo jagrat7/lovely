@@ -2,6 +2,7 @@
 
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
+#include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 
 #include "TextureProvider.h"
@@ -28,6 +29,14 @@ public:
 	float panY = 0.0f;
 
 	bool operator== (const Fit&) const = default;
+    };
+
+    /** The part of the wallpaper on screen, 0..1 across it; outside that the clamp mode fills. */
+    struct TextureUVs {
+	float ustart;
+	float uend;
+	float vstart;
+	float vend;
     };
 
     /** the two fit layers composed: zooms multiply, pans add, the result clamped */
@@ -71,7 +80,14 @@ public:
     /**
      * @return Texture UV coordinates for current viewport and projection
      */
-    [[nodiscard]] auto getTextureUVs () const { return m_UVs; };
+    [[nodiscard]] TextureUVs getTextureUVs () const { return m_UVs; };
+
+    /**
+     * @return The part of the UVs one screen of a span shows, given the span's bounds and the
+     * screen's place in the same coordinates
+     */
+    [[nodiscard]] TextureUVs
+    getSpanUVs (const glm::ivec4& bounds, const glm::ivec2& position, const glm::ivec2& size) const;
 
     /**
      * Updates UVs coordinates for current viewport and projection
@@ -130,12 +146,7 @@ public:
 
 private:
     // Cached UVs value for texture coordinates. No need to recalculate if viewport and projection haven't changed.
-    struct {
-	float ustart;
-	float uend;
-	float vstart;
-	float vend;
-    } m_UVs {};
+    TextureUVs m_UVs {};
 
     // Viewport for which UVs were calculated
     struct {

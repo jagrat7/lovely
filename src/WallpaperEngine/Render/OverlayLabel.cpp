@@ -349,9 +349,19 @@ Settings current () {
     return g_state.settings;
 }
 
-void draw (const int viewportWidth, const int viewportHeight) {
+bool shown () {
     readEnvironment ();
-    if (!g_state.settings.visible || g_state.settings.text.empty ()) {
+    return g_state.settings.visible && !g_state.settings.text.empty ();
+}
+
+void contextLost () {
+    g_state.glAttempted = false;
+    g_state.glReady = false;
+    g_state.dirty = true;
+}
+
+void draw (const int viewportWidth, const int viewportHeight) {
+    if (!shown ()) {
 	return;
     }
     if (!g_state.glAttempted) {

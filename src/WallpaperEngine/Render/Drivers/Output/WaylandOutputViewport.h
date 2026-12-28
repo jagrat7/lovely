@@ -66,6 +66,8 @@ namespace Output {
 	void setupLS ();
 	void setupXdgOutput (zxdg_output_manager_v1* manager);
 	void teardownSurfaces ();
+	/** the OpenGL half of teardownSurfaces; the output keeps showing what it shows */
+	void teardownEGL ();
 
 	/**
 	 * Activates output's context for drawing
@@ -78,11 +80,18 @@ namespace Output {
 	void swapOutput () override;
 
 	/**
+	 * Shows the pixels through shared memory, which is freed as soon as the compositor has them
+	 */
+	void showPixels (const DrawPixels& draw) override;
+
+	/**
 	 * Updates the viewport size
 	 */
 	void resize ();
 
     private:
+	void setupEGL ();
+
 	WaylandOpenGLDriver* m_driver = nullptr;
     };
 } // namespace Output

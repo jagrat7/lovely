@@ -3,6 +3,7 @@
 #include <GL/glew.h>
 
 #include "CWallpaper.h"
+#include "OverlayLabel.h"
 #include "RenderContext.h"
 
 #include "WallpaperEngine/Data/Model/Project.h"
@@ -13,9 +14,7 @@
 namespace WallpaperEngine::Render {
 RenderContext::RenderContext (
     Drivers::VideoDriver& driver, WallpaperApplication& app, Media::MediaSource& mediaSource
-) :
-    m_driver (driver), m_app (app), m_mediaSource (mediaSource),
-    m_textureCache (std::make_unique<TextureCache> (*this)) { }
+) : m_driver (driver), m_app (app), m_mediaSource (mediaSource) { }
 
 void RenderContext::render (Drivers::Output::OutputViewport* viewport) {
     viewport->makeCurrent ();
@@ -72,7 +71,21 @@ void RenderContext::setWallpaper (const std::string& display, std::shared_ptr<CW
 
 void RenderContext::clearWallpapers () { this->m_wallpapers.clear (); }
 
-size_t RenderContext::evictUnusedTextures () { return this->m_textureCache->evictUnused (); }
+size_t RenderContext::evictUnusedTextures () {
+    return this->m_textureCache != nullptr ? this->m_textureCache->evictUnused () : 0;
+}
+
+void RenderContext::startGL () {
+    if (this->m_textureCache == nullptr) {
+	this->m_textureCache = std::make_unique<TextureCache> (*this);
+    }
+}
+
+void RenderContext::releaseGL () {
+    this->m_wallpapers.clear ();
+    this->m_textureCache.reset ();
+    OverlayLabel::contextLost ();
+}
 
 void RenderContext::setPause (const bool newState) const {
     for (const auto& wallpaper : this->m_wallpapers | std::views::values) {
