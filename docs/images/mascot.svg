@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="6 14 460 362" role="img" aria-labelledby="t d">
+<title id="t">Bluff, the Lovely mascot</title>
+<desc id="d">A mountain range that is secretly a cat peeks over the top of a window. Its ears are snowy peaks. The sun sets behind them, the moon comes up, and it dozes off until morning.</desc>
+<style>
+.k{stroke:#33264d;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+.o{stroke:#33264d;stroke-width:14;stroke-linejoin:round;fill:#33264d}
+.n{fill:none}.ink{fill:#33264d}.snow{fill:#fff4e6}
+.a{fill:#f58f7c;animation:a 24s infinite}
+.b{fill:#e8697b;animation:b 24s infinite}
+.c{fill:#a8466f;animation:c 24s infinite}
+.tail{stroke:#e8697b;animation:t 24s infinite}
+.wheel{transform:rotate(-9deg);transform-origin:209px 150px;animation:wheel 24s infinite}
+.breathe{animation:breathe 4s ease-in-out infinite}
+.sway{transform-origin:372px 316px;animation:sway 6s ease-in-out infinite}
+.earl{transform-origin:90px 165px;animation:earl 24s ease-in-out infinite}
+.earr{transform-origin:328px 165px;animation:earr 24s ease-in-out infinite}
+.face{animation:face 24s ease-in-out infinite}
+.eyes{animation:eyes 24s ease-in-out infinite}
+.lid{transform-origin:209px 194px;animation:lid 24s ease-in-out infinite}
+.shut{opacity:0;animation:shut 24s linear infinite}
+.star{opacity:0;animation:star 24s ease-in-out infinite}
+.two{animation-name:star2}
+.paw{animation:paw 24s ease-in-out infinite}
+.cur{animation:cur 1.5s linear infinite}
+@keyframes a{0%,37%,97%,to{fill:#f58f7c}49%,85%{fill:#9a94da}}
+@keyframes b{0%,37%,97%,to{fill:#e8697b}49%,85%{fill:#7a72c4}}
+@keyframes c{0%,37%,97%,to{fill:#a8466f}49%,85%{fill:#534a97}}
+@keyframes t{0%,37%,97%,to{stroke:#e8697b}49%,85%{stroke:#7a72c4}}
+@keyframes wheel{0%{transform:rotate(-9deg);animation-timing-function:linear}34%{transform:rotate(9deg);animation-timing-function:ease-in-out}50%{transform:rotate(171deg);animation-timing-function:linear}84%{transform:rotate(189deg);animation-timing-function:ease-in-out}to{transform:rotate(351deg)}}
+@keyframes breathe{50%{transform:translateY(-4px)}}
+@keyframes sway{0%,to{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+@keyframes earl{0%,12%,14.5%,91%,96%,to{transform:none}13%{transform:rotate(-9deg)}76%,89%{transform:rotate(-5deg)}70%{transform:none}}
+@keyframes earr{0%,44%,46.5%,70%,91%,96%,to{transform:none}45%{transform:rotate(9deg)}76%,89%{transform:rotate(5deg)}}
+@keyframes face{0%,8%,19%,32%,59%,68%,to{transform:none}10%,17%{transform:translate(-9px,2px)}35.5%{transform:translate(4px,-7px)}40%{transform:translate(10px,-1px)}44%{transform:translate(-8px,-3px)}50%,55%{transform:translateY(-7px)}75%,89%{transform:translateY(6px)}92%,95%{transform:translate(-2px,-6px)}}
+@keyframes eyes{0%,8%,19%,32%,59%,to{transform:none}10%,17%{transform:translate(-5px,1px)}35.5%{transform:translate(2px,-4px)}40%{transform:translate(5px,-1px)}44%{transform:translate(-4px,-2px)}50%,55%{transform:translateY(-4px)}}
+@keyframes lid{0%,4.6%,5.6%,21.6%,22.6%,23%,24%,30.6%,31.6%,41.4%,42.4%,57%,58%,65%,91%,to{transform:none}5.1%,22.1%,23.5%,31.1%,41.9%,57.5%{transform:scaleY(.1)}67%,69%{transform:scaleY(.6)}70%{transform:scaleY(.8)}73%,89.8%{transform:scaleY(.1);opacity:1}73.6%,89.2%{transform:scaleY(.1);opacity:0}92%,95%{transform:scale(1,1.12)}}
+@keyframes shut{0%,73%,89.8%,to{opacity:0}73.4%,89.4%{opacity:1}}
+@keyframes star{0%,46%,90%,to{opacity:0}50%,60%,70%,80%{opacity:1}55%,65%,75%{opacity:.35}}
+@keyframes star2{0%,49%,87%,to{opacity:0}53%,62%,73%,83%{opacity:1}57%,68%,78%{opacity:.35}}
+@keyframes paw{0%,25%,27%,29%,to{transform:none}26%,28%{transform:translateY(-6px)}}
+@keyframes cur{0%,50%{opacity:1}56%,94%{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+<defs>
+<path id="h" d="M46 300C28 246 56 186 92 136Q150 106 209 110Q268 106 326 136C362 186 390 246 372 300Z"/>
+<path id="l" d="M62.8 183.2Q87 136 109 58Q115 42 127 54L202 134Q170 190 130 190Z"/>
+<path id="r" d="M355.2 183.2Q331 136 313 48Q307 32 295 44L216 134Q250 190 290 190Z"/>
+<path id="p" d="M87 288V273a28 25 0 0 1 56 0V288a28 22 0 0 1-56 0Z"/>
+<path id="s" d="M0-9Q1.5-1.5 9 0Q1.5 1.5 0 9Q-1.5 1.5-9 0Q-1.5-1.5 0-9Z"/>
+<path id="tl" d="M356 322C424 320 440 272 418 236C404 212 406 192 422 178"/>
+<clipPath id="ch"><use href="#h"/></clipPath><clipPath id="cl"><use href="#l"/></clipPath><clipPath id="cr"><use href="#r"/></clipPath>
+</defs>
+<g class="wheel">
+<circle class="k" cx="209" cy="76" r="38" fill="#ffc94d"/>
+<g transform="rotate(180 209 150)"><circle class="k" fill="#ffe8b0" cx="209" cy="76" r="35"/><g fill="#f3cf86"><circle cx="196" cy="62" r="7"/><circle cx="221" cy="70" r="5"/><circle cx="203" cy="82" r="4"/></g></g>
+</g>
+<g class="sway n" stroke-linecap="round"><use href="#tl" stroke="#33264d" stroke-width="44"/><use class="tail" href="#tl" stroke-width="30"/><path d="M409.7 215.5C406.5 200.5 410.8 187.8 422 178" stroke="#fff4e6" stroke-width="30"/></g>
+<g class="breathe">
+<use class="o earl" href="#l"/><use class="o earr" href="#r"/><use class="o" href="#h"/>
+<g class="earl"><g clip-path="url(#cl)"><use class="a" href="#l"/><path class="snow" d="M70 20H200V112L176 96L160 112L140 94L124 114L106 98L84 116Z"/></g></g>
+<g class="earr"><g clip-path="url(#cr)"><use class="a" href="#r"/><path class="snow" d="M210 20H350V108L332 94L314 112L296 92L280 110L262 94L230 112Z"/></g></g>
+<g clip-path="url(#ch)"><path class="a" d="M20 100H398V310H20Z"/>
+<path class="b" d="M20 226C70 178 124 178 160 204Q206 232 256 206C300 180 348 184 398 222V310H20Z"/>
+<path class="c" d="M20 266Q104 214 209 250T398 238V310H20Z"/></g>
+<g class="snow"><use class="star" href="#s" transform="translate(164 146) scale(1.3)"/><use class="star two" href="#s" transform="translate(238 138)"/><use class="star two" href="#s" transform="translate(94 160)"/><use class="star" href="#s" transform="translate(318 158) scale(1.2)"/></g>
+<g class="face">
+<g class="eyes"><g class="lid ink"><ellipse cx="143" cy="194" rx="18" ry="23"/><ellipse cx="275" cy="194" rx="18" ry="23"/><circle cx="149" cy="185" r="6.5" fill="#fff"/><circle cx="281" cy="185" r="6.5" fill="#fff"/></g>
+<path class="shut k n" d="M126 193Q143 207 160 193M258 193Q275 207 292 193"/></g>
+<path class="ink" d="M209 226C190 215 194 203 202 204Q207 205 209 209Q211 205 216 204C224 203 228 215 209 226Z"/>
+<path class="k n" d="M185 233Q198 243 209 228Q220 243 233 233"/></g>
+</g>
+<rect class="k snow" x="16" y="270" width="386" height="98" rx="18"/><path class="k n" style="stroke-linecap:butt" d="M16 306H402"/>
+<g class="ink"><circle cx="358" cy="288" r="5"/><circle cx="378" cy="288" r="5"/></g>
+<path class="k n" d="M48 326L59 337L48 348"/><path class="cur ink" d="M74 324h13v26h-13z"/>
+<g class="k"><use class="a" href="#p"/><path class="n" d="M106 297v8M124 297v8"/></g>
+<g class="k paw"><use class="a" href="#p" x="188"/><path class="n" d="M294 297v8M312 297v8"/></g>
+</svg>
