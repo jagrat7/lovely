@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PNG } from "pngjs";
-import { Client, ENGINE, Engine, exited, SCREENS, startSway, until, userFor } from "./engine.ts";
+import { Client, ENGINE, Engine, exited, preload, SCREENS, startSway, until, userFor } from "./engine.ts";
 
 const WIDTH = 64;
 const HEIGHT = 36;
@@ -117,3 +117,31 @@ test.skipIf(!Bun.which("Xwayland") || !Bun.which("grim"))("the first web wallpap
     await engine.close();
   }
 }, 40_000);
+
+test("a page on screen goes on when another one from outside the library fails to load", async () => {
+  const env = { LD_PRELOAD: "", FAIL_FRAMEBUFFER: "" };
+  let library = "";
+  const engine = await Engine.open((folder) => {
+    env.LD_PRELOAD = preload(folder, "fail-framebuffer");
+    env.FAIL_FRAMEBUFFER = join(folder, "fail-framebuffer");
+    library = join(folder, "data/lwe/wallpapers");
+  }, env, undefined, true);
+  try {
+    // it moves for as long as its browser runs
+    const moves = () => {
+      const first = engine.screenshot(SCREENS[0]);
+      return until("the page to move", () => !engine.screenshot(SCREENS[0]).equals(first) || undefined);
+    };
+    expect(await engine.send("show", { id: "web", screens: [SCREENS[0]] })).toMatchObject({ ok: true });
+    await moves();
+    addPage(join(library, "new"), "rgb(200, 0, 0)");
+    writeFileSync(env.FAIL_FRAMEBUFFER, "");
+    expect(await engine.send("show", { id: "new", screens: [SCREENS[1]] })).toMatchObject({ ok: false });
+    // not only what was on its way: the browser it had is gone
+    await moves();
+    await moves();
+    await moves();
+  } finally {
+    await engine.close();
+  }
+}, 60_000);

@@ -88,6 +88,13 @@ export const exited = (child: ChildProcess) =>
 export const userFor = (x11: boolean): { uid?: number; gid?: number } =>
   x11 && process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
 
+/** Builds a library of this folder to load into the engine with LD_PRELOAD, and returns where it is. */
+export const preload = (dir: string, name: string): string => {
+  const library = join(dir, `${name}.so`);
+  execFileSync("cc", ["-shared", "-fPIC", fileURLToPath(new URL(`./${name}.c`, import.meta.url)), "-ldl", "-o", library]);
+  return library;
+};
+
 /** Commands to an engine and their answers. */
 export class Client {
   private nextId = 1;

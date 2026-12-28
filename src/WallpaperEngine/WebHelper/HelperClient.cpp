@@ -481,6 +481,11 @@ void HelperClient::pumpEvents () {
 	this->tickDrain (now);
     }
 
+    // addScheme() ends the browser of the wallpapers on screen, and the new one that would start it can fail to load
+    if (this->m_state == LifecycleState::Idle && !this->m_replay.empty ()) {
+	this->spawnService ();
+    }
+
     if ((this->m_state == LifecycleState::Backoff || this->m_state == LifecycleState::Cooldown)
 	&& now >= this->m_nextAttemptMs) {
 	if (this->m_replay.empty ()) {
