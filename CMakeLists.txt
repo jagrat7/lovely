@@ -426,7 +426,6 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Audio/Drivers/NullAudioDriver.h
     src/WallpaperEngine/Audio/AudioContext.cpp
     src/WallpaperEngine/Audio/AudioContext.h
-    src/WallpaperEngine/Audio/AudioStream.cpp
     src/WallpaperEngine/Audio/AudioStream.h
 
     src/WallpaperEngine/Input/InputContext.cpp
@@ -613,9 +612,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Data/Dumpers/StringPrinter.h
     src/WallpaperEngine/Data/JSON.cpp
 
-    src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
+    src/WallpaperEngine/PlaybackLibraries.cpp
     src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.h
-    src/WallpaperEngine/VideoPlayback/MPV/MemoryStreamProtocol.cpp
     src/WallpaperEngine/VideoPlayback/MPV/MemoryStreamProtocol.h
 
     src/WallpaperEngine/Scripting/Adapters/ObjectAdapter.h
@@ -732,8 +730,7 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     ${ZLIB_LIBRARIES}
     ${LZ4_LIBRARY}
     ${SDL2_LIBRARIES}
-    ${FFMPEG_LIBRARIES}
-    ${MPV_LIBRARY}
+    ${CMAKE_DL_LIBS}
     ${PULSEAUDIO_LIBRARY}
     Freetype::Freetype
     ${WAYLAND_LIBRARIES}
@@ -747,6 +744,10 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     glfw
     argparse
     qjs)
+if(DEMOMODE)
+    # the recorder encodes with ffmpeg
+    target_link_libraries(linux-wallpaperengine-lib PUBLIC ${FFMPEG_LIBRARIES})
+endif()
 
 if (BUILD_TESTING)
     # the engine's own library, so the tests check what ships and nothing is compiled twice
@@ -818,6 +819,20 @@ add_executable(linux-wallpaperengine
     src/main.cpp)
 
 target_link_libraries (linux-wallpaperengine PUBLIC linux-wallpaperengine-lib)
+
+# the players, opened by PlaybackLibraries.cpp when a wallpaper first needs one
+add_library(lwe-video MODULE
+    src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
+    src/WallpaperEngine/VideoPlayback/MPV/MemoryStreamProtocol.cpp)
+target_link_libraries(lwe-video PRIVATE linux-wallpaperengine-lib ${MPV_LIBRARY})
+add_library(lwe-sound MODULE
+    src/WallpaperEngine/Audio/AudioStream.cpp)
+target_link_libraries(lwe-sound PRIVATE linux-wallpaperengine-lib ${FFMPEG_LIBRARIES})
+foreach(player lwe-video lwe-sound)
+    set_target_properties(${player} PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY ${TARGET_OUTPUT_DIRECTORY})
+    REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(${player})
+    add_dependencies(linux-wallpaperengine ${player})
+endforeach()
 
 if (BUILD_TESTING)
     # the help test runs the engine binary, so building the tests builds it first
@@ -913,7 +928,7 @@ endif()
 install(TARGETS linux-wallpaperengine
     RUNTIME DESTINATION . COMPONENT lwe
 )
-install(TARGETS linux-wallpaperengine-lib
+install(TARGETS linux-wallpaperengine-lib lwe-video lwe-sound
     LIBRARY DESTINATION . COMPONENT lwe
 )
 
@@ -925,6 +940,8 @@ install(TARGETS linux-wallpaperengine-lib
 install(DIRECTORY ${TARGET_OUTPUT_DIRECTORY}/ DESTINATION . COMPONENT lwe
     PATTERN "linux-wallpaperengine" EXCLUDE
     PATTERN "liblinux-wallpaperengine-lib.so" EXCLUDE
+    PATTERN "lwe-video.so" EXCLUDE
+    PATTERN "lwe-sound.so" EXCLUDE
     PATTERN "lwe-web-helper" EXCLUDE
     PATTERN "lwe-web-service" EXCLUDE
     PATTERN "lwe_bc7enc" EXCLUDE

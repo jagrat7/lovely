@@ -365,3 +365,15 @@ void GLPlayer::stop () {
 	this->m_handle = nullptr;
     }
 }
+
+extern "C" GLPlayer* lweCreatePlayer (
+    RenderContext& context, const GLuint outputTexture, VideoSource&& source, const int64_t baseWidth,
+    const int64_t baseHeight, const GLuint fbo
+) {
+    return std::visit (
+	[&] (auto& from) {
+	    return new GLPlayer (context, outputTexture, std::move (from), baseWidth, baseHeight, fbo);
+	},
+	source
+    );
+}

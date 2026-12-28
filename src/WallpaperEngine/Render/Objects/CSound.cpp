@@ -29,7 +29,7 @@ CSound::~CSound () {
 void CSound::load () {
     for (const auto& cur : this->m_sound.sounds) {
 	auto stream
-	    = new Audio::AudioStream (this->getScene ().getAudioContext (), this->getAssetLocator ().read (cur));
+	    = Audio::createAudioStream (this->getScene ().getAudioContext (), this->getAssetLocator ().read (cur));
 
 	stream->setRepeat (this->m_sound.playbackmode.has_value () && this->m_sound.playbackmode == "loop");
 	static const bool noObjVol = getenv ("LWE_NOOBJVOL") != nullptr;

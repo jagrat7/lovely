@@ -702,3 +702,7 @@ int AudioStream::decodeFrame (uint8_t* audioBuffer, const int bufferSize) {
 }
 
 AudioContext& AudioStream::getAudioContext () const { return this->m_audioContext; }
+
+extern "C" AudioStream* lweCreateAudioStream (AudioContext& context, const ReadStreamSharedPtr& buffer) {
+    return new AudioStream (context, buffer);
+}

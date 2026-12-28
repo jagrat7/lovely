@@ -7,8 +7,13 @@
 #include <mpv/client.h>
 #include <mpv/render.h>
 #include <string>
+#include <variant>
 
 namespace WallpaperEngine::VideoPlayback::MPV {
+/**
+ * Lives in lwe-video.so, the only part linked to mpv. Everything outside it creates one with
+ * createPlayer and calls it through virtual functions, so mpv is not in memory until a video plays
+ */
 class GLPlayer : public Helpers::ContextAware {
     friend struct MemoryStreamProtocol;
 
@@ -29,29 +34,29 @@ public:
      * Directly controls playback, only started when at least one thing is using it
      * Initializes mpv if needed and starts playback
      */
-    void incrementUsageCount ();
+    virtual void incrementUsageCount ();
     /**
      * Decrements the usage count of the player
      *
      * Directly controls playback, only stopped when nothing is using it
      * De-initializes mpv if needed
      */
-    void decrementUsageCount ();
+    virtual void decrementUsageCount ();
 
-    void setUntimed ();
-    void clearUntimed ();
-    void setMuted ();
-    void clearMuted ();
-    void setVolume (double volume);
+    virtual void setUntimed ();
+    virtual void clearUntimed ();
+    virtual void setMuted ();
+    virtual void clearMuted ();
+    virtual void setVolume (double volume);
     /** mpv playback rate; clamped to mpv's own 0.01..100 range */
-    void setSpeed (double speed);
-    void setPaused ();
-    void clearPaused ();
+    virtual void setSpeed (double speed);
+    virtual void setPaused ();
+    virtual void clearPaused ();
 
-    void render () const;
+    virtual void render () const;
 
-    int getWidth () const;
-    int getHeight () const;
+    virtual int getWidth () const;
+    virtual int getHeight () const;
 
 private:
     void prepareGL ();
@@ -81,4 +86,11 @@ protected:
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;
 using GLPlayerSharedPtr = std::shared_ptr<GLPlayer>;
+using VideoSource = std::variant<std::filesystem::path, MemoryStreamProtocolUniquePtr>;
+
+/** Loads lwe-video.so on the first call */
+GLPlayerUniquePtr createPlayer (
+    RenderContext& context, GLuint outputTexture, VideoSource source, int64_t baseWidth, int64_t baseHeight,
+    GLuint fbo = GL_NONE
+);
 };
