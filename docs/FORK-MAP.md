@@ -1047,7 +1047,7 @@ These three helper/CEF vars reach the helper via inherited `environ` in `posix_s
 | `LWE_MPV_DEMUX_MB` | `VideoPlayback/MPV/GLPlayer.cpp::LWE_MPV_DEMUX_MB` | mpv `demuxer-max-bytes` in MiB | 48 |
 | `LWE_MPV_THREADS` | `GLPlayer.cpp::LWE_MPV_THREADS` | mpv `vd-lavc-threads` | `min(4, cores)` |
 | `LWE_HWDEC` | `Application/Config.cpp::LWE_HWDEC` | mpv `hwdec` property string | `"auto"` |
-| `LWE_MPV_EXTRA_FRAMES` | `GLPlayer.cpp::LWE_MPV_EXTRA_FRAMES` | mpv `hwdec-extra-frames` | `"0"` for NVDEC, else `"2"` |
+| `LWE_MPV_EXTRA_FRAMES` | `GLPlayer.cpp::LWE_MPV_EXTRA_FRAMES` | mpv `hwdec-extra-frames` | `"4"` for NVDEC, else `"2"` |
 | `LWE_MPV_REALSYNC` | `GLPlayer.cpp::LWE_MPV_REALSYNC` | Restore mpv real ARB_sync entry points + direct rendering (fence stubs otherwise) | off |
 | `LWE_WINTITLE` | `Render/Drivers/GLFWOpenGLDriver.cpp::LWE_WINTITLE` | Window title for EXPLICIT_WINDOW mode | `"wallpaperengine"` |
 | `LWE_OVERLAY_TEXT` | `Render/OverlayLabel.cpp::LWE_OVERLAY_TEXT` | Non-empty string seeds the GL text overlay drawn each frame | off |
