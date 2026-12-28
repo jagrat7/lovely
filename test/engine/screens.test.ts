@@ -161,6 +161,52 @@ test("a screen that was away gets its own wallpaper back", async () => {
   expect(await screen(ONE)).toMatchObject({ id: "gif", volume: 20 });
 });
 
+/** Waits until the engine has read one more of these events, which its log has with `COUNT_PICTURES`. */
+const hears = async (event: RegExp, change: () => Promise<void>) => {
+  const before = engine.logged(event);
+  await change();
+  await until(`${event}`, () => engine.logged(event) > before || undefined);
+};
+
+for (const names of [[TWO], SCREENS] as const) {
+  test(`what changes on ${names.length} released screens is there when they come back`, async () => {
+    await open(undefined, COUNT_PICTURES, () => names.flatMap((name) => ["--screen-root", name]));
+    await ok("show", { id: "gif" });
+    await plays(TWO);
+
+    await ok("release-outputs");
+    const surfaces = () => engine.logged(/-> zwlr_layer_shell_v1[@#]\d+\.get_layer_surface\(/g);
+    const made = surfaces();
+    await hears(/ wl_output[@#]\d+\.done\(/g, () => engine.configureScreen(TWO, "resolution", "320x240"));
+    await ok("ping");
+    expect(surfaces()).toBe(made);
+    await ok("acquire-outputs");
+    for (const name of names) await plays(name);
+
+    await ok("release-outputs");
+    await hears(/Wayland output global removed/g, () => engine.plug(TWO, false));
+    // with no screen left there is nothing to bring back, and the next try does
+    if (names.length === 1) expect(await engine.send("acquire-outputs")).toMatchObject({ ok: false });
+    await hears(/ wl_output[@#]\d+\.done\(/g, () => engine.plug(TWO, true));
+    await ok("ping");
+    await ok("acquire-outputs");
+    for (const name of names) await plays(name);
+  });
+}
+
+test("a screen that was unplugged when the others came back gets its wallpaper when it returns", async () => {
+  await open();
+  await ok("show", { id: "gif" });
+  await ok("release-outputs");
+  await engine.plug(TWO, false);
+  await until("the screen to go", () => engine.logged(/Wayland output global removed/g) > 0 || undefined);
+  await ok("acquire-outputs");
+  await plays(ONE);
+  await engine.plug(TWO, true);
+  await connected(true);
+  await plays(TWO);
+});
+
 for (const [why, { pause, resume }] of Object.entries(PAUSES)) {
   test.skipIf(why !== "by the user" && !Bun.which("foot"))(`a screen that returns while paused ${why} gets its picture back, drawn once, and one for a new size`, async () => {
     await open(undefined, COUNT_PICTURES);

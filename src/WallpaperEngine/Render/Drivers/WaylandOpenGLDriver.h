@@ -101,7 +101,8 @@ public:
      * Called from the wl_output `done` event. When outputs are already initialized and
      * this viewport is a configured screen with no layer surface yet, it is a runtime
      * hotplug (output re-enabled, DP link re-trained): give it its layer surface and a
-     * render kick. Idempotent for the property-change bursts `done` also terminates.
+     * render kick. Idempotent for the property-change bursts `done` also terminates, and
+     * nothing while the outputs are released.
      */
     void onOutputAnnounced (Output::WaylandOutputViewport*);
     /** true when this screen name is configured for a background or a span group */
@@ -127,6 +128,8 @@ private:
     WaylandContext m_waylandContext = {};
     mutable bool m_requestedExit;
     bool m_glLoaded = false;
+    /** between releaseOutputSurfaces and acquireOutputSurfaces, when no output may get a surface */
+    bool m_released = false;
 
     void initWaylandRegistry ();
     void setupOutputLayerSurfaces ();
