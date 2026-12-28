@@ -11,6 +11,9 @@ using namespace WallpaperEngine::Render::Objects;
 CSound::CSound (Wallpapers::CScene& scene, const Sound& sound) :
     CObject (scene, sound), ScriptableObject (scene, sound), m_sound (sound) {
     this->registerProperty ("volume", *sound.volume->value);
+}
+
+void CSound::setup () {
     if (this->getContext ().getApp ().getContext ().settings.audio.enabled) {
 	this->load ();
     }
