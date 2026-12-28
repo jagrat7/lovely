@@ -7,6 +7,15 @@
   "ignorePaths": ["src/External/**"],
   "packageRules": [
     {
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["container", "github-runner"],
+      "enabled": false
+    },
+    {
+      "matchManagers": ["bun"],
+      "rangeStrategy": "update-lockfile"
+    },
+    {
       "matchUpdateTypes": ["minor", "patch", "digest"],
       "groupName": "non-major dependencies"
     }
