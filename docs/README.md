@@ -15,6 +15,8 @@ New here? Start with the [front page](../README.md).
 
 - [Building](building.md)
 - [Testing](testing.md)
+- [What it can do, and how to check it](features/README.md): one page for each feature, with
+  a check to run in the real engine
 - [Finding what uses memory and time](profiling.md)
 - [How it differs from upstream](differences-from-upstream.md)
 - [Architecture](ARCHITECTURE.md): how the pieces fit together, and where to start reading
