@@ -57,7 +57,7 @@ help="$("$dir/linux-wallpaperengine" --help 2>&1)" || {
     echo "$help" >&2
     exit 1
 }
-for flag in --screen-root --window --bg --playlist --scaling --fps --no-fullscreen-pause \
+for flag in --screen-root --window --bg --scaling --fps --no-fullscreen-pause \
     --volume --silent --noautomute --no-audio-processing --assets-dir --disable-mouse \
     --disable-parallax --disable-particles --set-property --headless --frame-stream; do
     if ! grep -q -- "$flag\b" <<<"$help"; then

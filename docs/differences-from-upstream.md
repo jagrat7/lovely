@@ -50,7 +50,7 @@ and documentation.
   additive and override layers, with their weights.
 - **No playlists in the engine.** The client decides what to show and when, so
   the lane system (rotation, schedules, timed advance) and the `lwe-ui` control
-  panel are gone. Upstream's `--playlist` and `--steamplaylist` stay.
+  panel are gone, and so are upstream's `--playlist` and `--steamplaylist`.
 - **Releases.** Each `v<version>` tag publishes a ready-to-run x86_64 build,
   `linux-wallpaperengine-<version>-linux-x86_64.tar.gz`, with its libraries
   bundled and a `.sha256` beside it. See [Installing](installing.md).
@@ -91,9 +91,7 @@ now look right, and the ones that do not are how the work continues.
   and torn down to zero when it is not.
 - A daemon mode with a Unix-socket command API: switch wallpapers, query status,
   pause, and change settings live without restarting anything. Choosing what to
-  show and when is the client's job; the engine has no lane system. Its one
-  rotation is upstream's `--playlist` (also `--steamplaylist`), which plays a
-  playlist saved in Wallpaper Engine's own config.json.
+  show and when is the client's job; the engine has no playlists or timers for it.
 - With `--daemon`, the engine saves the wallpaper on screen and the playback settings,
   and brings them back when it restarts, so no other program has to look after it. It
   starts empty after two quick crashes. See

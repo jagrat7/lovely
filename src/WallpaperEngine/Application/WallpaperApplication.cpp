@@ -55,7 +55,6 @@
 
 #include <algorithm>
 #include <climits>
-#include <numeric>
 #include <ranges>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -154,7 +153,6 @@ WallpaperApplication::WallpaperApplication (ApplicationContext& context) :
 	}
     );
     this->setupBrowser ();
-    this->initializePlaylists ();
 }
 
 void WallpaperApplication::initializeSubsystems () {
@@ -336,7 +334,6 @@ ProjectUniquePtr WallpaperApplication::loadFile (const std::filesystem::path& pa
 void WallpaperApplication::scheduleScreenshot () {
     // when a background is loaded, reset the screenshot variables
     // this allows taking screenshots after a background changes
-    // useful for playlists
     if (this->m_context.settings.screenshot.take) {
 	this->m_nextFrameScreenshot = this->m_context.settings.screenshot.delay;
 
@@ -345,82 +342,6 @@ void WallpaperApplication::scheduleScreenshot () {
 	}
 
 	this->m_screenShotTaken = false;
-    }
-}
-
-std::vector<std::size_t>
-WallpaperApplication::buildPlaylistOrder (const ApplicationContext::PlaylistDefinition& definition) {
-    std::vector<std::size_t> order (definition.items.size ());
-    std::iota (order.begin (), order.end (), 0);
-
-    if (definition.settings.order == "random") {
-	std::shuffle (order.begin (), order.end (), this->m_playlistRng);
-    }
-
-    return order;
-}
-
-void WallpaperApplication::initializePlaylists () {
-    const bool hasDefaultPlaylist = this->m_context.settings.general.defaultPlaylist.has_value ();
-    const bool hasScreenPlaylists = !this->m_context.settings.general.screenPlaylists.empty ();
-
-    if (!hasDefaultPlaylist && !hasScreenPlaylists) {
-	return;
-    }
-
-    const auto now = std::chrono::steady_clock::now ();
-
-    auto registerPlaylist = [this, now] (
-				const std::string& key, const ApplicationContext::PlaylistDefinition& playlist,
-				std::optional<std::filesystem::path> currentPath
-			    ) {
-	if (playlist.items.empty () || !this->m_screens.all ().contains (key)) {
-	    return;
-	}
-
-	ActivePlaylist state;
-
-	state.definition = playlist;
-	state.order = this->buildPlaylistOrder (playlist);
-
-	if (state.order.empty ()) {
-	    return;
-	}
-
-	if (currentPath.has_value ()) {
-	    state.orderIndex = 0;
-
-	    for (std::size_t i = 0; i < state.order.size (); i++) {
-		if (playlist.items[state.order[i]] == currentPath.value ()) {
-		    state.orderIndex = i;
-		    break;
-		}
-	    }
-	}
-
-	const uint32_t delayMinutes = std::max<uint32_t> (1, state.definition.settings.delayMinutes);
-	state.nextSwitch = now + std::chrono::minutes (delayMinutes);
-	state.lastUpdate = now;
-
-	this->m_activePlaylists.insert_or_assign (key, std::move (state));
-    };
-
-    if (hasDefaultPlaylist
-	&& (this->m_context.settings.render.mode == ApplicationContext::NORMAL_WINDOW
-	    || this->m_context.settings.render.mode == ApplicationContext::EXPLICIT_WINDOW)) {
-	const auto& playlist = this->m_context.settings.general.defaultPlaylist.value ();
-	const auto currentPath = playlist.items.empty ()
-	    ? std::optional<std::filesystem::path> { this->m_context.settings.general.defaultBackground }
-	    : std::optional<std::filesystem::path> { playlist.items.front () };
-	registerPlaylist ("default", playlist, currentPath);
-    }
-
-    for (const auto& [screen, playlist] : this->m_context.settings.general.screenPlaylists) {
-	const auto current = this->m_context.settings.general.screenBackgrounds.find (screen);
-	const auto currentPath = current != this->m_context.settings.general.screenBackgrounds.end ()
-	    ? std::optional<std::filesystem::path> { current->second }
-	    : std::nullopt;
-	registerPlaylist (screen, playlist, currentPath);
     }
 }
 
@@ -584,117 +505,6 @@ bool WallpaperApplication::preflightWallpaper (const std::string& path) {
     } catch (const std::exception& e) {
 	sLog.error ("Preflight failed for ", path, ": ", e.what ());
 	return false;
-    }
-}
-
-bool WallpaperApplication::selectNextCandidate (ActivePlaylist& playlist, std::size_t& outOrderIndex) {
-    if (playlist.order.empty ()) {
-	return false;
-    }
-
-    std::size_t attempts = 0;
-    std::size_t candidateOrderIndex = outOrderIndex;
-
-    while (attempts < playlist.order.size ()) {
-	const auto candidateIndex = playlist.order[candidateOrderIndex];
-
-	if (!playlist.failedIndices.contains (candidateIndex)) {
-	    outOrderIndex = candidateOrderIndex;
-	    return true;
-	}
-
-	attempts++;
-	candidateOrderIndex = (candidateOrderIndex + 1) % playlist.order.size ();
-    }
-
-    return false;
-}
-
-void WallpaperApplication::advancePlaylist (
-    const std::string& screen, ActivePlaylist& playlist, const std::chrono::steady_clock::time_point& now
-) {
-    if (playlist.order.empty ()) {
-	return;
-    }
-
-    playlist.orderIndex = (playlist.orderIndex + 1) % playlist.order.size ();
-
-    if (playlist.orderIndex == 0 && playlist.definition.settings.order == "random") {
-	std::shuffle (playlist.order.begin (), playlist.order.end (), this->m_playlistRng);
-    }
-
-    std::size_t candidateOrderIndex = playlist.orderIndex;
-
-    if (!this->selectNextCandidate (playlist, candidateOrderIndex)) {
-	sLog.error ("All playlist items failed for ", screen, ", keeping current wallpaper");
-	const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
-	playlist.nextSwitch = now + std::chrono::minutes (delayMinutes);
-	return;
-    }
-
-    const auto candidateIndex = playlist.order[candidateOrderIndex];
-    const auto& candidatePath = playlist.definition.items[candidateIndex];
-
-    if (!this->preflightWallpaper (candidatePath.string ())) {
-	playlist.failedIndices.insert (candidateIndex);
-
-	if (!this->selectNextCandidate (playlist, candidateOrderIndex)) {
-	    sLog.error ("All playlist items failed for ", screen, ", keeping current wallpaper");
-	    const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
-	    playlist.nextSwitch = now + std::chrono::minutes (delayMinutes);
-	    return;
-	}
-    }
-
-    playlist.orderIndex = candidateOrderIndex;
-    const auto& nextPath = playlist.definition.items[playlist.order[playlist.orderIndex]];
-
-    Look next = this->m_screens.all ().at (screen).look;
-    next.build.path = nextPath;
-    // a playlist advance carries no show args: the fit is identity
-    next.fit = {};
-    next.color.reset ();
-    next.show = {};
-
-    if (const auto changed = this->changeScreens ({ { screen, next } }, true); !changed) {
-	playlist.failedIndices.insert (playlist.order[playlist.orderIndex]);
-
-	// Keep current position; next timer tick will retry advancement
-	sLog.error ("Failed to advance playlist on ", screen, ", will retry on next cycle: ", changed.error ());
-    }
-
-    const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
-    playlist.nextSwitch = now + std::chrono::minutes (delayMinutes);
-}
-
-void WallpaperApplication::updatePlaylists () {
-    if (this->m_activePlaylists.empty ()) {
-	return;
-    }
-
-    const auto now = std::chrono::steady_clock::now ();
-
-    for (auto& [screen, playlist] : this->m_activePlaylists) {
-	if (this->m_screens.all ().at (screen).paused && !playlist.definition.settings.updateOnPause) {
-	    playlist.nextSwitch += now - playlist.lastUpdate;
-	}
-
-	playlist.lastUpdate = now;
-
-	if (playlist.definition.settings.mode != "timer") {
-	    continue;
-	}
-
-	if (playlist.definition.items.size () <= 1) {
-	    continue;
-	}
-
-	// a refused restore holds automatic changes until a manual show releases it
-	if (now < playlist.nextSwitch || this->m_bootGuard.restoreRefused ()) {
-	    continue;
-	}
-
-	this->advancePlaylist (screen, playlist, now);
     }
 }
 
@@ -1410,17 +1220,6 @@ void WallpaperApplication::render () {
 	}
 	this->m_screens.setSuspended (false);
 
-	// account for paused duration in playlist timers
-	const auto pausedNow = std::chrono::steady_clock::now ();
-	const auto pausedDuration = pausedNow - this->m_pauseStart;
-
-	for (auto& [_, playlist] : this->m_activePlaylists) {
-	    if (!playlist.definition.settings.updateOnPause) {
-		playlist.nextSwitch += pausedDuration;
-		playlist.lastUpdate += pausedDuration;
-	    }
-	}
-
 	this->m_isPaused = false;
     } else {
 	// update g_Daytime
@@ -1499,14 +1298,10 @@ void WallpaperApplication::render () {
 #endif /* DEMOMODE */
 	if (this->pauseWanted ()) {
 	    this->m_isPaused = true;
-	    this->m_pauseStart = std::chrono::steady_clock::now ();
-
 	    this->m_screens.setSuspended (true);
 	    return;
 	}
     }
-
-    this->updatePlaylists ();
 
     if (!this->m_context.settings.screenshot.take || this->m_screenShotTaken == true) {
 	return;
@@ -2278,15 +2073,7 @@ void WallpaperApplication::apiShow (
 	this->applyShowPolicy (args);
     }
 
-    if (this->m_bootGuard.release (args, true)) {
-	// the held playlist timers run a full delay from the release, not from the boot
-	const auto now = std::chrono::steady_clock::now ();
-
-	for (auto& [_, playlist] : this->m_activePlaylists) {
-	    const uint32_t delayMinutes = std::max<uint32_t> (1, playlist.definition.settings.delayMinutes);
-	    playlist.nextSwitch = now + std::chrono::minutes (delayMinutes);
-	}
-    }
+    this->m_bootGuard.release (args, true);
 
     this->m_commandServer->respond (
 	client,

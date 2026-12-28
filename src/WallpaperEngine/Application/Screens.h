@@ -68,7 +68,7 @@ struct Look {
     /** A plain color in place of a wallpaper; without one the screen is black */
     std::optional<Api::Color> color;
 
-    /** The show as the client sent it; no id when the wallpaper came from the command line or a playlist */
+    /** The show as the client sent it; no id when the wallpaper came from the command line */
     Api::ShowRecord show;
 
     void setSpeed (float speed);

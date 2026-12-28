@@ -27,12 +27,9 @@ bool BootGuard::holdsShow (const nlohmann::json& args) {
     return true;
 }
 
-bool BootGuard::release (const nlohmann::json& args, const bool ok) {
-    if (!this->m_restoreRefused || !ok || automatic (args)) {
-	return false;
+void BootGuard::release (const nlohmann::json& args, const bool ok) {
+    if (ok && !automatic (args)) {
+	this->wallpaperShown ();
     }
-
-    this->wallpaperShown ();
-    return true;
 }
 } // namespace WallpaperEngine::Application
