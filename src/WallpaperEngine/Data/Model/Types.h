@@ -11,6 +11,7 @@ class Wallpaper;
 class Scene;
 class Web;
 class Video;
+class PictureWallpaper;
 struct UserSetting;
 struct ImageAnimationLayer;
 class Object;

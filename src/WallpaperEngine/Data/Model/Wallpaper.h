@@ -7,6 +7,7 @@
 
 #include "Object.h"
 #include "Types.h"
+#include "WallpaperEngine/Data/Assets/PictureFile.h"
 #include "WallpaperEngine/Data/Utils/TypeCaster.h"
 
 namespace WallpaperEngine::Data::Model {
@@ -28,6 +29,17 @@ public:
     explicit Video (WallpaperData data) noexcept : Wallpaper (std::move (data)) { }
 
     ~Video () override = default;
+};
+
+/** A picture shown by its path. */
+class PictureWallpaper final : public Wallpaper {
+public:
+    PictureWallpaper (WallpaperData data, std::shared_ptr<Assets::PictureFile> file) noexcept :
+	Wallpaper (std::move (data)), file (std::move (file)) { }
+
+    ~PictureWallpaper () override = default;
+
+    const std::shared_ptr<Assets::PictureFile> file;
 };
 
 class Web final : public Wallpaper {

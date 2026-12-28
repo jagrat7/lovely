@@ -3,6 +3,7 @@
 #include <GL/glew.h>
 
 #include "CWallpaper.h"
+#include "OverlayLabel.h"
 #include "RenderContext.h"
 
 #include "WallpaperEngine/Data/Model/Project.h"
@@ -11,12 +12,11 @@
 namespace WallpaperEngine::Render {
 RenderContext::RenderContext (
     Drivers::VideoDriver& driver, WallpaperApplication& app, Media::MediaSource& mediaSource
-) :
-    m_driver (driver), m_app (app), m_mediaSource (mediaSource),
-    m_textureCache (std::make_unique<TextureCache> (*this)) { }
+) : m_driver (driver), m_app (app), m_mediaSource (mediaSource) { }
 
 void RenderContext::render (Drivers::Output::OutputViewport* viewport) {
     viewport->makeCurrent ();
+    this->startGL ();
 
 #if !NDEBUG
     const std::string str = "Rendering to output " + viewport->name;
@@ -35,7 +35,20 @@ void RenderContext::render (Drivers::Output::OutputViewport* viewport) {
     viewport->swapOutput ();
 }
 
-size_t RenderContext::evictUnusedTextures () { return this->m_textureCache->evictUnused (); }
+size_t RenderContext::evictUnusedTextures () {
+    return this->m_textureCache != nullptr ? this->m_textureCache->evictUnused () : 0;
+}
+
+void RenderContext::startGL () {
+    if (this->m_textureCache == nullptr) {
+	this->m_textureCache = std::make_unique<TextureCache> (*this);
+    }
+}
+
+void RenderContext::releaseGL () {
+    this->m_textureCache.reset ();
+    OverlayLabel::contextLost ();
+}
 
 Input::InputContext& RenderContext::getInputContext () const { return this->m_driver.getInputContext (); }
 

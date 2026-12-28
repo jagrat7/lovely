@@ -34,7 +34,7 @@ async function arrives(engine: Engine, name: string, width: number, height: numb
   let png: Buffer = Buffer.alloc(0);
   try {
     await until(`${name} to be pixel-exact`, () => {
-      png = engine.capture(screen);
+      png = engine.screenshot(screen);
       const seen = PNG.sync.read(png);
       return (seen.width === width && seen.height === height && seen.data.equals(want)) || undefined;
     });
@@ -46,15 +46,20 @@ async function arrives(engine: Engine, name: string, width: number, height: numb
   }
 }
 
-async function showing(output: string, check: (engine: Engine) => Promise<void>, other = "disable") {
+async function showing(output: string, check: (engine: Engine) => Promise<void>, other = "disable", still = false) {
   const config = `output ${ONE} resolution 360x180 position 0 0 ${output}\noutput ${TWO} ${other}\n`;
+  const photo = PNG.sync.write(Object.assign(new PNG({ width: CANVAS, height: CANVAS }), { data: expected(CANVAS, CANVAS) }));
   const engine = await Engine.open(
-    (dir) => appendFileSync(join(dir, "sway.conf"), config),
+    (dir) => {
+      appendFileSync(join(dir, "sway.conf"), config);
+      writeFileSync(join(dir, "files/pixels.png"), photo);
+    },
     // the usual software renderer, llvmpipe, softens textures even when it draws them at their own size
     { GALLIUM_DRIVER: "softpipe" },
   );
   try {
-    expect((await engine.send("show", { id: "pixels" })).ok).toBe(true);
+    const show = still ? { path: engine.file("pixels.png") } : { id: "pixels" };
+    expect(await engine.send("show", show)).toMatchObject({ ok: true });
     await check(engine);
   } finally {
     await engine.close();
@@ -70,13 +75,13 @@ test("a wallpaper stays sharp while the screen changes", () =>
   showing("scale 1", async (engine) => {
     await arrives(engine, "at-first", 360, 180);
     for (const scale of [1.25, 2, 1.5, 1, 1.5]) {
-      await engine.changeOutput(ONE, `scale ${scale}`);
+      await engine.configureScreen(ONE, "scale", `${scale}`);
       await arrives(engine, `changed-to-${scale}`, 360, 180);
     }
-    await engine.changeOutput(ONE, "transform 90");
+    await engine.configureScreen(ONE, "transform", "90");
     await arrives(engine, "turned", 180, 360);
-    await engine.changeOutput(ONE, "transform normal");
-    await engine.changeOutput(ONE, "resolution 360x240");
+    await engine.configureScreen(ONE, "transform", "normal");
+    await engine.configureScreen(ONE, "resolution", "360x240");
     await arrives(engine, "resized", 360, 240);
     await engine.plug(ONE, false);
     await engine.plug(ONE, true);
@@ -92,25 +97,39 @@ test("the pointer is where the wallpaper thinks it is", () =>
       pointer.move(359.5 / 360, 179.5 / 180);
       await arrives(engine, "pointer-in-the-corner", 360, 180, [359, 179]);
       // the pointer keeps its place in sway's units, so it moves in real pixels
-      await engine.changeOutput(ONE, "scale 1");
+      await engine.configureScreen(ONE, "scale", "1");
       pointer.move(40.4 / 360, 20.4 / 180);
       await arrives(engine, "pointer-before-the-change", 360, 180, [40, 20]);
-      await engine.changeOutput(ONE, "scale 1.5");
+      await engine.configureScreen(ONE, "scale", "1.5");
       await arrives(engine, "pointer-after-the-change", 360, 180, [60, 30]);
     } finally {
       pointer.close();
     }
   }));
 
-test("two screens with different scales are both sharp, and stay so while paused", () =>
+test("two screens with different scales are both sharp, and stay so while one is paused", () =>
   showing("scale 1.25", async (engine) => {
     await arrives(engine, "left", 360, 180);
     await arrives(engine, "right", 180, 360, undefined, TWO);
-    await engine.changeOutput(TWO, "scale 1.25");
+    await engine.configureScreen(TWO, "scale", "1.25");
     await arrives(engine, "left-beside-a-change", 360, 180);
     await arrives(engine, "right-changed", 180, 360, undefined, TWO);
-    expect((await engine.send("pause")).ok).toBe(true);
-    await engine.changeOutput(ONE, "scale 1.5");
+    expect(await engine.send("pause", { screens: [ONE] })).toMatchObject({ ok: true });
+    await engine.configureScreen(ONE, "scale", "1.5");
     await arrives(engine, "left-paused", 360, 180);
-    await arrives(engine, "right-paused", 180, 360, undefined, TWO);
-  }, "resolution 180x360 position 288 0 scale 1.5"));
+    await arrives(engine, "right-beside-a-paused-one", 180, 360, undefined, TWO);
+  }, "resolution 180x360 position 360 0 scale 1.5"));
+
+test("a photo is as sharp, drawn without OpenGL", () =>
+  showing("scale 1.25", async (engine) => {
+    await arrives(engine, "photo-left", 360, 180);
+    await arrives(engine, "photo-right", 180, 360, undefined, TWO);
+    for (const scale of [2, 1.5, 1, 1.25]) {
+      await engine.configureScreen(ONE, "scale", `${scale}`);
+      await arrives(engine, `photo-changed-to-${scale}`, 360, 180);
+    }
+    await engine.configureScreen(ONE, "resolution", "360x240");
+    await arrives(engine, "photo-resized", 360, 240);
+    await arrives(engine, "photo-beside-a-change", 180, 360, undefined, TWO);
+    expect(engine.hasLoadedOpenGL()).toBe(false);
+  }, "resolution 180x360 position 360 0 scale 1.5", true));

@@ -18,8 +18,9 @@ const char* engineHelpText () {
                                         picture; the --wallpaper, --scaling and --edge that follow
                                         apply to the group, and a screen can belong to only one
                                         group.
-  --wallpaper, -b, --bg <id or folder>  The wallpaper for the screen or span group named just before
-                                        it; every --wallpaper also becomes the default wallpaper for
+  --wallpaper, -b, --bg <id or path>    The wallpaper for the screen or span group named just before
+                                        it: an id, a wallpaper's folder, or a picture or video file.
+                                        Every --wallpaper also becomes the default wallpaper for
                                         screens and windows that have none.
   --steamplaylist, --playlist <name>    Plays a playlist saved in Wallpaper Engine's own
                                         config.json: after --screen it rotates on that screen, and

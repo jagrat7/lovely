@@ -51,6 +51,21 @@ void WallpaperState::applyFit () {
     this->m_appliedFit = this->m_fit;
 }
 
+WallpaperState::TextureUVs
+WallpaperState::getSpanUVs (const glm::ivec4& bounds, const glm::ivec2& position, const glm::ivec2& size) const {
+    const glm::vec2 origin (bounds.x, bounds.y);
+    const glm::vec2 total (bounds.z, bounds.w);
+    const glm::vec2 start = (glm::vec2 (position) - origin) / total;
+    const glm::vec2 end = (glm::vec2 (position + size) - origin) / total;
+    const float uRange = this->m_UVs.uend - this->m_UVs.ustart;
+    const float vRange = this->m_UVs.vend - this->m_UVs.vstart;
+
+    return { .ustart = this->m_UVs.ustart + start.x * uRange,
+	     .uend = this->m_UVs.ustart + end.x * uRange,
+	     .vstart = this->m_UVs.vstart + start.y * vRange,
+	     .vend = this->m_UVs.vstart + end.y * vRange };
+}
+
 // Reset UVs to 0/1 values
 void WallpaperState::resetUVs () {
     this->m_UVs.ustart = 0;

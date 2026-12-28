@@ -221,6 +221,27 @@ TEST_CASE ("show requires args.id", "[dispatcher]") {
     CHECK_FALSE (CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"id":42}})").command.has_value ());
 }
 
+TEST_CASE ("show takes the absolute path of a file instead of an id", "[dispatcher]") {
+    const auto outcome = CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"path":"/home/me/a b.jpg"}})");
+    REQUIRE (outcome.command.has_value ());
+    CHECK (outcome.command->args["path"] == "/home/me/a b.jpg");
+
+    for (const std::string path : { "a.jpg", "./a.jpg", "../a.jpg", "~/a.jpg", "", "file:///a.jpg", "/a\\u0000.jpg" }) {
+	INFO (path);
+	const auto line = R"({"id":1,"cmd":"show","args":{"path":")" + path + R"("}})";
+	CHECK_FALSE (CommandDispatcher::parse (line).command.has_value ());
+    }
+
+    CHECK_FALSE (CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"path":7}})").command.has_value ());
+    CHECK_FALSE (
+	CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"id":"1","path":"/a.jpg"}})").command.has_value ()
+    );
+    // the other arguments are checked as for an id
+    CHECK_FALSE (
+	CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"path":"/a.jpg","volume":999}})").command.has_value ()
+    );
+}
+
 TEST_CASE ("diagnostic verbs validate their shapes", "[dispatcher]") {
     // set-skip: wholesale replace, [] clears
     CHECK (CommandDispatcher::parse (R"({"id":1,"cmd":"set-skip","args":{"ids":[27,539]}})").command.has_value ());

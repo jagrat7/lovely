@@ -121,7 +121,7 @@ jobs:
           LIMIT: ${{ github.event_name == 'schedule' && '-max_total_time=600' || '-seed=1 -runs=200000 -entropic=0 -use_cmp=0' }}
         run: |
           mkdir -p build/fuzz/broken
-          for reader in package texture model; do
+          for reader in package texture model picture; do
             # libFuzzer keeps the files it learns from in the first folder it is given
             mkdir -p build/fuzz/found/$reader
             build/fuzz/$reader $LIMIT -print_final_stats=1 -dict=test/fuzz/magic.dict \
