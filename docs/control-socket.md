@@ -43,6 +43,26 @@ Keep the connection open until the answer arrives, which is what the `sleep` is 
 engine drops a program as soon as it stops sending, so a plain `printf | socat` runs the
 command but shows no answer.
 
+## Transitions
+
+A `show` can bring the new wallpaper on with a `fade`, `wipe`, `wave` or `grow`, as
+[awww](https://codeberg.org/LGFae/awww) does:
+
+```
+{"id":3,"cmd":"show","args":{"id":"1311951951","transition":{"type":"wipe","duration_ms":600,"angle":30}}}
+```
+
+| In `transition` | Takes | Without it |
+|---|---|---|
+| `type` | `none`, `fade`, `wipe`, `wave` or `grow` | it is needed |
+| `duration_ms` | 0 to 60000 | 3000 |
+| `angle` | degrees, for `wipe` and `wave`: 0 comes in from the right, 90 from the top | 45 |
+| `position` | `[x, y]`, for `grow`: where it starts, from `[0, 0]` at the top left to `[1, 1]` | `[0.5, 0.5]` |
+
+It starts once the new wallpaper has something to show. Without `transition` the wallpaper
+just changes, and a restart never plays one again. `transition` under each screen in
+`status` is true while one runs.
+
 ## Common commands
 
 | `cmd` | `args` | What it does |

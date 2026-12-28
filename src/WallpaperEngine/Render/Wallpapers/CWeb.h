@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -33,7 +34,7 @@ public:
     [[nodiscard]] int getHeight () const override { return this->m_height; }
 
     void setSize (int width, int height);
-    [[nodiscard]] bool hasPicture () const override { return this->m_frameGeneration != 0; }
+    [[nodiscard]] bool hasPicture () const override { return this->m_frameGeneration != 0 && this->m_painted; }
     void notifyPropertyChanged (const std::string& key);
 
 protected:
@@ -46,6 +47,7 @@ protected:
     static bool mouseDebugEnabled ();
     void injectProperties ();
     void injectAudio ();
+    void checkPainted ();
     const Web& getWeb () const { return *this->getWallpaperData ().as<Web> (); }
 
     friend class CWallpaper;
@@ -71,6 +73,11 @@ private:
     WallpaperEngine::WebHelper::FrameReader m_frames;
     /** which generation m_frames is mapped to; 0 = nothing mapped */
     uint32_t m_frameGeneration = 0;
+    std::optional<std::chrono::steady_clock::time_point> m_loadedAt;
+    /** nothing is on the page in the last frame, not even a background */
+    bool m_empty = true;
+    /** the page itself was painted, not the empty one the browser has before it loads */
+    bool m_painted = false;
     /** size the GL texture was last allocated for, so uploads can be sub-image only */
     int m_textureWidth = 0;
     int m_textureHeight = 0;
