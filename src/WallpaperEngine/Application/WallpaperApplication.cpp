@@ -13,6 +13,7 @@
 #include "WallpaperEngine/Audio/Drivers/SDLAudioDriver.h"
 #include "WallpaperEngine/FileSystem/Container.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Profiling.h"
 #include "WallpaperEngine/Render/CTexture.h"
 #include "WallpaperEngine/Render/Drivers/VideoFactories.h"
 #ifdef ENABLE_HEADLESS
@@ -1283,12 +1284,15 @@ void WallpaperApplication::render () {
 		}
 	    }
 	}
-	// update audio recorder
-	m_audioDriver->update ();
-	// update the media source
-	m_mediaSource->update ();
-	// update input information
-	m_videoDriver->getInputContext ().update ();
+	{
+	    ZoneScopedN ("inputs");
+	    // update audio recorder
+	    m_audioDriver->update ();
+	    // update the media source
+	    m_mediaSource->update ();
+	    // update input information
+	    m_videoDriver->getInputContext ().update ();
+	}
 	// process driver events
 	m_videoDriver->dispatchEventQueue ();
 

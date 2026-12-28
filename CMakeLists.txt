@@ -749,6 +749,21 @@ if(DEMOMODE)
     target_link_libraries(linux-wallpaperengine-lib PUBLIC ${FFMPEG_LIBRARIES})
 endif()
 
+option(LOVELY_TRACY "Time each part of a frame with Tracy, see docs/profiling.md" OFF)
+if(LOVELY_TRACY)
+    include(FetchContent)
+    set(TRACY_ENABLE ON CACHE BOOL "" FORCE)
+    set(TRACY_ON_DEMAND ON CACHE BOOL "" FORCE)
+    set(TRACY_ONLY_LOCALHOST ON CACHE BOOL "" FORCE)
+    FetchContent_Declare(tracy
+        GIT_REPOSITORY https://github.com/wolfpld/tracy.git
+        GIT_TAG v0.13.1
+        GIT_SHALLOW TRUE
+        SYSTEM)
+    FetchContent_MakeAvailable(tracy)
+    target_link_libraries(linux-wallpaperengine-lib PUBLIC Tracy::TracyClient)
+endif()
+
 if (BUILD_TESTING)
     # the engine's own library, so the tests check what ships and nothing is compiled twice
     target_link_libraries (tests PRIVATE Catch2::Catch2WithMain linux-wallpaperengine-lib)

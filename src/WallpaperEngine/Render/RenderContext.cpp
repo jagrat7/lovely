@@ -8,6 +8,7 @@
 
 #include "WallpaperEngine/Data/Model/Project.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Profiling.h"
 
 #include <set>
 
@@ -19,6 +20,7 @@ RenderContext::RenderContext (
     m_textureCache (std::make_unique<TextureCache> (*this)) { }
 
 void RenderContext::render (Drivers::Output::OutputViewport* viewport) {
+    ZoneScopedN ("screen");
     viewport->makeCurrent ();
 
 #if !NDEBUG
@@ -58,7 +60,12 @@ void RenderContext::render (Drivers::Output::OutputViewport* viewport) {
     glPopDebugGroup ();
 #endif /* DEBUG */
 
-    viewport->swapOutput ();
+    {
+	ZoneScopedN ("swap");
+	viewport->swapOutput ();
+    }
+
+    FrameMark;
 }
 
 bool RenderContext::willRenderScene (const Drivers::Output::OutputViewport* viewport) const {

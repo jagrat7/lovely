@@ -5,6 +5,7 @@
 
 #include "WallpaperEngine/Data/Model/Property.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Profiling.h"
 #include "WallpaperEngine/Maths.h"
 #include "WallpaperEngine/Render/Utils/NoiseUtils.h"
 
@@ -364,6 +365,7 @@ void CParticle::buildSpriteTree () {
 }
 
 void CParticle::render () {
+    ZoneScopedN ("layer");
     if (!m_initialized || !m_particle.visible->value->getBool ()) {
 	return;
     }

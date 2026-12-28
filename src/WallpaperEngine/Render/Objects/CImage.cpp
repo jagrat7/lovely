@@ -27,6 +27,7 @@
 #include "WallpaperEngine/Data/Utils/BinaryReader.h"
 #include "WallpaperEngine/Data/Utils/MemoryStream.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Profiling.h"
 
 using namespace WallpaperEngine;
 using namespace WallpaperEngine::Render::Objects;
@@ -1059,6 +1060,7 @@ void CImage::pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::share
 }
 
 void CImage::render () {
+    ZoneScopedN ("layer");
     // Pass inputs, ping-pong targets and the final blend all depend on which effects are visible.
     // Passes set up while the layer was hidden never reach the scene, so showing it rebuilds them.
     bool changed = !m_builtVisible && m_image.visible->value->getBool ();
