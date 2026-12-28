@@ -49,8 +49,9 @@ GLFWOpenGLDriver::GLFWOpenGLDriver (const char* windowTitle, ApplicationContext&
 #endif /* DEBUG */
 
     // Direct VA-API requires EGL on X11. Keep native GLX for drivers without EGL.
-    const auto& hwdec = Application::Config::get ().hwdec.value;
-    const bool preferEgl = hwdec == "auto-safe" || hwdec == "auto" || hwdec == "vaapi";
+    const auto& hwdec = Application::Config::get ().hwdec;
+    const bool preferEgl
+	= hwdec.source == "default" || hwdec.value == "auto" || hwdec.value == "auto-safe" || hwdec.value == "vaapi";
     if (preferEgl) {
 	glfwWindowHint (GLFW_CONTEXT_CREATION_API, GLFW_EGL_CONTEXT_API);
     }

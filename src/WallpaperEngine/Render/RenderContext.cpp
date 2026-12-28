@@ -59,20 +59,30 @@ void RenderContext::startGL () {
     if (this->m_textureCache == nullptr) {
 	this->m_textureCache = std::make_unique<TextureCache> (*this);
 	const auto* name = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
-	const std::string_view renderer = name ? name : "unknown";
-	const bool software = renderer.contains ("llvmpipe") || renderer.contains ("softpipe")
-	    || renderer.contains ("Software Rasterizer");
-	const char* why = software ? "fallback" : getenv ("DRI_PRIME") ? "DRI_PRIME" : "auto";
-	this->m_graphics = { { "using", software ? "software-gl" : "gpu" }, { "why", why }, { "renderer", renderer } };
-	if (software) {
-	    sLog.out ("Using software GL (", renderer, ")");
+	this->m_renderer = name ? name : "unknown";
+	if (this->softwareGL ()) {
+	    sLog.out ("Using software GL (", this->m_renderer, ")");
 	}
     }
 }
 
+bool RenderContext::softwareGL () const {
+    return m_renderer.contains ("llvmpipe") || m_renderer.contains ("softpipe")
+	|| m_renderer.contains ("Software Rasterizer");
+}
+
+nlohmann::json RenderContext::graphics () const {
+    if (!this->usesGL ()) {
+	return nullptr;
+    }
+    const bool software = this->softwareGL ();
+    const char* why = software ? "fallback" : getenv ("DRI_PRIME") ? "DRI_PRIME" : "auto";
+    return { { "using", software ? "software-gl" : "gpu" }, { "why", why }, { "renderer", m_renderer } };
+}
+
 void RenderContext::releaseGL () {
     this->m_textureCache.reset ();
-    this->m_graphics = nullptr;
+    this->m_renderer.clear ();
     OverlayLabel::contextLost ();
 }
 

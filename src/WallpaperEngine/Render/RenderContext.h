@@ -46,7 +46,8 @@ namespace Render {
 	void startGL ();
 	/** frees what is left of OpenGL once no wallpaper uses it, for a context that is about to go */
 	void releaseGL ();
-	[[nodiscard]] const nlohmann::json& graphics () const { return this->m_graphics; }
+	[[nodiscard]] nlohmann::json graphics () const;
+	[[nodiscard]] bool softwareGL () const;
 	[[nodiscard]] bool usesGL () const { return this->m_textureCache != nullptr; }
 	[[nodiscard]] Input::InputContext& getInputContext () const;
 	[[nodiscard]] const WallpaperApplication& getApp () const;
@@ -58,7 +59,7 @@ namespace Render {
 	[[nodiscard]] Media::MediaSource& getMediaSource () const;
 
     private:
-	nlohmann::json m_graphics;
+	std::string m_renderer;
 	/** Video driver in use */
 	Drivers::VideoDriver& m_driver;
 	/** App that holds the render context */
