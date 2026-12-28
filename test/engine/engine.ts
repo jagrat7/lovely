@@ -1,5 +1,5 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -25,7 +25,7 @@ export interface Reply {
   result?: unknown;
 }
 
-const until = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
+export const until = async <T>(what: string, read: () => T | undefined | Promise<T | undefined>): Promise<T> => {
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     const value = await read();
@@ -56,14 +56,16 @@ export class Engine {
     private readonly sway: ChildProcess,
   ) {}
 
-  static async open(): Promise<Engine> {
+  static async open({ x11 = false } = {}): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
     for (const name of ["config", "state", "cache", "data/lwe", "assets"]) mkdirSync(at(name), { recursive: true });
     mkdirSync(at("runtime"), { mode: 0o700 });
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
-    writeFileSync(at("sway.conf"), "output HEADLESS-1 resolution 320x180\nxwayland disable\n");
+    const display = at("display");
+    const xwayland = x11 ? `xwayland enable\nexec echo $DISPLAY > ${display}` : "xwayland disable";
+    writeFileSync(at("sway.conf"), `output HEADLESS-1 resolution 320x180\n${xwayland}\n`);
 
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "/usr/bin",
@@ -86,6 +88,9 @@ export class Engine {
     const self = new Engine(dir, env, sway);
     try {
       env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(at("runtime")).find((f) => /^wayland-\d+$/.test(f)));
+      if (x11) {
+        env.DISPLAY = await until("private Xwayland", () => (existsSync(display) && readFileSync(display, "utf8").trim()) || undefined);
+      }
       await self.start();
     } catch (error) {
       await self.close();
@@ -141,6 +146,12 @@ export class Engine {
     const reply = await this.send("status");
     if (!reply.ok) throw new Error(reply.error);
     return reply.result as Status;
+  }
+
+  screenshot(): Buffer {
+    const grim = spawnSync("grim", ["-o", "HEADLESS-1", "-t", "png", "-"], { env: this.env });
+    if (grim.status !== 0) throw new Error(`grim failed: ${grim.error ?? grim.stderr}`);
+    return grim.stdout;
   }
 
   /** Quits the engine and starts it again on the same saved state, as a service restart does. */

@@ -219,7 +219,8 @@ builds the BC7 texture-compression tool; see their README if you are setting up
 from nothing.
 
 To run the tests, use the `dev` preset. The engine tests need
-[Bun](https://bun.sh) and sway, and draw on a private screen you won't see:
+[Bun](https://bun.sh) and sway. The web test also needs grim and Xwayland.
+The tests draw on a private screen you won't see:
 
 ```
 cmake --preset dev && cmake --build --preset dev -j$(nproc)
