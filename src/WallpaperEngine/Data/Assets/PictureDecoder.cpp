@@ -29,8 +29,6 @@ constexpr std::uintmax_t MAX_FILE_BYTES = 512 * 1024 * 1024;
 constexpr uint32_t OPAQUE = 0xFF000000;
 /** The longer side given to an SVG, larger than any screen so that its shape is exact. */
 constexpr double SVG_SIZE = 16384;
-/** What shows through a transparent picture. */
-constexpr uint32_t BACKGROUND = 0x000000;
 
 struct Free {
     void operator() (AVFrame* frame) const { av_frame_free (&frame); }
@@ -205,13 +203,43 @@ void scale (const AVFrame& from, const PictureFile::Part& part, AVFrame& to) {
     }
 }
 
-uint32_t over (const uint32_t top, const uint32_t bottom) {
-    const uint32_t alpha = top >> 24;
-    uint32_t mixed = OPAQUE;
+uint32_t premultiply (const uint32_t pixel) {
+    const uint32_t alpha = pixel >> 24;
+
+    if (alpha == 255) {
+	return pixel;
+    }
+
+    if (alpha == 0) {
+	return 0;
+    }
+
+    uint32_t result = alpha << 24;
 
     for (const int shift : { 0, 8, 16 }) {
-	const uint32_t sum = (top >> shift & 0xFF) * alpha + (bottom >> shift & 0xFF) * (255 - alpha);
-	mixed |= (sum + 127) / 255 << shift;
+	result |= ((pixel >> shift & 0xFF) * alpha + 127) / 255 << shift;
+    }
+
+    return result;
+}
+
+uint32_t overPremultiplied (const uint32_t top, const uint32_t bottom) {
+    const uint32_t alpha = top >> 24;
+
+    if (alpha == 255) {
+	return top;
+    }
+
+    if (alpha == 0) {
+	return bottom;
+    }
+
+    const uint32_t inverse = 255 - alpha;
+    uint32_t mixed = 0;
+
+    for (const int shift : { 0, 8, 16, 24 }) {
+	const uint32_t channel = (top >> shift & 0xFF) + ((bottom >> shift & 0xFF) * inverse + 127) / 255;
+	mixed |= std::min<uint32_t> (channel, 255) << shift;
     }
 
     return mixed;
@@ -225,23 +253,27 @@ FramePtr toPixels (const AVFrame& frame, const int width, const int height) {
 }
 
 /**
- * The whole frame as pixels over the background colour. Done before any scaling, which would
- * otherwise mix in the colours of see-through pixels.
+ * The whole frame as premultiplied BGRA pixels, and whether any pixel is see-through. Done before
+ * any scaling, which would otherwise mix in the colours of see-through pixels.
  */
-FramePtr flatten (const AVFrame& frame) {
-    FramePtr flat = toPixels (frame, frame.width, frame.height);
+std::pair<FramePtr, bool> premultiplyFrame (const AVFrame& frame) {
+    FramePtr result = toPixels (frame, frame.width, frame.height);
+    bool seeThrough = false;
 
-    for (int y = 0; y < flat->height; y++) {
-	std::ranges::transform (std::span (row (*flat, y), flat->width), row (*flat, y), [] (const uint32_t pixel) {
-	    return over (pixel, BACKGROUND);
-	});
+    for (int y = 0; y < result->height; y++) {
+	std::ranges::transform (
+	    std::span (row (*result, y), result->width), row (*result, y), [&seeThrough] (const uint32_t pixel) {
+		seeThrough = seeThrough || (pixel >> 24) != 255;
+		return premultiply (pixel);
+	    }
+	);
     }
 
-    return flat;
+    return { std::move (result), seeThrough };
 }
 
 /** See-through pixels, and formats without a whole byte per pixel, which can't be cut up. */
-bool needsFlattening (const AVFrame& frame) {
+bool needsConversion (const AVFrame& frame) {
     const auto* description = av_pix_fmt_desc_get (static_cast<AVPixelFormat> (frame.format));
     return (description->flags & (AV_PIX_FMT_FLAG_ALPHA | AV_PIX_FMT_FLAG_PAL | AV_PIX_FMT_FLAG_BITSTREAM)) != 0;
 }
@@ -292,31 +324,35 @@ FramePtr decodeAvif (const AvifPicture& picture) {
     return whole;
 }
 
-/** An AVIF over the background colour where it is see-through, null when it is broken. */
-FramePtr decodeAvif (const Avif& avif) {
+/** An AVIF with premultiplied alpha where it has an alpha plane, null when it is broken. */
+std::pair<FramePtr, bool> decodeAvif (const Avif& avif) {
     auto color = decodeAvif (avif.color);
 
     if (color == nullptr || !avif.alpha.has_value ()) {
-	return color;
+	return { std::move (color), false };
     }
 
     const auto alpha = decodeAvif (*avif.alpha);
 
     if (alpha == nullptr) {
-	return nullptr;
+	return { nullptr, false };
     }
 
     color = toPixels (*color, color->width, color->height);
     const auto solid = toPixels (*alpha, color->width, color->height);
+    bool seeThrough = false;
 
     for (int y = 0; y < color->height; y++) {
 	std::ranges::transform (
 	    std::span (row (*color, y), color->width), std::span (row (*solid, y), color->width), row (*color, y),
-	    [] (const uint32_t pixel, const uint32_t grey) { return over (pixel << 8 >> 8 | grey << 24, BACKGROUND); }
+	    [&seeThrough] (const uint32_t pixel, const uint32_t grey) {
+		seeThrough = seeThrough || (grey & 0xFF) != 255;
+		return premultiply (pixel << 8 >> 8 | grey << 24);
+	    }
 	);
     }
 
-    return color;
+    return { std::move (color), seeThrough };
 }
 
 bool isVideo (const std::filesystem::path& path) {
@@ -381,7 +417,7 @@ struct Decoder {
     CodecPtr codec;
 
     /** null at the end of the file, and for a frame that can't be decoded */
-    FramePtr nextGifFrame () {
+    std::pair<FramePtr, bool> nextGifFrame () {
 	const PacketPtr packet (av_packet_alloc ());
 	FramePtr decoded (av_frame_alloc ());
 
@@ -389,12 +425,12 @@ struct Decoder {
 	    || av_read_frame (this->gif.get (), packet.get ()) < 0
 	    || avcodec_send_packet (this->codec.get (), packet.get ()) < 0
 	    || avcodec_receive_frame (this->codec.get (), decoded.get ()) < 0) {
-	    return nullptr;
+	    return { nullptr, false };
 	}
 
 	// FFmpeg already gives a frame without a usable time the tenth of a second browsers give it
 	this->seconds = static_cast<double> (packet->duration) * av_q2d (this->gif->streams[0]->time_base);
-	return flatten (*decoded);
+	return premultiplyFrame (*decoded);
     }
 
     bool rewindGif (const std::filesystem::path& path) {
@@ -430,7 +466,8 @@ struct Decoder {
 	    uint32_t* to = row (*this->frame, static_cast<int> (next.y) + y) + next.x;
 
 	    for (int x = 0; x < pixels->width; x++) {
-		to[x] = over (row (*pixels, y)[x], next.blend ? to[x] : BACKGROUND);
+		const uint32_t src = premultiply (row (*pixels, y)[x]);
+		to[x] = next.blend ? overPremultiplied (src, to[x]) : src;
 	    }
 	}
 
@@ -439,7 +476,7 @@ struct Decoder {
 
     void clear (const uint32_t x, const uint32_t y, const uint32_t width, const uint32_t height) {
 	for (uint32_t line = y; line < y + height; line++) {
-	    std::fill_n (row (*this->frame, static_cast<int> (line)) + x, width, OPAQUE | BACKGROUND);
+	    std::fill_n (row (*this->frame, static_cast<int> (line)) + x, width, 0);
 	}
     }
 };
@@ -500,6 +537,7 @@ std::string FFmpegPicture::load (const std::filesystem::path& path) {
 	this->width = std::max (1, static_cast<int> (std::lround ((*svg)->width () * size)));
 	this->height = std::max (1, static_cast<int> (std::lround ((*svg)->height () * size)));
 	this->scalable = true;
+	this->hasAlpha = true;
 	decoder->file = {};
 	decoder->svg = std::move (*svg);
 	this->m_decoder = std::move (decoder);
@@ -517,23 +555,26 @@ std::string FFmpegPicture::load (const std::filesystem::path& path) {
     }
 
     bool animated = false;
+    bool seeThrough = false;
 
     if (*type == PictureType::Gif) {
 	decoder->file = {};
 
 	if (decoder->rewindGif (this->m_path)) {
-	    decoder->frame = decoder->nextGifFrame ();
+	    std::tie (decoder->frame, seeThrough) = decoder->nextGifFrame ();
 	}
 
-	animated = decoder->frame != nullptr && decoder->nextGifFrame () != nullptr;
+	animated = decoder->frame != nullptr && decoder->nextGifFrame ().first != nullptr;
 
 	// looking for a second frame went past the first
 	if (!animated) {
 	    decoder->gif.reset ();
 	    decoder->codec.reset ();
-	} else if (!decoder->rewindGif (this->m_path) || decoder->nextGifFrame () == nullptr) {
+	} else if (!decoder->rewindGif (this->m_path) || decoder->nextGifFrame ().first == nullptr) {
 	    return "the file is broken";
 	}
+
+	seeThrough = seeThrough || animated;
     } else {
 	if (*type == PictureType::WebP) {
 	    decoder->frames = webpFrames (decoder->file);
@@ -555,12 +596,18 @@ std::string FFmpegPicture::load (const std::filesystem::path& path) {
 	    if (!decoder->drawWebPFrame ()) {
 		return "the file is broken";
 	    }
+
+	    seeThrough = true;
 	} else if (*type == PictureType::Avif) {
 	    const auto avif = readAvif (decoder->file);
 	    header.orientation = avif.orientation;
-	    decoder->frame = decodeAvif (avif);
+	    std::tie (decoder->frame, seeThrough) = decodeAvif (avif);
 	} else {
 	    decoder->frame = decodeFile (codecFor (*type), decoder->file);
+
+	    if (decoder->frame != nullptr && needsConversion (*decoder->frame)) {
+		std::tie (decoder->frame, seeThrough) = premultiplyFrame (*decoder->frame);
+	    }
 	}
 
 	if (!animated) {
@@ -573,10 +620,6 @@ std::string FFmpegPicture::load (const std::filesystem::path& path) {
 	return "the file is broken";
     }
 
-    if (needsFlattening (*decoder->frame)) {
-	decoder->frame = flatten (*decoder->frame);
-    }
-
     decoder->orientation = header.orientation;
     this->width = decoder->frame->width;
     this->height = decoder->frame->height;
@@ -586,13 +629,14 @@ std::string FFmpegPicture::load (const std::filesystem::path& path) {
     }
 
     this->animated = animated;
+    this->hasAlpha = seeThrough;
     this->m_decoder = std::move (decoder);
     return "";
 }
 
 std::vector<uint32_t> FFmpegPicture::draw (const PictureFile::Part& part, const int width, const int height) const {
     if (const auto& svg = this->m_decoder->svg; svg != nullptr) {
-	std::vector<uint32_t> pixels (static_cast<size_t> (width) * height, OPAQUE | BACKGROUND);
+	std::vector<uint32_t> pixels (static_cast<size_t> (width) * height, 0);
 	const double x = svg->width () / this->width;
 	const double y = svg->height () / this->height;
 	svg->draw (
@@ -639,7 +683,7 @@ std::vector<uint32_t> FFmpegPicture::draw (const PictureFile::Part& part, const 
 	    const int fromX = mirrorX ? width - 1 - x : x;
 	    const uint32_t pixel
 		= turned ? row (*scaled, fromX + cutY)[fromY + cutX] : row (*scaled, fromY + cutY)[fromX + cutX];
-	    pixels[static_cast<size_t> (y) * width + x] = pixel | OPAQUE;
+	    pixels[static_cast<size_t> (y) * width + x] = this->hasAlpha ? pixel : (pixel | OPAQUE);
 	}
     }
 
@@ -663,10 +707,10 @@ void FFmpegPicture::advance () {
 	return;
     }
 
-    auto next = decoder.nextGifFrame ();
+    auto [next, _] = decoder.nextGifFrame ();
 
     if (next == nullptr && decoder.rewindGif (this->m_path)) {
-	next = decoder.nextGifFrame ();
+	std::tie (next, std::ignore) = decoder.nextGifFrame ();
     }
 
     // the file can change while it plays
