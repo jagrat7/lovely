@@ -27,6 +27,7 @@ export interface ScreenStatus {
   audio_processing: boolean;
   fit: { zoom: number; pan_x: number; pan_y: number };
   connected: boolean;
+  video_decoding: { using: string; why: string } | null;
   /** Which loaded wallpaper it shows; 0 for none, equal on screens that share one, new after a rebuild */
   load: number;
   frames: number;
@@ -39,6 +40,7 @@ export interface Status {
   audio_processing: boolean;
   speed: number;
   fps: number;
+  graphics: { using: string; renderer: string } | null;
   manual_pause: boolean;
   fit: { zoom: number };
   current: { id: string };
@@ -88,6 +90,8 @@ export class Engine {
     private readonly dir: string,
     private readonly env: Record<string, string>,
     private readonly sway: ChildProcess,
+    private readonly flags: string[],
+    private readonly extra: Record<string, string>,
   ) {}
 
   /** Where a file of `files/`, or a broken one made in `open`, is on disk. */
@@ -96,7 +100,11 @@ export class Engine {
   }
 
   /** `prepare` can put files in the temporary folder before the engine first starts; `extra` is added to the environment. */
-  static async open(prepare: (dir: string) => void = () => {}, extra: Record<string, string> = {}): Promise<Engine> {
+  static async open(
+    prepare: (dir: string) => void = () => {},
+    extra: Record<string, string> = {},
+    flags = ["--fps", "30"],
+  ): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
@@ -137,12 +145,11 @@ export class Engine {
       SDL_AUDIODRIVER: "dummy",
       XCURSOR_PATH: at("cursors"),
       XCURSOR_THEME: "none",
-      ...extra,
     };
     const log = openSync(at("sway.log"), "a");
     // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
     const sway = spawn("sway", ["--unsupported-gpu", "-c", at("sway.conf")], { env, stdio: ["ignore", log, log] });
-    const self = new Engine(dir, env, sway);
+    const self = new Engine(dir, env, sway, flags, extra);
     try {
       env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(at("runtime")).find((f) => /^wayland-\d+$/.test(f)));
       await self.start();
@@ -157,8 +164,8 @@ export class Engine {
     const log = openSync(join(this.dir, "engine.log"), "a");
     const engine = spawn(
       ENGINE,
-      ["--daemon", ...SCREENS.flatMap((name) => ["--screen-root", name]), "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
-      { env: this.env, stdio: ["ignore", log, log] },
+      ["--daemon", ...SCREENS.flatMap((name) => ["--screen-root", name]), "--assets-dir", join(this.dir, "assets"), ...this.flags],
+      { env: { ...this.env, ...this.extra }, stdio: ["ignore", log, log] },
     );
     this.engine = engine;
     const path = join(this.env.XDG_RUNTIME_DIR!, "lwe/engine.sock");
