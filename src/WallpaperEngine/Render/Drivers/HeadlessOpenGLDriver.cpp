@@ -1,4 +1,5 @@
 #include "HeadlessOpenGLDriver.h"
+#include "EGLHelpers.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/Output/HeadlessOutput.h"
@@ -26,15 +27,6 @@ constexpr size_t FRAME_HEADER_SIZE = 16;
 // how long one pass waits for a slow reader before giving the main loop a turn (signals, API)
 constexpr int READER_WAIT_MS = 100;
 
-bool hasExtension (const char* extensions, const char* name) {
-    if (extensions == nullptr) {
-	return false;
-    }
-
-    const std::string list = std::string (" ") + extensions + " ";
-    return list.find (std::string (" ") + name + " ") != std::string::npos;
-}
-
 /**
  * Picks an EGL display that needs no window system: a GPU through EGL_EXT_platform_device
  * (preferring hardware over Mesa's software device), else Mesa's surfaceless platform, else
@@ -50,9 +42,9 @@ EGLDisplay openHeadlessDisplay () {
     };
 
     // going through the devices would pass over the card these ask Mesa for
-    const bool surfaceless = getPlatformDisplay && hasExtension (clientExtensions, "EGL_MESA_platform_surfaceless");
+    const bool surfaceless = getPlatformDisplay && hasEGLExtension (clientExtensions, "EGL_MESA_platform_surfaceless");
     const bool overrideDevice = surfaceless && (getenv ("DRI_PRIME") || getenv ("LIBGL_ALWAYS_SOFTWARE"));
-    if (!overrideDevice && getPlatformDisplay && hasExtension (clientExtensions, "EGL_EXT_platform_device")) {
+    if (!overrideDevice && getPlatformDisplay && hasEGLExtension (clientExtensions, "EGL_EXT_platform_device")) {
 	const auto queryDevices = reinterpret_cast<PFNEGLQUERYDEVICESEXTPROC> (eglGetProcAddress ("eglQueryDevicesEXT"));
 	const auto queryDeviceString
 	    = reinterpret_cast<PFNEGLQUERYDEVICESTRINGEXTPROC> (eglGetProcAddress ("eglQueryDeviceStringEXT"));
@@ -65,7 +57,7 @@ EGLDisplay openHeadlessDisplay () {
 		    const char* deviceExtensions
 			= queryDeviceString != nullptr ? queryDeviceString (devices[i], EGL_EXTENSIONS) : nullptr;
 
-		    if (hasExtension (deviceExtensions, "EGL_MESA_device_software") != software) {
+		    if (hasEGLExtension (deviceExtensions, "EGL_MESA_device_software") != software) {
 			continue;
 		    }
 
@@ -185,27 +177,7 @@ HeadlessOpenGLDriver::~HeadlessOpenGLDriver () {
     eglReleaseThread ();
 }
 
-mpv_render_param HeadlessOpenGLDriver::mpvDisplay () const {
-    if (m_drm.render_fd < 0) {
-	const auto queryDisplay
-	    = reinterpret_cast<PFNEGLQUERYDISPLAYATTRIBEXTPROC> (eglGetProcAddress ("eglQueryDisplayAttribEXT"));
-	const auto queryDevice
-	    = reinterpret_cast<PFNEGLQUERYDEVICESTRINGEXTPROC> (eglGetProcAddress ("eglQueryDeviceStringEXT"));
-	EGLAttrib device;
-	if (!queryDisplay || !queryDevice || !queryDisplay (m_display, EGL_DEVICE_EXT, &device)) {
-	    return {};
-	}
-	const auto gpu = reinterpret_cast<EGLDeviceEXT> (device);
-	if (!hasExtension (queryDevice (gpu, EGL_EXTENSIONS), "EGL_EXT_device_drm_render_node")) {
-	    return {};
-	}
-	const char* node = queryDevice (gpu, EGL_DRM_RENDER_NODE_FILE_EXT);
-	if (!node || (m_drm.render_fd = open (node, O_RDWR | O_CLOEXEC)) < 0) {
-	    return {};
-	}
-    }
-    return { MPV_RENDER_PARAM_DRM_DISPLAY_V2, &m_drm };
-}
+mpv_render_param HeadlessOpenGLDriver::mpvDisplay () const { return mpvDrmDisplay (m_display, m_drm); }
 
 void HeadlessOpenGLDriver::initEGL () {
     this->m_display = openHeadlessDisplay ();
