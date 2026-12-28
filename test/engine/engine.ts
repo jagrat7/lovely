@@ -14,6 +14,9 @@ export const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL
 export const SCREENS = ["HEADLESS-1", "HEADLESS-2"] as const;
 export type ScreenName = (typeof SCREENS)[number];
 
+/** For `open`: libwayland writes every request to the engine's log, which `picturesDrawn` counts. */
+export const COUNT_PICTURES = { WAYLAND_DEBUG: "client" };
+
 /** What `status` says about one screen. */
 export interface ScreenStatus {
   id: string;
@@ -293,6 +296,17 @@ export class Engine {
   /** Whether the engine holds a library now, by a part of its file name. */
   hasLoaded(library: string): boolean {
     return readFileSync(`/proc/${this.engine!.pid}/maps`, "utf8").includes(library);
+  }
+
+  /** How many pictures it has given the compositor, once opened with `COUNT_PICTURES`. */
+  picturesDrawn(): number {
+    return readFileSync(join(this.dir, "engine.log"), "utf8").match(/-> wl_surface[@#]\d+\.attach\(/g)?.length ?? 0;
+  }
+
+  /** Kills the private sway, as a desktop that crashes; resolves once the engine has stopped too. */
+  async loseCompositor(): Promise<void> {
+    this.sway.kill("SIGKILL");
+    await exited(this.engine!);
   }
 
   /** Tells the private sway something, as swaymsg does. */

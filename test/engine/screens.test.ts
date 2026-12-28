@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Engine, SCREENS, type ScreenName, until } from "./engine.ts";
+import { PNG } from "pngjs";
+import { COUNT_PICTURES, Engine, SCREENS, type ScreenName, until } from "./engine.ts";
 
 const [ONE, TWO] = SCREENS;
 let engine: Engine;
@@ -13,6 +14,14 @@ const ok = async (cmd: string, args: Record<string, unknown> = {}) => {
   expect(reply).toMatchObject({ ok: true });
 };
 const screen = async (name: ScreenName) => (await engine.status()).screens[name];
+const connected = (is: boolean) =>
+  until("the screen to come or go", async () => ((await screen(TWO)).connected === is ? true : undefined));
+const replug = async () => {
+  await engine.plug(TWO, false);
+  await connected(false);
+  await engine.plug(TWO, true);
+  await connected(true);
+};
 
 /** Waits until a screen showed this many new pictures; a frozen one never does. */
 const plays = async (name: ScreenName, frames = 10) => {
@@ -29,6 +38,35 @@ const stands = (name: ScreenName) =>
     await plays(name === ONE ? TWO : ONE);
     return (await screen(name)).frames === frames ? frames : undefined;
   });
+/** Waits until the whole engine rests: at 30 pictures a second, one that plays draws within a few of these. */
+const rests = async () => {
+  let last = "";
+  let same = 0;
+  await until("the engine to rest", async () => {
+    const now = `${(await engine.status()).frames} ${engine.picturesDrawn()}`;
+    same = now === last ? same + 1 : 0;
+    last = now;
+    return same >= 20 ? true : undefined;
+  });
+};
+/** The same picture on the second screen, but for the last bit of a color, which a kept copy can round the other way. */
+const shows = (picture: Buffer) => {
+  const [is, was] = [engine.screenshot(TWO), picture].map((png) => PNG.sync.read(png).data) as [Buffer, Buffer];
+  return is.length === was.length && is.every((value, i) => Math.abs(value - was[i]!) <= 1);
+};
+const PAUSES = {
+  "by the user": { pause: () => ok("pause"), resume: () => ok("resume") },
+  "for a fullscreen app": {
+    pause: async () => {
+      await ok("set-fullscreen", { behavior: "pause" });
+      await engine.compositor("focus", "output", ONE);
+      await engine.compositor("exec", "foot");
+      // refused until the window is there
+      await until("a fullscreen app", () => engine.compositor("[app_id=foot]", "fullscreen", "enable").then(() => true, () => undefined));
+    },
+    resume: () => engine.compositor("[app_id=foot]", "kill"),
+  },
+};
 
 test("a screen keeps its wallpaper and keeps playing while the other one changes", async () => {
   await open();
@@ -104,9 +142,6 @@ test("a screen that was away gets its own wallpaper back", async () => {
   await ok("show", { id: "gif", screens: [ONE] });
   await ok("show", { id: "mp4", screens: [TWO], volume: 9 });
 
-  const connected = (is: boolean) =>
-    until("the screen to come or go", async () => ((await screen(TWO)).connected === is ? true : undefined));
-
   // unplugged while the engine runs
   await engine.plug(TWO, false);
   await connected(false);
@@ -126,19 +161,59 @@ test("a screen that was away gets its own wallpaper back", async () => {
   expect(await screen(ONE)).toMatchObject({ id: "gif", volume: 20 });
 });
 
-test("a paused wallpaper is redrawn when a screen returns", async () => {
+for (const [why, { pause, resume }] of Object.entries(PAUSES)) {
+  test.skipIf(why !== "by the user" && !Bun.which("foot"))(`a screen that returns while paused ${why} gets its picture back, drawn once, and one for a new size`, async () => {
+    await open(undefined, COUNT_PICTURES);
+    // one each: a wallpaper of its own is what could play on for the screen that returns
+    await ok("show", { id: "gif", screens: [ONE] });
+    await ok("show", { id: "mp4", screens: [TWO] });
+    await plays(ONE);
+    await plays(TWO);
+    await pause();
+    await rests();
+    const picture = engine.screenshot(TWO);
+    const drawn = engine.picturesDrawn();
+    const { frames, screens } = await engine.status();
+
+    await replug();
+    await until("the picture to return", () => (shows(picture) ? true : undefined));
+    await rests();
+    expect(engine.picturesDrawn()).toBe(drawn + 1);
+    expect(await engine.status()).toMatchObject({ frames, screens });
+    expect(shows(picture)).toBe(true);
+
+    await engine.configureScreen(TWO, "resolution", "320x240");
+    await until("a picture for the new size", () => (engine.picturesDrawn() > drawn + 1 ? true : undefined));
+    await rests();
+    expect(await engine.status()).toMatchObject({ frames, screens });
+
+    await resume();
+    await plays(ONE);
+    await plays(TWO);
+  });
+}
+
+test("a paused screen beside a playing one keeps its picture when it returns", async () => {
+  await open();
+  await ok("show", { id: "gif" });
+  await ok("pause", { screens: [TWO] });
+  await stands(TWO);
+  const picture = engine.screenshot(TWO);
+  await replug();
+  await plays(ONE);
+  await until("the picture to return", () => (shows(picture) ? true : undefined));
+});
+
+test("a paused engine answers without a wait, and stops when its compositor is gone", async () => {
   await open();
   await ok("show", { id: "gif" });
   await ok("pause");
-  await until("the wallpaper to pause", async () => ((await screen(ONE)).paused ? true : undefined));
-  const before = (await screen(TWO)).frames;
-
-  await engine.plug(TWO, false);
-  await until("the screen to unplug", async () => ((await screen(TWO)).connected ? undefined : true));
-  await engine.plug(TWO, true);
-  await until("the screen to replug", async () => ((await screen(TWO)).connected ? true : undefined));
-  await until("the paused wallpaper to appear", async () => ((await screen(TWO)).frames > before ? true : undefined));
-  expect(await screen(TWO)).toMatchObject({ paused: true, id: "gif", connected: true });
+  await rests();
+  const start = performance.now();
+  for (let i = 0; i < 20; i++) await engine.status();
+  // a quarter second is what it rests at a time
+  expect(performance.now() - start).toBeLessThan((20 * 250) / 4);
+  await engine.loseCompositor();
 });
 
 test("a state file from before separate screens goes to every screen", async () => {
