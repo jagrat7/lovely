@@ -187,46 +187,37 @@ constexpr struct wl_registry_listener registryListener = {
 };
 
 void WaylandOpenGLDriver::initEGL () {
-    const char* CLIENT_EXTENSIONS = eglQueryString (EGL_NO_DISPLAY, EGL_EXTENSIONS);
-    if (!CLIENT_EXTENSIONS) {
-	sLog.exception ("Failed to query EGL Extensions");
+    const char* extensions = eglQueryString (EGL_NO_DISPLAY, EGL_EXTENSIONS);
+    const std::string_view client = extensions ? extensions : "";
+    if (client.contains ("EGL_KHR_platform_wayland")) {
+	m_eglContext.display = eglGetPlatformDisplay (EGL_PLATFORM_WAYLAND_KHR, m_waylandContext.display, nullptr);
+    } else {
+	const auto getDisplay
+	    = reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC> (eglGetProcAddress ("eglGetPlatformDisplayEXT"));
+	m_eglContext.eglCreatePlatformWindowSurfaceEXT = reinterpret_cast<PFNEGLCREATEPLATFORMWINDOWSURFACEEXTPROC> (
+	    eglGetProcAddress ("eglCreatePlatformWindowSurfaceEXT")
+	);
+	if (!client.contains ("EGL_EXT_platform_wayland") || !getDisplay
+	    || !m_eglContext.eglCreatePlatformWindowSurfaceEXT) {
+	    sLog.exception ("EGL has no Wayland platform");
+	}
+	m_eglContext.display = getDisplay (EGL_PLATFORM_WAYLAND_EXT, m_waylandContext.display, nullptr);
     }
-
-    const auto CLIENTEXTENSIONS = std::string (CLIENT_EXTENSIONS);
-
-    if (CLIENTEXTENSIONS.find ("EGL_EXT_platform_base") == std::string::npos) {
-	sLog.exception ("EGL_EXT_platform_base not supported by EGL!");
-    }
-
-    if (CLIENTEXTENSIONS.find ("EGL_EXT_platform_wayland") == std::string::npos) {
-	sLog.exception ("EGL_EXT_platform_wayland not supported by EGL!");
-    }
-
-    const auto eglGetPlatformDisplayEXT
-	= reinterpret_cast<PFNEGLGETPLATFORMDISPLAYEXTPROC> (eglGetProcAddress ("eglGetPlatformDisplayEXT"));
-    m_eglContext.eglCreatePlatformWindowSurfaceEXT = reinterpret_cast<PFNEGLCREATEPLATFORMWINDOWSURFACEEXTPROC> (
-	eglGetProcAddress ("eglCreatePlatformWindowSurfaceEXT")
-    );
-
-    if (!eglGetPlatformDisplayEXT || !m_eglContext.eglCreatePlatformWindowSurfaceEXT) {
-	sLog.exception ("EGL did not return EXT proc pointers!");
-    }
-
-    m_eglContext.display = eglGetPlatformDisplayEXT (EGL_PLATFORM_WAYLAND_EXT, m_waylandContext.display, nullptr);
 
     if (m_eglContext.display == EGL_NO_DISPLAY) {
 	this->finishEGL ();
-	sLog.exception ("eglGetPlatformDisplayEXT failed!");
+	sLog.exception ("Cannot open the Wayland EGL display");
     }
 
-    if (!eglInitialize (m_eglContext.display, nullptr, nullptr)) {
+    EGLint major, minor;
+    if (!eglInitialize (m_eglContext.display, &major, &minor)) {
 	this->finishEGL ();
 	sLog.exception ("eglInitialize failed!");
     }
 
     const auto CLIENTEXTENSIONSPOSTINIT = std::string (eglQueryString (m_eglContext.display, EGL_EXTENSIONS));
 
-    if (CLIENTEXTENSIONSPOSTINIT.find ("EGL_KHR_create_context") == std::string::npos) {
+    if (major == 1 && minor < 5 && !CLIENTEXTENSIONSPOSTINIT.contains ("EGL_KHR_create_context")) {
 	this->finishEGL ();
 	sLog.exception ("EGL_KHR_create_context not supported!");
     }

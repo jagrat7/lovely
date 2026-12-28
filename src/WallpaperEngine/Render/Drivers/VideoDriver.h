@@ -6,6 +6,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 #include <mpv/render.h>
+#include <stdexcept>
 #include <string>
 
 namespace WallpaperEngine::Application {
@@ -24,6 +25,10 @@ namespace Detectors {
 
 class VideoDriver {
 public:
+    struct ContextLost : std::runtime_error {
+	ContextLost () : std::runtime_error ("OpenGL context lost") { }
+    };
+
     explicit VideoDriver (WallpaperApplication& app, Input::MouseInput& mouseInput);
     virtual ~VideoDriver () = default;
 

@@ -336,6 +336,7 @@ private:
 	bool pauseEngaged = false;
 	std::chrono::steady_clock::time_point lastPoll {};
     } m_appCondition {};
+    bool m_recoveredContext = false;
     ReleaseReason m_releaseReason = ReleaseReason::Live;
     int m_deadmanSeconds = 300;
     bool m_deadmanCannotReleaseLogged = false;

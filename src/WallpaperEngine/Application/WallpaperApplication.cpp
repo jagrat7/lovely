@@ -2463,6 +2463,8 @@ std::expected<void, std::string> WallpaperApplication::apiReleaseOutputs (const 
     this->m_screens.unload ();
     const auto evicted = this->m_renderContext->evictUnusedTextures ();
     this->m_renderContext->releaseShaderCompilers ();
+    this->m_renderContext->releaseGL ();
+    this->m_videoDriver->releaseGL ();
 
     if (!this->m_videoDriver->releaseOutputSurfaces ()) {
 	sLog.error ("API: release-outputs unsupported or no surfaces; rebuilding");
@@ -2771,8 +2773,24 @@ void WallpaperApplication::show () {
 
 void WallpaperApplication::update (Render::Drivers::Output::OutputViewport* viewport) {
     if (this->needsGpu (viewport->name)) {
-	// render the scene
-	m_renderContext->render (viewport);
+	try {
+	    this->m_renderContext->render (viewport);
+	} catch (const Render::Drivers::VideoDriver::ContextLost&) {
+	    if (this->m_recoveredContext) {
+		sLog.exception ("OpenGL context lost again after recovery");
+	    }
+	    this->m_recoveredContext = true;
+	    sLog.error ("OpenGL context lost, rebuilding wallpapers");
+	    this->m_screens.unload ();
+	    this->m_renderContext->releaseGL ();
+	    this->m_videoDriver->releaseGL ();
+	    if (const auto rebuilt = this->m_screens.reload (this->loader ()); !rebuilt) {
+		sLog.exception ("Could not restore wallpapers: ", rebuilt.error ());
+	    }
+	    for (const auto& output : this->m_videoDriver->getOutput ().getViewports () | std::views::keys) {
+		this->m_videoDriver->requestRedraw (output);
+	    }
+	}
     } else {
 	this->drawStill (viewport);
     }

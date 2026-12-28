@@ -246,9 +246,10 @@ void WaylandOutputViewport::setupEGL () {
     m_driver->startEGL ();
     const glm::ivec2 pixels = this->pixelSize ();
     eglWindow = wl_egl_window_create (surface, pixels.x, pixels.y);
-    eglSurface = m_driver->getEGLContext ()->eglCreatePlatformWindowSurfaceEXT (
-	m_driver->getEGLContext ()->display, m_driver->getEGLContext ()->config, eglWindow, nullptr
-    );
+    const auto& egl = *m_driver->getEGLContext ();
+    eglSurface = egl.eglCreatePlatformWindowSurfaceEXT
+	? egl.eglCreatePlatformWindowSurfaceEXT (egl.display, egl.config, eglWindow, nullptr)
+	: eglCreatePlatformWindowSurface (egl.display, egl.config, eglWindow, nullptr);
 }
 
 void WaylandOutputViewport::teardownEGL () {
@@ -363,8 +364,10 @@ void WaylandOutputViewport::makeCurrent () {
     );
 
     if (result == EGL_FALSE) {
-	sLog.error ("Couldn't make egl current");
-	return;
+	if (eglGetError () == EGL_CONTEXT_LOST) {
+	    throw VideoDriver::ContextLost {};
+	}
+	sLog.exception ("Could not make the EGL context current");
     }
 
     m_driver->loadGL ();
@@ -409,7 +412,9 @@ void WaylandOutputViewport::swapOutput () {
     if (!surfaceViewport) {
 	wl_surface_set_buffer_scale (surface, scale);
     }
-    eglSwapBuffers (m_driver->getEGLContext ()->display, this->eglSurface);
+    if (!eglSwapBuffers (m_driver->getEGLContext ()->display, this->eglSurface) && eglGetError () == EGL_CONTEXT_LOST) {
+	throw VideoDriver::ContextLost {};
+    }
     wl_surface_damage_buffer (surface, 0, 0, INT32_MAX, INT32_MAX);
     wl_surface_commit (surface);
 }

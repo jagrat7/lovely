@@ -50,15 +50,9 @@ EGLDisplay openHeadlessDisplay () {
     };
 
     // Device enumeration bypasses Mesa's GPU selection. Let Mesa honor explicit overrides.
-    if (getPlatformDisplay != nullptr && (getenv ("DRI_PRIME") || getenv ("LIBGL_ALWAYS_SOFTWARE"))
-	&& hasExtension (clientExtensions, "EGL_MESA_platform_surfaceless")) {
-	if (EGLDisplay display = getPlatformDisplay (EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
-	    tryInitialize (display)) {
-	    return display;
-	}
-    }
-
-    if (getPlatformDisplay != nullptr && hasExtension (clientExtensions, "EGL_EXT_platform_device")) {
+    const bool surfaceless = getPlatformDisplay && hasExtension (clientExtensions, "EGL_MESA_platform_surfaceless");
+    const bool overrideDevice = surfaceless && (getenv ("DRI_PRIME") || getenv ("LIBGL_ALWAYS_SOFTWARE"));
+    if (!overrideDevice && getPlatformDisplay && hasExtension (clientExtensions, "EGL_EXT_platform_device")) {
 	const auto queryDevices = reinterpret_cast<PFNEGLQUERYDEVICESEXTPROC> (eglGetProcAddress ("eglQueryDevicesEXT"));
 	const auto queryDeviceString
 	    = reinterpret_cast<PFNEGLQUERYDEVICESTRINGEXTPROC> (eglGetProcAddress ("eglQueryDeviceStringEXT"));
@@ -84,7 +78,7 @@ EGLDisplay openHeadlessDisplay () {
 	}
     }
 
-    if (getPlatformDisplay != nullptr && hasExtension (clientExtensions, "EGL_MESA_platform_surfaceless")) {
+    if (surfaceless) {
 	if (EGLDisplay display = getPlatformDisplay (EGL_PLATFORM_SURFACELESS_MESA, EGL_DEFAULT_DISPLAY, nullptr);
 	    tryInitialize (display)) {
 	    return display;
