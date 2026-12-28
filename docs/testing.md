@@ -1,8 +1,7 @@
 # Testing Lovely
 
 First [install what building needs](building.md#what-you-need). The engine tests also
-need [Bun](https://bun.sh), sway and grim. The one with a web page also needs Xwayland,
-and is skipped without it.
+need [Bun](https://bun.sh), sway and grim. Those with a web page also need Xwayland.
 
 ## Build and run the tests
 

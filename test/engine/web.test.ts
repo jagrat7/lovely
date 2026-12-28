@@ -1,19 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { type ChildProcess, spawn } from "node:child_process";
-import { once } from "node:events";
-import { chownSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { connect } from "node:net";
+import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { exited, until } from "./engine.ts";
+import { join } from "node:path";
+import { PNG } from "pngjs";
+import { Client, ENGINE, Engine, exited, SCREENS, startSway, until, userFor } from "./engine.ts";
 
-const ENGINE = resolve(process.env.LOVELY_ENGINE ?? join(import.meta.dir, "../../build/output/linux-wallpaperengine"));
 const WIDTH = 64;
 const HEIGHT = 36;
 const FRAME = 16 + WIDTH * HEIGHT * 4;
-
-// the browser refuses to run as root, which CI is, so there everything runs as nobody
-const USER = process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : undefined;
 
 let dir: string;
 let sway: ChildProcess;
@@ -25,7 +20,6 @@ beforeAll(async () => {
   const at = (name: string) => join(dir, name);
   for (const name of ["config", "state", "cache", "data", "assets"]) mkdirSync(at(name));
   mkdirSync(at("runtime"), { mode: 0o700 });
-  if (USER) for (const path of ["", ...readdirSync(dir)]) chownSync(at(path), USER.uid, USER.gid);
   env = {
     PATH: process.env.PATH ?? "/usr/bin",
     HOME: dir,
@@ -34,15 +28,9 @@ beforeAll(async () => {
     XDG_STATE_HOME: at("state"),
     XDG_CACHE_HOME: at("cache"),
     XDG_DATA_HOME: at("data"),
-    WLR_BACKENDS: "headless",
-    WLR_LIBINPUT_NO_DEVICES: "1",
-    WLR_RENDERER: "pixman",
     LIBGL_ALWAYS_SOFTWARE: "1",
   };
-  writeFileSync(at("sway.conf"), `xwayland enable\nexec echo $DISPLAY > ${at("display")}\n`);
-  const log = openSync(at("sway.log"), "a");
-  sway = spawn("sway", ["--unsupported-gpu", "-c", at("sway.conf")], { env, stdio: ["ignore", log, log], ...USER });
-  env.DISPLAY = await until("a private X server", () => (existsSync(at("display")) && readFileSync(at("display"), "utf8").trim()) || undefined);
+  sway = await startSway(dir, env, true);
 }, 30_000);
 
 afterAll(() => {
@@ -61,7 +49,7 @@ const addPage = (folder: string, color: string, project: object = {}) => {
 };
 
 /** Starts the engine without a window on a folder, waits until a frame ends in the page's color, and then does `next`. */
-const expectDrawn = async (folder: string, color: number[], next?: (drawn: (color: number[]) => Promise<true>) => Promise<unknown>) => {
+const expectDrawn = async (folder: string, color: number[], next?: (engine: ChildProcess, drawn: (color: number[]) => Promise<true>) => Promise<unknown>) => {
   const at = (name: string) => join(dir, name);
   rmSync(at("frames"), { force: true });
   const output = (name: string) => openSync(at(name), "w");
@@ -69,7 +57,7 @@ const expectDrawn = async (folder: string, color: number[], next?: (drawn: (colo
     ENGINE,
     ["--headless", "--window", `0x0x${WIDTH}x${HEIGHT}`, "--assets-dir", at("assets"), "--silent",
       "--no-audio-processing", "--api-socket", "--fps", "30", "--frame-stream", at("frames"), folder],
-    { env, stdio: ["ignore", output("engine.log"), output("engine.err")], ...USER },
+    { env, stdio: ["ignore", output("engine.log"), output("engine.err")], ...userFor(true) },
   );
   try {
     const said = () => ["engine.err", "state/lwe/logs/cef/cef-window.log"].filter((name) => existsSync(at(name)))
@@ -83,7 +71,7 @@ const expectDrawn = async (folder: string, color: number[], next?: (drawn: (colo
       throw new Error(`${error.message}\n${said()}`);
     });
     await drawn(color);
-    await next?.(drawn);
+    await next?.(engine, drawn);
   } finally {
     engine.kill("SIGKILL");
     await exited(engine);
@@ -105,14 +93,27 @@ test("a copy of a library wallpaper shows its own files", async () => {
 
 test("a web wallpaper added while another one is on screen", async () => {
   const first = addPage(join(dir, "data/lwe/wallpapers/first"), "rgb(0, 200, 200)");
-  await expectDrawn(first, [0, 200, 200], async (drawn) => {
+  await expectDrawn(first, [0, 200, 200], async (engine, drawn) => {
     addPage(join(dir, "data/lwe/wallpapers/second"), "rgb(200, 0, 200)");
-    // the engine takes commands from its own user only
-    if (USER) process.seteuid!(USER.uid);
-    const socket = connect(join(dir, "runtime/lwe/engine.sock"));
-    await once(socket, "connect").finally(() => USER && process.seteuid!(0));
-    socket.write(`${JSON.stringify({ id: 1, cmd: "show", args: { id: "second" } })}\n`);
+    const client = await Client.open(engine, join(dir, "runtime"), join(dir, "engine.err"), true);
+    void client.send("show", { id: "second" });
     await drawn([200, 0, 200]);
-    socket.destroy();
+    client.close();
   });
 }, 60_000);
+
+test.skipIf(!Bun.which("Xwayland") || !Bun.which("grim"))("the first web wallpaper paints on software rendering", async () => {
+  const engine = await Engine.open(undefined, undefined, undefined, true);
+  try {
+    expect(await engine.send("show", { id: "web" })).toMatchObject({ ok: true });
+    // A second show would create another browser and hide a stalled first paint.
+    await until("the blue page", () => {
+      const { data, width, height } = PNG.sync.read(engine.screenshot(SCREENS[0]));
+      const center = 4 * (Math.floor(height / 2) * width + Math.floor(width / 2));
+      const [r, g, b] = data.subarray(center, center + 3);
+      return r! < 10 && g! < 10 && Math.abs(b! - 200) < 10 ? true : undefined;
+    });
+  } finally {
+    await engine.close();
+  }
+}, 40_000);
