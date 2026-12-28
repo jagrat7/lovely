@@ -227,7 +227,12 @@ ctest --preset dev
 cd test/engine && bun install && LOVELY_ENGINE=../../build/dev/output/linux-wallpaperengine bun run test
 ```
 
-The `sanitize` preset runs the unit tests with memory-error checks.
+That also compares the scenes in `test/engine/scenes` to approved pictures. After
+changing how something looks on purpose, run `LOVELY_APPROVE=1 bun run pictures` and
+check the new pictures before committing them.
+
+The `sanitize` preset runs the unit tests with memory-error checks. `test/fuzz` feeds
+broken files to the code that reads wallpapers; its `CMakeLists.txt` says how to run it.
 
 Three notes for source builds:
 

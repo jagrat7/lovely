@@ -1,12 +1,15 @@
 # Builds the engine as releases are built, then runs its unit tests and the tests that
-# drive the real daemon on a private screen. A second job runs the unit tests with
-# memory-error checks.
+# drive the real engine: its settings, and the pictures it draws. A second job runs the
+# unit tests with memory-error checks, and a third feeds broken files to the code that
+# reads wallpapers: the same ones on every pull request, new ones every night.
 name: Tests
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 4 * * *"
 
 permissions:
   contents: read
@@ -19,22 +22,24 @@ defaults:
   run:
     shell: bash
 
-env:
-  CC: gcc-14
-  CXX: g++-14
-  CMAKE_C_COMPILER_LAUNCHER: ccache
-  CMAKE_CXX_COMPILER_LAUNCHER: ccache
-  CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
-  CCACHE_MAXSIZE: 1G
-
 jobs:
   test:
+    if: github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
         preset: [dev, sanitize]
     runs-on: ubuntu-latest
     container: ubuntu:24.04
+    env:
+      CC: gcc-14
+      CXX: g++-14
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_MAXSIZE: 1G
+      # glslang builds with a precompiled header, which ccache only accepts with these
+      CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - name: Install what checkout and the cache need
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd unzip
@@ -46,13 +51,16 @@ jobs:
           bash packaging/release/dependencies.sh
           apt-get install -y -qq --no-install-recommends ccache ninja-build sway libgl1-mesa-dri libegl-mesa0
 
+      - name: Read the CEF version
+        id: cef
+        run: sed -n 's/^set(CEF_VERSION "\(.*\)")$/version=\1/p' CMakeLists.txt >> "$GITHUB_OUTPUT"
+
       - uses: actions/cache@v6
         with:
           path: |
             build/${{ matrix.preset }}/cef/*.tar.bz2
             build/${{ matrix.preset }}/cef/*.tar.bz2.sha1
-          key: cef-${{ matrix.preset }}-${{ hashFiles('CMakeLists.txt') }}
-          restore-keys: cef-${{ matrix.preset }}-
+          key: cef-${{ matrix.preset }}-${{ steps.cef.outputs.version }}
 
       - uses: actions/cache@v6
         with:
@@ -64,6 +72,7 @@ jobs:
         run: |
           cmake --preset ${{ matrix.preset }} -G Ninja -Wno-dev
           cmake --build --preset ${{ matrix.preset }}
+          ccache --show-stats
 
       - name: Run the unit tests
         run: ctest --preset ${{ matrix.preset }}
@@ -80,3 +89,49 @@ jobs:
           bun install --frozen-lockfile
           bun run typecheck
           bun run test
+
+      - uses: actions/upload-artifact@v7
+        if: failure() && matrix.preset == 'dev'
+        with:
+          name: changed-pictures
+          path: test/engine/changed/
+          if-no-files-found: ignore
+
+  fuzz:
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    steps:
+      - name: Install the build dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            ca-certificates git clang libclang-rt-18-dev g++-14 cmake ninja-build libglm-dev liblz4-dev
+
+      - uses: actions/checkout@v7
+
+      - name: Build
+        run: |
+          cmake -S test/fuzz -B build/fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++
+          cmake --build build/fuzz
+
+      - name: Read broken files
+        env:
+          # a pull request always gets the same files, so it can't fail by chance; the other
+          # two settings turn off choices libFuzzer makes from timing and memory addresses
+          LIMIT: ${{ github.event_name == 'schedule' && '-max_total_time=600' || '-seed=1 -runs=200000 -entropic=0 -use_cmp=0' }}
+        run: |
+          mkdir -p build/fuzz/broken
+          for reader in package texture model; do
+            # libFuzzer keeps the files it learns from in the first folder it is given
+            mkdir -p build/fuzz/found/$reader
+            build/fuzz/$reader $LIMIT -print_final_stats=1 -dict=test/fuzz/magic.dict \
+              -artifact_prefix=build/fuzz/broken/$reader- \
+              build/fuzz/found/$reader test/fuzz/seeds/$reader
+          done
+
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: broken-files
+          path: build/fuzz/broken/
+          if-no-files-found: ignore
