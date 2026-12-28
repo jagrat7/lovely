@@ -30,6 +30,7 @@
 #include "WallpaperEngine/Data/Model/Wallpaper.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 #include "WallpaperEngine/Render/Wallpapers/CWeb.h"
+#include "WallpaperEngine/WebBrowser/CEF/SchemeName.h"
 
 #include "WallpaperEngine/Debugging/CallStack.h"
 #include "WallpaperEngine/FileSystem/Adapters/MediaCover.h"
@@ -345,11 +346,13 @@ void WallpaperApplication::initializePlaylists () {
     }
 }
 
-void WallpaperApplication::ensureBrowserForProject (const Project& project) {
+void WallpaperApplication::ensureBrowserForProject (Project& project) {
     if (!project.wallpaper->is<Web> ()) {
 	return;
     }
 
+    const auto file = std::filesystem::absolute (project.assetLocator->physicalPath ("project.json"));
+    project.workshopId = this->registerWebWallpaper (file.parent_path ());
     this->ensureWebHelperClient ();
 }
 
@@ -735,9 +738,6 @@ std::vector<WallpaperApplication::WebLibraryEntry> WallpaperApplication::enumera
 		continue;
 	    }
 
-	    // the scheme name comes from project.json's workshopid at load time; without
-	    // one the runtime falls back to a process-local counter, which cannot be
-	    // pre-registered - those wallpapers only ever work as the launch background
 	    const auto workshopId = json.find ("workshopid");
 	    std::string id;
 
@@ -746,9 +746,10 @@ std::vector<WallpaperApplication::WebLibraryEntry> WallpaperApplication::enumera
 	    } else if (workshopId != json.end () && workshopId->is_string ()) {
 		id = workshopId->get<std::string> ();
 	    } else {
-		sLog.out ("Web wallpaper without workshopid, scheme not pre-registerable: ", entry.path ().string ());
-		continue;
+		id = entry.path ().filename ().string ();
 	    }
+
+	    id = WebBrowser::CEF::schemeId (id);
 
 	    if (seen.insert (id).second) {
 		result.push_back ({ .workshopId = id, .path = entry.path () });
@@ -777,24 +778,39 @@ WallpaperEngine::WebHelper::SpawnConfig WallpaperApplication::buildWebHelperSpaw
 void WallpaperApplication::setupBrowser () {
     this->m_webLibrary = this->enumerateWebBackgrounds ();
 
-    if (this->m_webLibrary.empty ()) {
-	return;
-    }
-
     sLog.out (
 	"web helper: ", this->m_webLibrary.size (), " library web wallpaper scheme(s) known, browser not started"
     );
 
-    const bool anyWebProject = std::any_of (
-	this->m_backgrounds.begin (), this->m_backgrounds.end (),
-	[] (const std::pair<const std::string, ProjectUniquePtr>& pair) -> bool {
-	    return pair.second->wallpaper->is<Web> ();
-	}
-    );
-
-    if (anyWebProject) {
-	this->ensureWebHelperClient ();
+    for (const auto& project : this->m_backgrounds | std::views::values) {
+	this->ensureBrowserForProject (*project);
     }
+}
+
+std::string WallpaperApplication::registerWebWallpaper (const std::filesystem::path& folder) {
+    const auto known = std::ranges::find_if (this->m_webLibrary, [&folder] (const auto& entry) {
+	std::error_code error;
+	return std::filesystem::equivalent (entry.path, folder, error);
+    });
+
+    if (known != this->m_webLibrary.end ()) {
+	return known->workshopId;
+    }
+
+    // not its workshop id, which a copy shares with the library's wallpaper although it has its own files
+    std::string id = WebBrowser::CEF::schemeId (folder.filename ().string ());
+
+    while (std::ranges::contains (this->m_webLibrary, id, &WebLibraryEntry::workshopId)) {
+	id += "-copy";
+    }
+
+    this->m_webLibrary.push_back ({ .workshopId = id, .path = folder });
+
+    if (this->m_webHelper) {
+	this->m_webHelper->addScheme ({ .workshopId = id, .path = folder });
+    }
+
+    return id;
 }
 
 void WallpaperApplication::ensureWebHelperClient () {

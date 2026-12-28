@@ -14,7 +14,7 @@ struct SchemeEntry {
 struct SpawnConfig {
     std::filesystem::path assetsDir;
     /**
-     * The complete scheme universe, from WallpaperApplication::enumerateWebBackgrounds.
+     * The complete scheme universe, from WallpaperApplication::m_webLibrary.
      * Immutable after CefInitialize, so a wallpaper missing here can never be shown by
      * this helper - it would fail with ERR_UNKNOWN_URL_SCHEME.
      */
