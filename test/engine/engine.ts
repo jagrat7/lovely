@@ -9,6 +9,28 @@ import { Pointer } from "./pointer.ts";
 const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
 const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/linux-wallpaperengine", import.meta.url)));
 
+/** The private sway's two screens, of different sizes so nothing can pass by mixing them up. */
+export const SCREENS = ["HEADLESS-1", "HEADLESS-2"] as const;
+export type ScreenName = (typeof SCREENS)[number];
+
+/** What `status` says about one screen. */
+export interface ScreenStatus {
+  id: string;
+  ui_id: string;
+  title: string;
+  path: string;
+  paused: boolean;
+  volume: number;
+  speed: number;
+  mouse: boolean;
+  audio_processing: boolean;
+  fit: { zoom: number; pan_x: number; pan_y: number };
+  connected: boolean;
+  /** Which loaded wallpaper it shows; 0 for none, equal on screens that share one, new after a rebuild */
+  load: number;
+  frames: number;
+}
+
 /** The parts of the engine's `status` reply the tests read. */
 export interface Status {
   volume: number;
@@ -17,7 +39,9 @@ export interface Status {
   speed: number;
   fps: number;
   manual_pause: boolean;
+  fit: { zoom: number };
   current: { id: string };
+  screens: Record<ScreenName, ScreenStatus>;
 }
 
 export interface Reply {
@@ -62,8 +86,8 @@ export class Engine {
     private readonly sway: ChildProcess,
   ) {}
 
-  /** `output` is a line of sway settings for the screen, such as `scale 1.25`; `extra` is added to the environment. */
-  static async open(output = "scale 1", extra: Record<string, string> = {}): Promise<Engine> {
+  /** `prepare` can put files in the temporary folder before the engine first starts; `extra` is added to the environment. */
+  static async open(prepare: (dir: string) => void = () => {}, extra: Record<string, string> = {}): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
@@ -71,7 +95,9 @@ export class Engine {
     mkdirSync(at("runtime"), { mode: 0o700 });
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
     for (const name of ["default", "left_ptr"]) writeFileSync(at(`cursors/none/cursors/${name}`), NO_CURSOR);
-    writeFileSync(at("sway.conf"), `output HEADLESS-1 resolution 320x180 ${output}\nxwayland disable\n`);
+    writeFileSync(at("sway.conf"), "output HEADLESS-1 resolution 320x180\noutput HEADLESS-2 resolution 240x320\nxwayland disable\n");
+
+    prepare(dir);
 
     const env: Record<string, string> = {
       PATH: process.env.PATH ?? "/usr/bin",
@@ -83,6 +109,7 @@ export class Engine {
       XDG_DATA_HOME: at("data"),
       XDG_SESSION_TYPE: "wayland",
       WLR_BACKENDS: "headless",
+      WLR_HEADLESS_OUTPUTS: `${SCREENS.length}`,
       WLR_LIBINPUT_NO_DEVICES: "1",
       WLR_RENDERER: "pixman",
       LIBGL_ALWAYS_SOFTWARE: "1",
@@ -97,8 +124,6 @@ export class Engine {
     const self = new Engine(dir, env, sway);
     try {
       env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(at("runtime")).find((f) => /^wayland-\d+$/.test(f)));
-      env.SWAYSOCK = await until("sway's socket", () =>
-        readdirSync(at("runtime")).filter((f) => f.startsWith("sway-ipc.")).map((f) => join(at("runtime"), f))[0]);
       await self.start();
     } catch (error) {
       await self.close();
@@ -111,7 +136,7 @@ export class Engine {
     const log = openSync(join(this.dir, "engine.log"), "a");
     const engine = spawn(
       ENGINE,
-      ["--daemon", "--screen-root", "HEADLESS-1", "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
+      ["--daemon", ...SCREENS.flatMap((name) => ["--screen-root", name]), "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
       { env: this.env, stdio: ["ignore", log, log] },
     );
     this.engine = engine;
@@ -156,14 +181,27 @@ export class Engine {
     return reply.result as Status;
   }
 
-  /** Changes the screen while the engine runs, such as `scale 1.5` or `transform 90`. */
-  changeOutput(change: string): void {
-    execFileSync("swaymsg", ["output", "HEADLESS-1", ...change.split(" ")], { env: this.env });
+  /** Plugs a screen in or out. */
+  plug(screen: ScreenName, plugged: boolean): Promise<void> {
+    return this.changeOutput(screen, plugged ? "enable" : "disable");
   }
 
-  /** The screen's own pixels as a PNG, without the pointer. */
-  capture(): Buffer {
-    return execFileSync("grim", ["-o", "HEADLESS-1", "-"], { env: this.env, stdio: ["ignore", "pipe", "inherit"] });
+  /** Changes a screen while the engine runs, such as `scale 1.5` or `transform 90`. */
+  async changeOutput(screen: ScreenName, change: string): Promise<void> {
+    const sway = spawn("swaymsg", ["-q", "output", screen, ...change.split(" ")], {
+      env: { ...this.env, SWAYSOCK: join(this.env.XDG_RUNTIME_DIR!, this.swaySocket()) },
+    });
+    await exited(sway);
+    if (sway.exitCode !== 0) throw new Error(`swaymsg could not set ${screen} to ${change}`);
+  }
+
+  private swaySocket(): string {
+    return readdirSync(this.env.XDG_RUNTIME_DIR!).find((file) => file.startsWith("sway-ipc."))!;
+  }
+
+  /** The screen's own pixels as a PNG. */
+  capture(screen: ScreenName): Buffer {
+    return execFileSync("grim", ["-o", screen, "-"], { env: this.env, stdio: ["ignore", "pipe", "inherit"] });
   }
 
   /** Plugs in a mouse. */
@@ -172,10 +210,11 @@ export class Engine {
   }
 
   /** Quits the engine and starts it again on the same saved state, as a service restart does. */
-  async restart(): Promise<Reply> {
+  async restart(whileDown: () => Promise<void> = async () => {}): Promise<Reply> {
     const reply = await this.send("quit");
     await exited(this.engine!);
     this.socket!.destroy();
+    await whileDown();
     await this.start();
     return reply;
   }

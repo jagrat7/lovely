@@ -1,0 +1,216 @@
+#pragma once
+
+#include <expected>
+#include <functional>
+#include <map>
+#include <memory>
+#include <nlohmann/json.hpp>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <GL/glew.h>
+
+#include "WallpaperEngine/Api/ShowRecord.h"
+#include "WallpaperEngine/Application/ApplicationContext.h"
+#include "WallpaperEngine/Audio/Drivers/Recorders/PlaybackRecorder.h"
+#include "WallpaperEngine/Data/Model/Project.h"
+#include "WallpaperEngine/Render/Drivers/Output/OutputViewport.h"
+
+namespace WallpaperEngine::Render {
+class CWallpaper;
+}
+
+namespace WallpaperEngine::Application {
+
+/** What one screen shows and how it plays: everything a show or a set-* command can say about it. */
+struct Look {
+    /** The settings a wallpaper is built with; changing one means building it again */
+    struct Build {
+	/** The wallpaper's folder; empty shows nothing */
+	std::filesystem::path path;
+	Render::WallpaperState::TextureUVsScaling scaling = Render::WallpaperState::TextureUVsScaling::DefaultUVs;
+	TextureFlags clamp = TextureFlags_ClampUVs;
+	std::map<std::string, std::string> properties;
+	decltype (ApplicationContext::settings.render.quality) quality;
+	std::vector<int> skipEffects;
+	bool particles = true;
+
+	bool operator== (const Build& other) const;
+    } build;
+
+    /** The settings a wallpaper reads while it runs, so screens can only share one that agree on them */
+    struct Run {
+	float speed = 1.0f;
+	bool mouse = true;
+	bool parallax = true;
+	bool audioProcessing = true;
+	std::vector<int> skipObjects;
+
+	bool operator== (const Run&) const = default;
+    } run;
+
+    /** The settings each screen has to itself, even when it shares its wallpaper */
+    int volume = 15;
+    glm::vec4 cc = { 1.0f, 1.0f, 1.0f, 0.0f };
+    Api::Fit fit;
+
+    /** The show as the client sent it; no id when the wallpaper came from the command line or a playlist */
+    Api::ShowRecord show;
+
+    void setSpeed (float speed);
+    void setColorCorrection (const glm::vec4& cc);
+    /** The settings of this show on a screen that looks like this one; what the args leave out is as launched */
+    [[nodiscard]] Look shown (const Look& launch, const std::filesystem::path& path, const nlohmann::json& args) const;
+};
+
+/** A wallpaper in memory. Screens showing the same thing share one. */
+struct LoadedWallpaper {
+    LoadedWallpaper ();
+    ~LoadedWallpaper ();
+
+    /** Never reused, so a client can tell that a screen kept its wallpaper */
+    uint32_t id = 0;
+    Data::Model::ProjectUniquePtr project;
+    std::unique_ptr<Render::CWallpaper> wallpaper;
+};
+
+/** The picture a paused screen keeps showing. */
+class HeldFrame {
+public:
+    HeldFrame (const glm::ivec4& viewport, GLuint framebuffer);
+    ~HeldFrame ();
+    HeldFrame (const HeldFrame&) = delete;
+    HeldFrame& operator= (const HeldFrame&) = delete;
+
+    void draw (const glm::ivec4& viewport, GLuint framebuffer) const;
+
+private:
+    glm::ivec2 m_size;
+    GLuint m_framebuffer = GL_NONE;
+    GLuint m_texture = GL_NONE;
+};
+
+/**
+ * The one owner of what every screen shows, how it plays and the wallpapers in memory.
+ */
+class Screens {
+public:
+    /** One screen; a member because Xlib has a global Screen */
+    struct Screen {
+	/** The outputs it covers: its own name, or every member of a span group */
+	std::vector<std::string> outputs;
+	bool span = false;
+	/** As the command line set it up; what a show falls back to */
+	Look launch;
+	Look look;
+	bool paused = false;
+	/** The title of the wallpaper last loaded, kept while the outputs are released */
+	std::string title;
+	std::shared_ptr<LoadedWallpaper> loaded;
+	/** While paused, by output */
+	std::map<std::string, HeldFrame> held;
+	/** New pictures it showed, over every wallpaper; a frame presented again does not count */
+	uint32_t frames = 0;
+	/** CWallpaper::getFramesDrawn at the last of them */
+	uint32_t lastFrame = 0;
+    };
+
+    using All = std::map<std::string, Screen>;
+    using Looks = std::map<std::string, Look>;
+    using Loader = std::function<std::shared_ptr<LoadedWallpaper> (const Look&, const Screen&)>;
+
+    explicit Screens (ApplicationContext& context);
+
+    [[nodiscard]] const All& all () const { return this->m_screens; }
+    /** The screen the status fields that predate `screens` describe */
+    [[nodiscard]] const Screen& first () const;
+    /** The screens the args name: all of them without `screens`, an error when one is unknown */
+    [[nodiscard]] std::expected<std::vector<std::string>, std::string> select (const nlohmann::json& args) const;
+    [[nodiscard]] Screen* onOutput (const std::string& output);
+    [[nodiscard]] const Screen* onOutput (const std::string& output) const;
+    /** Every wallpaper in memory, once */
+    [[nodiscard]] std::vector<LoadedWallpaper*> loaded () const;
+
+    /**
+     * Gives the named screens a new look, all of them or, when one fails to load, none. A screen keeps its
+     * wallpaper when the change can be made while it runs, unless `reload` asks for a new one. Other screens are
+     * never touched; a wallpaper one of them already shows is shared.
+     */
+    std::expected<void, std::string> change (const Looks& looks, bool reload, const Loader& load);
+    /** Drops every wallpaper and remembers what to show; until reload, changes load nothing */
+    void unload ();
+    /** Loads what every screen should show again, each on its own; returns what failed */
+    std::expected<void, std::string> reload (const Loader& load);
+
+    void setPaused (const std::vector<std::string>& names, bool paused);
+    [[nodiscard]] bool allPaused () const;
+    /** Stops every wallpaper on top of what each screen asks for: a fullscreen window, or a running-apps rule */
+    void setSuspended (bool suspended);
+    void setFrozen (bool frozen);
+    [[nodiscard]] bool frozen () const { return this->m_frozen; }
+    /** Which outputs are plugged in; a shared wallpaper is drawn at the pace of one of them */
+    void setOutputs (std::set<std::string> outputs);
+
+    /** Moves every wallpaper's clock on */
+    void tick (float renderTime);
+    /** Draws an output, black when it has nothing to show */
+    void draw (const Render::Drivers::Output::OutputViewport& output, bool vflip, GLuint framebuffer);
+    /** False once a paused screen's last frame is on it */
+    [[nodiscard]] bool needsFrame (const std::string& output) const;
+    /** Whether drawing the output would run its scene, not only present it */
+    [[nodiscard]] bool willRender (const std::string& output) const;
+    /** Whether no plugged-in output needs a frame */
+    [[nodiscard]] bool allHeld () const;
+
+    [[nodiscard]] nlohmann::json status () const;
+    /** The state file's `screens`, including those this run was not started with, and the first one's fields */
+    [[nodiscard]] nlohmann::json save () const;
+    /** The looks and pauses saved for the screens of this run; a file without `screens` counts for all of them */
+    struct Saved {
+	Look look;
+	bool paused = false;
+    };
+    std::map<std::string, Saved> restore (
+	const nlohmann::json& state,
+	const std::function<std::optional<std::filesystem::path> (const std::string& id)>& resolve
+    );
+
+    /** While it lives, the settings the renderer reads are the given look's */
+    class Scope {
+    public:
+	Scope (ApplicationContext& context, const Look& look, Audio::Drivers::Recorders::PlaybackRecorder* recorder);
+	~Scope ();
+	Scope (const Scope&) = delete;
+	Scope& operator= (const Scope&) = delete;
+
+    private:
+	ApplicationContext& m_context;
+	decltype (ApplicationContext::settings.mouse) m_mouse;
+	decltype (ApplicationContext::settings.audio) m_audio;
+	decltype (ApplicationContext::settings.render.quality) m_quality;
+	decltype (ApplicationContext::settings.render.debug) m_debug;
+	bool m_disableParticles;
+	Audio::Drivers::Recorders::PlaybackRecorder* m_recorder;
+	std::optional<Audio::Drivers::Recorders::PlaybackRecorder> m_heard;
+    };
+
+    void setRecorder (Audio::Drivers::Recorders::PlaybackRecorder& recorder) { this->m_recorder = &recorder; }
+
+private:
+    /** Tells every wallpaper what its screens now ask for */
+    void sync ();
+
+    ApplicationContext& m_context;
+    All m_screens;
+    /** Saved screens this run was not started with, written back as they were */
+    nlohmann::json m_absent = nlohmann::json::object ();
+    std::set<std::string> m_outputs;
+    Audio::Drivers::Recorders::PlaybackRecorder* m_recorder = nullptr;
+    std::optional<float> m_lastTick;
+    bool m_released = false;
+    bool m_suspended = false;
+    bool m_frozen = false;
+};
+} // namespace WallpaperEngine::Application

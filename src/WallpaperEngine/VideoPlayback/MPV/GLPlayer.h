@@ -52,6 +52,8 @@ public:
 
     int getWidth () const;
     int getHeight () const;
+    /** Whether the video opened, so that render draws it */
+    bool hasPicture () const { return this->m_hasPicture; }
 
 private:
     void prepareGL ();
@@ -67,6 +69,7 @@ protected:
     GLuint m_fbo = GL_NONE;
     mutable int64_t m_width;
     mutable int64_t m_height;
+    mutable bool m_hasPicture = false;
     mpv_handle* m_handle = nullptr;
     mpv_render_context* m_renderContext = nullptr;
     double m_volume = 0.0f;

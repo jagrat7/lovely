@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PNG } from "pngjs";
-import { Engine, until } from "./engine.ts";
+import { Engine, SCREENS, type ScreenName, until } from "./engine.ts";
+
+const [ONE, TWO] = SCREENS;
 
 // Shows library/pixels, where every pixel has its own colour, and reads the screen back: a
 // wallpaper drawn at any other size than the screen's real pixels comes out blurred or shifted.
@@ -27,12 +29,12 @@ function expected(width: number, height: number, pointer?: [number, number]): Bu
 }
 
 /** Waits until the screen shows the wallpaper pixel for pixel. */
-async function arrives(engine: Engine, name: string, width: number, height: number, pointer?: [number, number]) {
+async function arrives(engine: Engine, name: string, width: number, height: number, pointer?: [number, number], screen: ScreenName = ONE) {
   const want = expected(width, height, pointer);
   let png: Buffer = Buffer.alloc(0);
   try {
     await until(`${name} to be pixel-exact`, () => {
-      png = engine.capture();
+      png = engine.capture(screen);
       const seen = PNG.sync.read(png);
       return (seen.width === width && seen.height === height && seen.data.equals(want)) || undefined;
     });
@@ -44,9 +46,13 @@ async function arrives(engine: Engine, name: string, width: number, height: numb
   }
 }
 
-async function showing(output: string, check: (engine: Engine) => Promise<void>) {
-  // the usual software renderer, llvmpipe, softens textures even when it draws them at their own size
-  const engine = await Engine.open(`resolution 360x180 ${output}`, { GALLIUM_DRIVER: "softpipe" });
+async function showing(output: string, check: (engine: Engine) => Promise<void>, other = "disable") {
+  const config = `output ${ONE} resolution 360x180 position 0 0 ${output}\noutput ${TWO} ${other}\n`;
+  const engine = await Engine.open(
+    (dir) => appendFileSync(join(dir, "sway.conf"), config),
+    // the usual software renderer, llvmpipe, softens textures even when it draws them at their own size
+    { GALLIUM_DRIVER: "softpipe" },
+  );
   try {
     expect((await engine.send("show", { id: "pixels" })).ok).toBe(true);
     await check(engine);
@@ -57,25 +63,25 @@ async function showing(output: string, check: (engine: Engine) => Promise<void>)
 
 for (const scale of [1, 1.25, 1.5, 2]) {
   test(`a wallpaper is sharp at scale ${scale}`, () =>
-    showing(`scale ${scale}`, (engine) => arrives(engine, `scale-${scale}`, 360, 180)), 60_000);
+    showing(`scale ${scale}`, (engine) => arrives(engine, `scale-${scale}`, 360, 180)));
 }
 
 test("a wallpaper stays sharp while the screen changes", () =>
   showing("scale 1", async (engine) => {
     await arrives(engine, "at-first", 360, 180);
     for (const scale of [1.25, 2, 1.5, 1, 1.5]) {
-      engine.changeOutput(`scale ${scale}`);
+      await engine.changeOutput(ONE, `scale ${scale}`);
       await arrives(engine, `changed-to-${scale}`, 360, 180);
     }
-    engine.changeOutput("transform 90");
+    await engine.changeOutput(ONE, "transform 90");
     await arrives(engine, "turned", 180, 360);
-    engine.changeOutput("transform normal");
-    engine.changeOutput("resolution 360x240");
+    await engine.changeOutput(ONE, "transform normal");
+    await engine.changeOutput(ONE, "resolution 360x240");
     await arrives(engine, "resized", 360, 240);
-    engine.changeOutput("disable");
-    engine.changeOutput("enable");
+    await engine.plug(ONE, false);
+    await engine.plug(ONE, true);
     await arrives(engine, "plugged-back-in", 360, 240);
-  }), 60_000);
+  }));
 
 test("the pointer is where the wallpaper thinks it is", () =>
   showing("scale 1.25", async (engine) => {
@@ -86,12 +92,25 @@ test("the pointer is where the wallpaper thinks it is", () =>
       pointer.move(359.5 / 360, 179.5 / 180);
       await arrives(engine, "pointer-in-the-corner", 360, 180, [359, 179]);
       // the pointer keeps its place in sway's units, so it moves in real pixels
-      engine.changeOutput("scale 1");
+      await engine.changeOutput(ONE, "scale 1");
       pointer.move(40.4 / 360, 20.4 / 180);
       await arrives(engine, "pointer-before-the-change", 360, 180, [40, 20]);
-      engine.changeOutput("scale 1.5");
+      await engine.changeOutput(ONE, "scale 1.5");
       await arrives(engine, "pointer-after-the-change", 360, 180, [60, 30]);
     } finally {
       pointer.close();
     }
-  }), 60_000);
+  }));
+
+test("two screens with different scales are both sharp, and stay so while paused", () =>
+  showing("scale 1.25", async (engine) => {
+    await arrives(engine, "left", 360, 180);
+    await arrives(engine, "right", 180, 360, undefined, TWO);
+    await engine.changeOutput(TWO, "scale 1.25");
+    await arrives(engine, "left-beside-a-change", 360, 180);
+    await arrives(engine, "right-changed", 180, 360, undefined, TWO);
+    expect((await engine.send("pause")).ok).toBe(true);
+    await engine.changeOutput(ONE, "scale 1.5");
+    await arrives(engine, "left-paused", 360, 180);
+    await arrives(engine, "right-paused", 180, 360, undefined, TWO);
+  }, "resolution 180x360 position 288 0 scale 1.5"));

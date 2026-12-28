@@ -424,6 +424,7 @@ void WaylandOutputViewport::resize () {
 
     wl_egl_window_resize (this->eglWindow, pixels.x, pixels.y, 0, 0);
     this->framePending = true;
+    this->callbackInitialized = false;
 
     this->getDriver ()->getOutput ().reset ();
 }

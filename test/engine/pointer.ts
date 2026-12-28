@@ -44,7 +44,7 @@ export class Pointer {
     });
   }
 
-  /** Moves to a place on the screen, given as fractions of its width and height. */
+  /** Moves to a place on the desktop, given as fractions of its width and height. */
   move(x: number, y: number): void {
     const extent = 1 << 20;
     this.socket.write(message(4, 1, 0, Math.round(x * extent), Math.round(y * extent), extent, extent));
