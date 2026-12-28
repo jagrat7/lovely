@@ -47,6 +47,7 @@ protected:
     static bool mouseDebugEnabled ();
     void injectProperties ();
     void injectAudio ();
+    void checkPainted ();
     const Web& getWeb () const { return *this->getWallpaperData ().as<Web> (); }
 
     friend class CWallpaper;
@@ -73,9 +74,9 @@ private:
     /** which generation m_frames is mapped to; 0 = nothing mapped */
     uint32_t m_frameGeneration = 0;
     std::optional<std::chrono::steady_clock::time_point> m_loadedAt;
-    /** since it loaded */
-    int m_paints = 0;
-    /** the page itself was painted, not the blank the browser has before it loads */
+    /** nothing is on the page in the last frame, not even a background */
+    bool m_empty = true;
+    /** the page itself was painted, not the empty one the browser has before it loads */
     bool m_painted = false;
     /** size the GL texture was last allocated for, so uploads can be sub-image only */
     int m_textureWidth = 0;

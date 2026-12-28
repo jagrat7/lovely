@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstdlib>
+#include <span>
 #include <sstream>
 
 using namespace WallpaperEngine::Render;
@@ -16,7 +17,8 @@ using namespace WallpaperEngine::Render::Wallpapers;
 using namespace WallpaperEngine::WebHelper;
 
 namespace {
-constexpr std::chrono::milliseconds LAST_PAINT_WAIT (250);
+/** How long a page that has loaded may stay empty before that counts as its picture */
+constexpr std::chrono::seconds EMPTY_PAGE_WAIT (1);
 }
 
 bool CWeb::mouseDebugEnabled () {
@@ -186,33 +188,38 @@ void CWeb::renderFrame (const glm::ivec4& viewport) {
 	    this->allocateTexture ();
 	}
 
-	const bool painted = this->m_frames.consume ([this] (
-							 const void* pixels, const uint32_t width, const uint32_t height
-						     ) {
+	this->m_frames.consume ([this] (const void* pixels, const uint32_t width, const uint32_t height) {
 	    glBindTexture (GL_TEXTURE_2D, this->getWallpaperTexture ());
 	    glTexSubImage2D (
 		GL_TEXTURE_2D, 0, 0, 0, static_cast<GLsizei> (width), static_cast<GLsizei> (height), GL_BGRA,
 		GL_UNSIGNED_BYTE, pixels
 	    );
+
+	    if (!this->m_painted) {
+		const std::span words (static_cast<const uint32_t*> (pixels), static_cast<size_t> (width) * height);
+		this->m_empty = std::ranges::all_of (words, [] (const uint32_t pixel) { return pixel == 0; });
+	    }
 	});
 
-	const auto now = std::chrono::steady_clock::now ();
-
-	if (!this->m_loadedAt.has_value ()
-	    && (this->m_helper.isPageLoaded (this->m_instanceId) || this->m_helper.didLoadFail (this->m_instanceId))) {
-	    this->m_loadedAt = now;
-	}
-
-	if (this->m_loadedAt.has_value () && !this->m_painted) {
-	    this->m_paints += painted ? 1 : 0;
-	    // the first may still be the blank from before; a page that stays as it is may not paint again
-	    this->m_painted = this->m_paints > 1 || now - *this->m_loadedAt > LAST_PAINT_WAIT;
+	if (!this->m_painted) {
+	    this->checkPainted ();
 	}
     }
 
     if (this->getWeb ().project.supportsAudioProcessing) {
 	this->injectAudio ();
     }
+}
+
+// a page says it has loaded before it is painted, and until then the browser sends an empty one
+void CWeb::checkPainted () {
+    if (!this->m_helper.isPageLoaded (this->m_instanceId) && !this->m_helper.didLoadFail (this->m_instanceId)) {
+	return;
+    }
+
+    const auto now = std::chrono::steady_clock::now ();
+    this->m_loadedAt = this->m_loadedAt.value_or (now);
+    this->m_painted = !this->m_empty || now - *this->m_loadedAt > EMPTY_PAGE_WAIT;
 }
 
 void CWeb::updateMouse (const glm::ivec4&) {
