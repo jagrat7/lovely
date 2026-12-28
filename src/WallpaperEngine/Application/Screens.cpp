@@ -459,7 +459,7 @@ std::expected<void, std::string> Screens::change (const Looks& looks, const bool
 	    screen.title = look.color.has_value () ? Api::colorToHex (*look.color) : "";
 	}
 
-	if (reload || wallpaper != screen.loaded) {
+	if (reload || wallpaper != screen.loaded || look.color != screen.look.color) {
 	    screen.change.reset ();
 	}
 
