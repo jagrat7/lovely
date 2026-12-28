@@ -125,11 +125,11 @@ frame counter advances only when a scene rendered and is what `status` reports a
 At the top of every loop pass, before rendering, the app services its control surface
 (`WallpaperApplication::show()` at WallpaperApplication.cpp::show): the property-reload check, pending socket commands, the deadman tick, the fullscreen-gate tick, the running-apps poll, and the
 crash-guard's survived mark. **Commands are answered even while paused, released, or
-parked** - that is the whole point of the architecture. The paused pass is the one
-that does not poll: it sleeps for a quarter second
-(`WallpaperApplication.cpp::FULLSCREEN_CHECK_WAIT_TIME`) and skips the event dispatch,
-so a command is answered within 250 ms instead of at frame cadence, and Wayland
-events, hotplug included, wait for resume.
+parked** - that is the whole point of the architecture. The paused pass sleeps for a
+quarter second (`WallpaperApplication.cpp::FULLSCREEN_CHECK_WAIT_TIME`) and then
+dispatches Wayland events without blocking. This keeps the idle wait and lets a new,
+resized or reconnected output receive the wallpaper's held frame while every screen
+remains paused.
 
 The same discipline applies to replies: `CommandServer::respond()` waits for a wedged
 client in bounded slices (500 ms total) and then drops it

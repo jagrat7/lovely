@@ -25,9 +25,9 @@ tools/verify.ts start 640x360 480x640
 tools/verify.ts show test/engine/scenes/script '{"screens":["HEADLESS-1"]}' | jq -c 'map_values(.id)'
 tools/verify.ts show test/engine/files/photo.jpg '{"screens":["HEADLESS-2"],"volume":9}' | jq -c 'map_values(.id)'
 tools/verify.ts shot both
-tools/verify.ts send pause '{"screens":["HEADLESS-1"]}'
+tools/verify.ts send pause
 tools/verify.ts status | jq -c '.screens[] | {id, volume, paused, load}'
-tools/verify.ts send resume; tools/verify.ts sway output HEADLESS-2 disable; sleep 1
+tools/verify.ts sway output HEADLESS-2 disable; sleep 1
 tools/verify.ts status | jq -c '.screens | map_values(.connected)'
 tools/verify.ts sway output HEADLESS-2 enable; sleep 1
 tools/verify.ts shot returned
@@ -36,7 +36,7 @@ tools/verify.ts stop
 ```
 
 - `both` shows squares on a dark blue ground on the first screen, and four colors on the second.
-- Only the first screen is paused, only the second has volume 9, and their `load` differs.
+- Both screens are paused, only the second has volume 9, and their `load` differs.
 - The second screen is not `connected` while it is away. `cmp` says nothing.
 
 Across two screens:
@@ -52,5 +52,6 @@ tools/verify.ts stop
 ## Gotchas
 
 - `status` does not list screens that are part of a span.
-- While a wallpaper is paused, the engine does not notice screens that come or go, and one that
-  is plugged back in stays black until `resume`. That is why the check resumes first.
+- While a wallpaper is paused, the engine keeps its current frame and still notices screens
+  that come, go, resize or change scale. A returned screen receives that held frame without
+  resuming the wallpaper.
