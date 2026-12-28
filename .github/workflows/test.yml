@@ -96,9 +96,10 @@ jobs:
           ccache --show-stats
           echo "files=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
 
-      # a few files compile faster than a new copy of the cache is worth
+      # a few files compile faster than a new copy of the cache is worth; the 26 that use
+      # glslang's precompiled header are compiled every time
       - uses: actions/cache/save@v6
-        if: always() && steps.compiled.outputs.files > 10
+        if: always() && steps.compiled.outputs.files > 40
         with:
           path: .cache/ccache
           key: ccache-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
