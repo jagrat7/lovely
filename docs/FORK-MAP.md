@@ -680,7 +680,8 @@ The fork turns the render core into a VRAM-conscious pipeline built on retained 
 
 ### Misc data-layer additions
 - **0..1 float color strings**: `ColorBuilder` now returns values as-is when all int components are <= 1, instead of dividing by 255 (ColorBuilder.cpp::parse) - supports scenes that author colors as float vectors.
-- **Textinput property without value**: `parseTextInput` defaults a missing `value` to `""` instead of throwing (Parsers/PropertyParser.cpp::parseTextInput). Combo properties still require a value, same as upstream.
+- **Textinput property without value**: `parseTextInput` defaults a missing `value` to `""` instead of throwing (Parsers/PropertyParser.cpp::parseTextInput).
+- **A setting with a bad value**: a slider or bool stored as text (`"150"`, `"true"`) keeps its value. A value that is missing or unusable is logged and replaced by the setting's default: a slider's `min`, `false`, white, a combo's first option, else `""` (Parsers/PropertyParser.cpp::valueOr, Parsers/PropertyParser.cpp::comboText). A bad value from a `show`, a preset or the properties file is logged and leaves the setting as it is (Model/Property.h::stays). Upstream refuses the whole wallpaper.
 - **Sound volume**: sounds parse a `volume` user setting, default 1.0 (ObjectParser.cpp::volume; Object.h::volume); `parseSound` signature gained `const Project&` (ObjectParser.h::parseSound).
 - **Text limits**: `limitwidth`/`maxwidth`/`limitrows`/`maxrows`/`limituseellipsis` parsed (ObjectParser.cpp::limitwidth; Object.h::limitwidth) - upstream had a TODO.
 - **Image flags**: `copybackground` and `perspective` booleans (ObjectParser.cpp::copybackground; Object.h::ImageData).
