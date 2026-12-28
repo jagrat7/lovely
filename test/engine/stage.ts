@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
@@ -66,7 +66,8 @@ export class Stage {
       ...(existsSync(MESA) ? { __EGL_VENDOR_LIBRARY_FILENAMES: MESA } : {}),
     };
     const display = () => (existsSync(at("display")) ? readFileSync(at("display"), "utf8").trim() || undefined : undefined);
-    const sway = x11 ? await startSway(dir, env, `xwayland enable\nexec echo $DISPLAY > ${at("display")}\n`) : undefined;
+    if (x11) writeFileSync(at("sway.conf"), `xwayland enable\nexec echo $DISPLAY > ${at("display")}\n`);
+    const sway = x11 ? await startSway(dir, env) : undefined;
     if (x11) env.DISPLAY = await until("a private X server", display);
 
     const log = openSync(at("engine.log"), "a");

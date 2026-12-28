@@ -3,7 +3,7 @@
 **Audience.** A developer who knows upstream linux-wallpaperengine (or C++ graphics
 code generally) and wants to understand this fork: what it does differently, why those
 choices were made, how the pieces fit, and where the code is. Read top to bottom once;
-after that, use `docs/FORK-MAP.md` (the companion document) as the per-capability reference
+after that, use [`FORK-MAP.md`](FORK-MAP.md) (the companion document) as the per-capability reference
 with `file::token` anchors.
 
 **Conventions.** Paths are relative to the repository root. Anchors (`File.ext::token`) refer to this
@@ -152,7 +152,7 @@ New directory `src/WallpaperEngine/Api/`, two classes:
   to stop parser stack exhaustion (Api/CommandDispatcher.cpp::parse); wallpaper ids must match
   `[A-Za-z0-9_-]{1,64}`, so no id can be path-shaped (Api/CommandDispatcher.cpp::validBackgroundId);
   a `show` of a file names its absolute path in `path` instead. The 25 verbs
-  and their argument contracts are tabulated in docs/FORK-MAP.md chapters 1 and 8.
+  and their argument contracts are tabulated in [`FORK-MAP.md`](FORK-MAP.md) chapters 1 and 8.
 
 Replies follow an **accepted-then-done** pattern: a long command (`show`) acks immediately and send `done`/`failure` with the same id when the
 multi-second work finishes, so a client can tell "never heard you" from "working on
@@ -161,7 +161,7 @@ it" (schema comment, `CommandDispatcher.h::Command::Api`).
 The handlers live in `WallpaperApplication.cpp` (`handleApiCommand`, WallpaperApplication.cpp::handleApiCommand) and
 are deliberately the thick part: the Api/ classes stay pure transport+validation, the
 app owns all state changes. This is the fork's single largest body of new code and the
-main porting cost (see the cherry-pick guide in docs/FORK-MAP.md).
+main porting cost (see the cherry-pick guide in [`FORK-MAP.md`](FORK-MAP.md)).
 
 ### 2.3 Daemon mode and the boot sequence
 
@@ -357,9 +357,7 @@ The `wp<workshopId>` URL scheme universe is enumerated from the wallpaper librar
 spawn and baked into the service's config, so a helper can only ever serve wallpapers
 that were in the library when it started. Each wallpaper's scheme serves only its own
 folder, its scene.pkg when that is a real package file inside the folder, and the assets
-folder, never the process's working folder (`AssetLocator.cpp::setupWebAssetLocator`); the
-generated service runs the engine and the web service in their own runtime folder,
-`$XDG_RUNTIME_DIR/lwe-engine`.
+folder, never the process's working folder (`AssetLocator.cpp::setupWebAssetLocator`).
 
 ---
 
@@ -491,10 +489,10 @@ compiles:
    together (bloom ladder, lights, clamping); then `renderFrame`.
 6. `Application/LweCommand.cpp` - the smallest client of the socket.
 
-After that, docs/FORK-MAP.md gets you from any capability name to its code.
+After that, [`FORK-MAP.md`](FORK-MAP.md) gets you from any capability name to its code.
 
 ---
 
-*Companion document: `docs/FORK-MAP.md` - the per-capability reference with full switch,
+*Companion document: [`FORK-MAP.md`](FORK-MAP.md) - the per-capability reference with full switch,
 verb, and env-var tables and the cherry-pick guide. If this narrative and the code
 ever disagree, the code is right; the anchors are where to check.*

@@ -224,7 +224,7 @@ test("a restart shows the wallpaper without its transition", async () => {
 
 test("a show leaves a span group as it is and changes the screen beside it", async () => {
   const beside = "HEADLESS-3" as ScreenName;
-  await open(undefined, (library) => ["--screen-span", SCREENS.join(","), "--bg", join(library, "gif"), "--screen-root", beside]);
+  await open(undefined, {}, (library) => ["--screen-span", SCREENS.join(","), "--bg", join(library, "gif"), "--screen-root", beside]);
   await engine.compositor("create_output");
   await until("the third screen", async () => ((await screen(beside)).connected ? true : undefined));
   for (const id of ["mp4", "gif"]) {

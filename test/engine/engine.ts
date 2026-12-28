@@ -4,6 +4,7 @@ import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Pointer } from "./pointer.ts";
 
 export const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
 const FILES = fileURLToPath(new URL("./files", import.meta.url));
@@ -122,14 +123,12 @@ export class Client {
   }
 }
 
-/** Starts a sway no screen shows, in a temporary folder with a `runtime` in it, and puts it in `env` for others to use. */
-export const startSway = async (dir: string, env: Record<string, string>, config: string): Promise<ChildProcess> => {
-  const conf = join(dir, "sway.conf");
-  writeFileSync(conf, config);
+/** Starts a sway no screen shows, with the `sway.conf` and `runtime` of a temporary folder, and puts it in `env` for others. */
+export const startSway = async (dir: string, env: Record<string, string>): Promise<ChildProcess> => {
   const log = openSync(join(dir, "sway.log"), "a");
   Object.assign(env, { WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1", WLR_RENDERER: "pixman" });
   // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
-  const sway = spawn("sway", ["--unsupported-gpu", "-c", conf], { env, stdio: ["ignore", log, log] });
+  const sway = spawn("sway", ["--unsupported-gpu", "-c", join(dir, "sway.conf")], { env, stdio: ["ignore", log, log] });
   try {
     env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(env.XDG_RUNTIME_DIR!).find((f) => /^wayland-\d+$/.test(f)));
   } catch (error) {
@@ -138,6 +137,11 @@ export const startSway = async (dir: string, env: Record<string, string>, config
   }
   return sway;
 };
+
+/** A see-through 4x4 cursor in the Xcursor format: older sways draw the cursor into what grim captures. */
+const NO_CURSOR = Uint32Array.of(
+  0x72756358, 16, 0x10000, 1, 0xfffd0002, 24, 28, 36, 0xfffd0002, 24, 1, 4, 4, 0, 0, 0, ...Array<number>(16).fill(0),
+);
 
 /**
  * The real engine as a daemon, on a sway of its own that no screen shows. Everything it
@@ -161,19 +165,21 @@ export class Engine {
   }
 
   /**
-   * `prepare` can put files in the temporary folder before the engine first starts, and `screens` are the flags that
-   * say what goes where, from the folder with the wallpapers.
+   * `prepare` can put files in the temporary folder before the engine first starts, `extra` is added to the environment,
+   * and `screens` are the flags that say what goes where, from the folder with the wallpapers.
    */
   static async open(
     prepare: (dir: string) => void = () => {},
+    extra: Record<string, string> = {},
     screens: (library: string) => string[] = () => SCREENS.flatMap((name) => ["--screen-root", name]),
   ): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
-    for (const name of ["config", "state", "cache", "data/lwe", "assets"]) mkdirSync(at(name), { recursive: true });
+    for (const name of ["config", "state", "cache", "data/lwe", "assets", "cursors/none/cursors"]) mkdirSync(at(name), { recursive: true });
     mkdirSync(at("runtime"), { mode: 0o700 });
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
+    for (const name of ["default", "left_ptr"]) writeFileSync(at(`cursors/none/cursors/${name}`), NO_CURSOR);
     cpSync(FILES, at("files"), { recursive: true });
     for (const name of ["large.png", "photo.webp", "video.jpg"]) {
       cpSync(join(FILES, name), at(`files/broken-${name}`));
@@ -186,6 +192,7 @@ export class Engine {
     huge.writeUInt32BE(2_000_000, 16);
     huge.writeUInt32BE(2_000_000, 20);
     writeFileSync(at("files/huge.png"), huge);
+    writeFileSync(at("sway.conf"), "output HEADLESS-1 resolution 320x180\noutput HEADLESS-2 resolution 240x320\nxwayland disable\n");
     prepare(dir);
 
     const env: Record<string, string> = {
@@ -200,8 +207,11 @@ export class Engine {
       WLR_HEADLESS_OUTPUTS: `${SCREENS.length}`,
       LIBGL_ALWAYS_SOFTWARE: "1",
       SDL_AUDIODRIVER: "dummy",
+      XCURSOR_PATH: at("cursors"),
+      XCURSOR_THEME: "none",
+      ...extra,
     };
-    const sway = await startSway(dir, env, "output HEADLESS-1 resolution 320x180\noutput HEADLESS-2 resolution 240x320\nxwayland disable\n");
+    const sway = await startSway(dir, env);
     const self = new Engine(dir, env, sway, screens(at("data/lwe/wallpapers")));
     try {
       await self.start();
@@ -306,6 +316,11 @@ export class Engine {
 
   private swaySocket(): string {
     return readdirSync(this.env.XDG_RUNTIME_DIR!).find((file) => file.startsWith("sway-ipc."))!;
+  }
+
+  /** Plugs in a mouse. */
+  pointer(): Promise<Pointer> {
+    return Pointer.open(join(this.env.XDG_RUNTIME_DIR!, this.env.WAYLAND_DISPLAY!));
   }
 
   /** Quits the engine and starts it again on the same saved state, as a service restart does. */

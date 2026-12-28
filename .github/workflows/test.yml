@@ -1,21 +1,30 @@
-# Builds the engine as releases are built, then runs its unit tests and the tests that
-# drive the real engine: its settings, and the pictures it draws. A second job runs the
-# unit tests with memory-error checks, and a third feeds broken files to the code that
-# reads wallpapers: the same ones on every pull request, new ones every night.
+# test (dev)       builds the engine as releases are built, then runs its unit tests and the
+#                  tests that drive the real engine: its settings, and the pictures it draws
+# test (sanitize)  runs the unit tests with memory-error checks
+# fuzz             feeds broken files to the code that reads wallpapers
+#
+# A pull request runs dev and a short fuzz that always reads the same files. A push to main
+# adds sanitize. Every night a long fuzz reads new files. To run all of it on a branch:
+#   gh workflow run test.yml --ref <branch>
 name: Tests
 
 on:
   push:
     branches: [main]
+    # nothing here can change a build; don't add *.png, the tests compare against some
+    paths-ignore: &docs ["**.md", "docs/**", LICENSE]
   pull_request:
+    paths-ignore: *docs
   schedule:
     - cron: "17 4 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
+  # the event is here so that the nightly run doesn't hold up a push to main
+  group: tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -28,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: [dev, sanitize]
+        preset: ${{ fromJSON(github.event_name == 'pull_request' && '["dev"]' || '["dev", "sanitize"]') }}
     runs-on: ubuntu-latest
     container: ubuntu:24.04
     env:
@@ -55,24 +64,45 @@ jobs:
         id: cef
         run: sed -n 's/^set(CEF_VERSION "\(.*\)")$/version=\1/p' CMakeLists.txt >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v6
+      # unpacked, and shared by every job here and in release.yml
+      - name: Cache CEF
+        uses: actions/cache@v6
         with:
           path: |
-            build/${{ matrix.preset }}/cef/*.tar.bz2
-            build/${{ matrix.preset }}/cef/*.tar.bz2.sha1
-          key: cef-${{ matrix.preset }}-${{ steps.cef.outputs.version }}
+            build/cef/*
+            !build/cef/*.tar.bz2*
+          key: cef-unpacked-${{ steps.cef.outputs.version }}
 
-      - uses: actions/cache@v6
+      # a pull request can read what main saved, but not what another pull request saved
+      - uses: actions/cache/restore@v6
         with:
           path: .cache/ccache
-          key: ccache-${{ matrix.preset }}-${{ github.sha }}
+          key: ccache-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: ccache-${{ matrix.preset }}-
 
       - name: Build
         run: |
+          mkdir -p build/cef build/${{ matrix.preset }}
+          ln -s ../cef build/${{ matrix.preset }}/cef
+          ccache --zero-stats
           cmake --preset ${{ matrix.preset }} -G Ninja -Wno-dev
           cmake --build --preset ${{ matrix.preset }}
+
+      # also after a failed or cancelled build, so the next run doesn't start over
+      - name: See how much was compiled
+        id: compiled
+        if: always()
+        run: |
           ccache --show-stats
+          echo "files=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
+
+      # a few files compile faster than a new copy of the cache is worth; the 26 that use
+      # glslang's precompiled header are compiled every time
+      - uses: actions/cache/save@v6
+        if: always() && steps.compiled.outputs.files > 40
+        with:
+          path: .cache/ccache
+          key: ccache-${{ matrix.preset }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Run the unit tests
         run: ctest --preset ${{ matrix.preset }}
@@ -118,7 +148,7 @@ jobs:
         env:
           # a pull request always gets the same files, so it can't fail by chance; the other
           # two settings turn off choices libFuzzer makes from timing and memory addresses
-          LIMIT: ${{ github.event_name == 'schedule' && '-max_total_time=600' || '-seed=1 -runs=200000 -entropic=0 -use_cmp=0' }}
+          LIMIT: ${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '-max_total_time=600' || '-seed=1 -runs=200000 -entropic=0 -use_cmp=0' }}
         run: |
           mkdir -p build/fuzz/broken
           for reader in package texture model picture; do
