@@ -10,7 +10,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, faster-ci]
+    branches: [main]
     # nothing here can change a build; don't add *.png, the tests compare against some
     paths-ignore: &docs ["**.md", "docs/**", LICENSE]
   pull_request:
@@ -24,7 +24,7 @@ permissions:
 
 concurrency:
   # the event is here so that the nightly run doesn't hold up a push to main
-  group: timing-${{ github.event_name }}-${{ github.ref }}
+  group: tests-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
@@ -37,7 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        preset: ${{ fromJSON(true && '["dev"]' || '["dev", "sanitize"]') }}
+        preset: ${{ fromJSON(github.event_name == 'pull_request' && '["dev"]' || '["dev", "sanitize"]') }}
     runs-on: ubuntu-latest
     container: ubuntu:24.04
     env:
@@ -47,9 +47,11 @@ jobs:
       CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_MAXSIZE: 1G
+      # glslang builds with a precompiled header, which ccache only accepts with these
+      CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - name: Install what checkout and the cache need
-        run: sed -i "s/archive.ubuntu/azure.archive.ubuntu/" /etc/apt/sources.list.d/ubuntu.sources && apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd unzip
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd unzip
 
       - uses: actions/checkout@v7
 
@@ -83,8 +85,7 @@ jobs:
           mkdir -p build/cef build/${{ matrix.preset }}
           ln -s ../cef build/${{ matrix.preset }}/cef
           ccache --zero-stats
-          # ccache can't reuse files built with a precompiled header, as glslang's are
-          cmake --preset ${{ matrix.preset }} -G Ninja -Wno-dev -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+          cmake --preset ${{ matrix.preset }} -G Ninja -Wno-dev
           cmake --build --preset ${{ matrix.preset }}
 
       # also after a failed or cancelled build, so the next run doesn't start over
@@ -92,7 +93,7 @@ jobs:
         id: compiled
         if: always()
         run: |
-          ccache --show-stats -vv
+          ccache --show-stats
           echo "files=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
 
       # a few files compile faster than a new copy of the cache is worth
