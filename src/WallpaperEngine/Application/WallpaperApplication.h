@@ -130,7 +130,7 @@ public:
 
     /**
      * Every web wallpaper in the library roots (lwe wallpapers + Steam workshop),
-     * cached by setupBrowser. CEF scheme registration is immutable after the helper's
+     * cached by setupBrowser, and those shown from elsewhere. CEF scheme registration is immutable after the helper's
      * CefInitialize, so the whole universe must travel in the spawn config for
      * hot-swapped web wallpapers to resolve. The enumeration itself touches no CEF.
      */
@@ -293,7 +293,10 @@ private:
     bool selectNextCandidate (ActivePlaylist& playlist, std::size_t& outOrderIndex);
     bool preflightWallpaper (const std::string& path);
     std::vector<std::size_t> buildPlaylistOrder (const ApplicationContext::PlaylistDefinition& definition);
-    void ensureBrowserForProject (const Project& project);
+    /** Gives a web wallpaper the helper that draws it and the id it is served under */
+    void ensureBrowserForProject (Project& project);
+    /** @return the id the web wallpaper in this folder is served under */
+    std::string registerWebWallpaper (const std::filesystem::path& folder);
     void ensureAudioForProject (const Project& project);
     /** Whether the loop should rest: something is fullscreen, or every screen is paused and shows its last frame */
     [[nodiscard]] bool pauseWanted () const;
