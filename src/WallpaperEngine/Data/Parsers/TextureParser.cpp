@@ -41,7 +41,7 @@ TextureUniquePtr TextureParser::parse (const BinaryReader& file) {
 	}
 
 	for (uint32_t mipmap = 0; mipmap < mipmapCount; mipmap++) {
-	    mipmaps.emplace_back (parseMipmap (file, *result, image, mipmap, budget));
+	    mipmaps.emplace_back (parseMipmap (file, *result, budget));
 	}
 
 	result->images.emplace (image, mipmaps);
@@ -137,11 +137,10 @@ static void validateRawPixelBytes (const Mipmap& mipmap, const Texture& header) 
 }
 
 MipmapSharedPtr TextureParser::parseMipmap (
-    const BinaryReader& file, const Texture& header, uint32_t imageIndex, uint32_t mipIndex, uint64_t& budget
+    const BinaryReader& file, const Texture& header, uint64_t& budget
 ) {
     auto result = std::make_shared<Mipmap> ();
 
-    // Raw GL has ordinary mip records. Only embedded files carry the editor metadata.
     const bool rawGL = header.containerVersion == ContainerVersion_TEXB0004 && header.freeImageFormat == FIF_UNKNOWN;
     if (header.containerVersion == ContainerVersion_TEXB0004 && !rawGL) {
 	// some integers that we can ignore as they only seem to affect
@@ -157,11 +156,6 @@ MipmapSharedPtr TextureParser::parseMipmap (
 
     result->width = file.nextUInt32 ();
     result->height = file.nextUInt32 ();
-    if (rawGL && imageIndex == 0 && mipIndex == 0) {
-	// Some writers leave the first dimensions zero. Validate against the upload size.
-	result->width = header.textureWidth;
-	result->height = header.textureHeight;
-    }
 
     if (header.containerVersion == ContainerVersion_TEXB0004 || header.containerVersion == ContainerVersion_TEXB0003
 	|| header.containerVersion == ContainerVersion_TEXB0002) {
