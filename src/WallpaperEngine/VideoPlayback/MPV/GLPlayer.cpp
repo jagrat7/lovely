@@ -7,11 +7,19 @@
 #include <cstdlib>
 #include <cstring>
 #include <format>
+#include <fstream>
 #include <mpv/render_gl.h>
 #include <mpv/stream_cb.h>
 #include <thread>
 
 using namespace WallpaperEngine::VideoPlayback::MPV;
+
+static bool isGifFile (const std::filesystem::path& path) {
+    std::ifstream file (path, std::ios::binary);
+    char header[6] = {};
+    return file.read (header, sizeof (header))
+	&& (std::memcmp (header, "GIF87a", 6) == 0 || std::memcmp (header, "GIF89a", 6) == 0);
+}
 
 // LWE_MPV_REALSYNC restores mpv's real ARB_sync entry points and direct rendering
 static bool useRealMpvSync () {
@@ -236,10 +244,22 @@ void GLPlayer::render () const {
 	if (!this->m_opened || (mpv_render_context_update (this->m_renderContext) & MPV_RENDER_UPDATE_FRAME) == 0) {
 	    return;
 	}
+	if (this->m_cudaInteropLoaded) {
+	    char* active = mpv_get_property_string (this->m_handle, "hwdec-current");
+	    const bool software = active != nullptr && std::string_view (active) == "no";
+	    mpv_free (active);
+	    if (software) {
+		this->releaseHardwareDecode ();
+		return;
+	    }
+	}
 	this->m_awaitingFrame = false;
 	this->m_hasPicture = true;
 	// or the video would loop to where it went on, not to its start
 	mpv_set_property_string (this->m_handle, "start", "none");
+    } else if (this->m_cudaInteropLoaded && this->m_decoder == "no") {
+	this->releaseHardwareDecode ();
+	return;
     }
 
     // render the next
@@ -361,7 +381,7 @@ void GLPlayer::init () {
     // off whenever the stubs are active; both flip together on LWE_MPV_REALSYNC
     mpv_set_option_string (this->m_handle, "vd-lavc-dr", useRealMpvSync () ? "auto" : "no");
 
-    std::string hwdec = Application::Config::get ().hwdec.value;
+    std::string hwdec = this->m_noHardwareDecode ? "no" : Application::Config::get ().hwdec.value;
 
     if (hwdec == "auto") {
 	// Both of FFmpeg's ways into NVDEC decode the same pictures. For "cuda" mpv doesn't allocate a set of them that
@@ -375,6 +395,7 @@ void GLPlayer::init () {
     // By default mpv prepares for every decoder there is. That starts CUDA on any computer that has it, even to decode
     // on the CPU, and for NVDEC it starts it twice: NVIDIA's VA-API driver uses it too. Each time takes 160 MB.
     const bool nvdec = hwdec == "cuda,nvdec" || hwdec == "cuda" || hwdec == "nvdec";
+    this->m_cudaInteropLoaded = nvdec;
     if (hwdec == "no" || hwdec == "vaapi" || nvdec) {
 	mpv_set_option_string (this->m_handle, "gpu-hwdec-interop", nvdec ? "cuda" : hwdec.c_str ());
     }
@@ -424,7 +445,10 @@ void GLPlayer::init () {
     mpv_set_property_string (this->m_handle, "pause", this->m_paused ? "yes" : "no");
 }
 
-void GLPlayer::setSource (const std::filesystem::path& file) { this->m_file = file; }
+void GLPlayer::setSource (const std::filesystem::path& file) {
+    this->m_file = file;
+    this->m_noHardwareDecode = isGifFile (file);
+}
 
 void GLPlayer::setSource (MemoryStreamProtocolUniquePtr source) { this->m_stream = std::move (source); }
 
@@ -464,6 +488,13 @@ void GLPlayer::play () {
     }
 }
 
+void GLPlayer::releaseHardwareDecode () const {
+    this->m_noHardwareDecode = true;
+    auto* self = const_cast<GLPlayer*> (this);
+    self->stop ();
+    self->play ();
+}
+
 void GLPlayer::stop () {
     // clean up mpv and get it ready to start again at some point, where it was
     if (this->m_handle && !this->m_awaitingFrame) {
@@ -479,6 +510,8 @@ void GLPlayer::stop () {
 	mpv_terminate_destroy (this->m_handle);
 	this->m_handle = nullptr;
     }
+
+    this->m_cudaInteropLoaded = false;
 }
 
 extern "C" GLPlayer* lweCreatePlayer (

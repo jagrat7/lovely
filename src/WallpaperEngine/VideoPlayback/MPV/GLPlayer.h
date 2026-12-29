@@ -78,6 +78,7 @@ private:
     void setSource (MemoryStreamProtocolUniquePtr source);
     void setSource (const std::filesystem::path& file);
     void stop ();
+    void releaseHardwareDecode () const;
 
 protected:
     bool m_doWeOwnFramebuffer;
@@ -86,8 +87,8 @@ protected:
     mutable int64_t m_width;
     mutable int64_t m_height;
     mutable bool m_hasPicture = false;
-    mpv_handle* m_handle = nullptr;
-    mpv_render_context* m_renderContext = nullptr;
+    mutable mpv_handle* m_handle = nullptr;
+    mutable mpv_render_context* m_renderContext = nullptr;
     double m_volume = 0.0f;
     double m_speed = 1.0;
     bool m_muted = false;
@@ -98,11 +99,13 @@ protected:
     uint32_t m_usageCount = 0;
     mutable std::string m_decoder;
     /** Where the video goes on when it plays again, in seconds */
-    double m_position = 0.0;
+    mutable double m_position = 0.0;
     /** Whether it started and has no frame yet: drawing now would replace the last picture with black */
     mutable bool m_awaitingFrame = false;
     /** Whether its size is known since it started */
     mutable bool m_opened = false;
+    mutable bool m_cudaInteropLoaded = false;
+    mutable bool m_noHardwareDecode = false;
 };
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;

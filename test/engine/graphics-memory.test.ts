@@ -50,6 +50,21 @@ test.skipIf(!existsSync("/proc/driver/nvidia/version") || !existsSync(`${VENDORS
   },
 );
 
+test.skipIf(!existsSync("/proc/driver/nvidia/version") || !existsSync(`${VENDORS}/10_nvidia.json`))(
+  "NVIDIA: a GIF video wallpaper does not start a CUDA context",
+  async () => {
+    const env = { LIBGL_ALWAYS_SOFTWARE: "0", LIBVA_DRIVER_NAME: "nvidia", __EGL_VENDOR_LIBRARY_FILENAMES: `${VENDORS}/10_nvidia.json` };
+    const stage = await Stage.open("pixels", { env });
+    try {
+      await stage.send("show", { id: "gif" });
+      await stage.more(30);
+      expect(nvidia(stage.pid)).toBe(0);
+    } finally {
+      await stage.close();
+    }
+  },
+);
+
 const AMD_DRIVER = "/sys/bus/pci/drivers/amdgpu";
 const amdCard = existsSync(AMD_DRIVER)
   ? readdirSync(AMD_DRIVER)
