@@ -396,8 +396,7 @@ void CTexture::createGL () {
 		const float factor = std::max (1.0f, ssfactor);
 		this->m_videoCap = { static_cast<int> (std::ceil (screen.x * factor)),
 				     static_cast<int> (std::ceil (screen.y * factor)) };
-		if (initialW > 0 && initialH > 0
-		    && (this->m_videoCap.x < initialW || this->m_videoCap.y < initialH)) {
+		if (initialW > 0 && initialH > 0 && (this->m_videoCap.x < initialW || this->m_videoCap.y < initialH)) {
 		    const double sx = static_cast<double> (this->m_videoCap.x) / static_cast<double> (initialW);
 		    const double sy = static_cast<double> (this->m_videoCap.y) / static_cast<double> (initialH);
 		    const double scale = std::min (1.0, std::max (sx, sy));

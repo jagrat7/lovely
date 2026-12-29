@@ -61,7 +61,9 @@ public:
     virtual void setSpeed (double speed);
     virtual void setPaused ();
     virtual void clearPaused ();
+    /** The size it is shown at, which its picture needs no more than; 0 for its own size */
     virtual void setTargetCap (int64_t width, int64_t height);
+    /** Lets the decoder shrink the video, which it can only do when the size is known before it starts */
     virtual void setKnownSourceSize (int64_t width, int64_t height);
 
     virtual void render () const;
@@ -80,6 +82,8 @@ private:
     void setSource (MemoryStreamProtocolUniquePtr source);
     void setSource (const std::filesystem::path& file);
     void stop ();
+    [[nodiscard]] bool decodesOnProcessor () const;
+    /** Starts again without CUDA, which takes 160 MB and can't decode this video */
     void releaseHardwareDecode () const;
 
 protected:

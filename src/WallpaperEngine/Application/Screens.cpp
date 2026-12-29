@@ -869,10 +869,9 @@ bool Screens::anyTransition () const {
 }
 
 bool Screens::allHeld (const std::map<std::string, Render::Drivers::Output::OutputViewport*>& outputs) const {
-    return !outputs.empty ()
-	&& std::ranges::none_of (outputs | std::views::keys, [this] (const auto& output) {
-	       return this->needsFrame (output);
-	   });
+    return !outputs.empty () && std::ranges::none_of (outputs | std::views::keys, [this] (const auto& output) {
+	return this->needsFrame (output);
+    });
 }
 
 nlohmann::json Screens::status () const {
@@ -970,7 +969,8 @@ std::map<std::string, Screens::Saved> Screens::restore (
     for (const auto& [name, screen] : this->m_screens) {
 	// a file from before `screens` speaks for all of them, else a screen that is new here starts empty
 	if (screen.span
-	    || (this->m_context.settings.general.everyScreen && state.contains ("screens") && !screens.contains (name))) {
+	    || (this->m_context.settings.general.everyScreen && state.contains ("screens")
+		&& !screens.contains (name))) {
 	    continue;
 	}
 

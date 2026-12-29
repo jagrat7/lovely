@@ -733,8 +733,11 @@ void CImage::setup () {
 				continue;
 			    }
 
-			    this->m_swapCommands.push_back (SwapCommand {
-				.beforePass = this->m_passes.size (), .first = first->second, .second = second->second });
+			    this->m_swapCommands.push_back (
+				SwapCommand { .beforePass = this->m_passes.size (),
+					      .first = first->second,
+					      .second = second->second }
+			    );
 			    continue;
 			}
 
@@ -764,7 +767,8 @@ void CImage::setup () {
 				: std::optional<std::reference_wrapper<std::string>> (std::nullopt);
 
 			    this->m_passes.push_back (new CPass (
-				*this, fboProvider, *pass, override, this->bindsFor (**curEffect, cur->combos), target, true
+				*this, fboProvider, *pass, override, this->bindsFor (**curEffect, cur->combos), target,
+				true
 			    ));
 			}
 
@@ -1328,8 +1332,7 @@ void CImage::uploadGeometryBuffers (const glm::vec2& size, const GLfloat z) {
     upload (this->m_copySpacePosition, copySpacePosition, this->m_uploadedCopyPosition);
     upload (this->m_texcoordCopy, texcoordCopy, this->m_uploadedCopyTexcoord);
 
-    this->m_sceneCenter
-	= glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, z);
+    this->m_sceneCenter = glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, z);
     this->m_modelViewProjectionCopy = this->getImage ().model->passthrough
 	? this->m_modelViewProjectionScreen
 	: glm::ortho<float> (0.0, size.x, 0.0, size.y);
@@ -1486,9 +1489,8 @@ glm::mat4 CImage::buildScreenViewProjection () const {
 void CImage::updateScreenSpacePosition () {
     const ResolvedTransform transform = this->updateGeometryBuffers ();
 
-    const glm::mat4 rotModel = this->m_isShape
-	? glm::mat4 (1.0f)
-	: EngineUniforms::rotationAbout (this->m_sceneCenter, transform.rotation);
+    const glm::mat4 rotModel
+	= this->m_isShape ? glm::mat4 (1.0f) : EngineUniforms::rotationAbout (this->m_sceneCenter, transform.rotation);
 
     glm::mat4 mvp = this->buildScreenViewProjection ();
 

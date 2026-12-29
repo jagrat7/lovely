@@ -438,8 +438,9 @@ void CScene::queueAnimation (DynamicValue& value, CObject& object) {
 
     // An object registers its own properties, and createObject queues the same ones again.
     // Twice the entry would run its events twice.
-    if (std::ranges::any_of (this->m_animatedProperties, [&value] (const auto& entry) { return entry.value == &value; }
-	)) {
+    if (std::ranges::any_of (this->m_animatedProperties, [&value] (const auto& entry) {
+	    return entry.value == &value;
+	})) {
 	return;
     }
 
@@ -1429,9 +1430,7 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	);
     }
 
-    glClear (
-	GL_COLOR_BUFFER_BIT | (this->m_sceneFBO->getDepthbuffer () != GL_NONE ? GL_DEPTH_BUFFER_BIT : 0)
-    );
+    glClear (GL_COLOR_BUFFER_BIT | (this->m_sceneFBO->getDepthbuffer () != GL_NONE ? GL_DEPTH_BUFFER_BIT : 0));
 
     this->updateLights ();
 
@@ -1521,9 +1520,7 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	glColorMask (true, true, true, true);
 	glDepthMask (true);
 	glClearColor (0.0f, 0.0f, 0.0f, 0.0f);
-	glClear (
-	    GL_COLOR_BUFFER_BIT | (target->getDepthbuffer () != GL_NONE ? GL_DEPTH_BUFFER_BIT : 0)
-	);
+	glClear (GL_COLOR_BUFFER_BIT | (target->getDepthbuffer () != GL_NONE ? GL_DEPTH_BUFFER_BIT : 0));
 	glClearColor (previousClearColor[0], previousClearColor[1], previousClearColor[2], previousClearColor[3]);
 
 	if (composition->copiesCompositionBackground () && source != nullptr && source != target) {

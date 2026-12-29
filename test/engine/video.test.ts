@@ -140,7 +140,7 @@ const stripeContrast = (picture: Buffer): number => {
 
 test("a video sized to its screen stays sharp under zoom, spans, and a bigger screen", async () => {
   const stripes = fileURLToPath(new URL("./videos/stripes.mp4", import.meta.url));
-  const sharp = (screen: typeof ONE) =>
+  const sharp = (screen: (typeof SCREENS)[number]) =>
     until(`${screen} to show sharp stripes`, () => {
       const c = stripeContrast(engine.screenshot(screen));
       return c > 180 ? c : undefined;

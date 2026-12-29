@@ -501,7 +501,7 @@ void CPass::bindTextureOverrides (uint32_t currentTexture, std::shared_ptr<const
 	    texture0 = expectedTexture;
 	} else if (index < EngineUniforms::RESOLUTION_SLOTS) {
 	    this->m_slotResolutions[index] = expectedTexture != nullptr ? *expectedTexture->getResolution ()
-									  : EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
+									: EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
 	}
     }
 }
@@ -1377,7 +1377,8 @@ void CPass::setupTextureUniforms () {
 	this->addUniform ("g_Texture" + std::to_string (unit), unit);
     }
     this->addUniform ("g_TextureReductionScale", 1.0f);
-    this->m_texture0Resolution = texture != nullptr ? *texture->getResolution () : EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
+    this->m_texture0Resolution
+	= texture != nullptr ? *texture->getResolution () : EngineUniforms::EMPTY_TEXTURE_RESOLUTION;
     this->addUniform ("g_Texture0Resolution", &this->m_texture0Resolution);
 
     bool resolved[EngineUniforms::RESOLUTION_SLOTS] = { true };
@@ -1425,7 +1426,7 @@ void CPass::refreshTextureTexels () {
     for (int slot = 0; slot < EngineUniforms::RESOLUTION_SLOTS; slot++) {
 	this->m_textureTexels[slot] = EngineUniforms::texel (
 	    this->m_textureResolutions[slot] != nullptr ? *this->m_textureResolutions[slot]
-							 : EngineUniforms::EMPTY_TEXTURE_RESOLUTION
+							: EngineUniforms::EMPTY_TEXTURE_RESOLUTION
 	);
     }
 }

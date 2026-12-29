@@ -62,12 +62,6 @@ void CVideo::renderFrame (const glm::ivec4& viewport) {
 	}
     }
 
-    if ((this->getState ().getClampingMode () & TextureFlags_NoInterpolation) == 0
-	&& this->m_passCap.x > 0 && this->m_passCap.y > 0
-	&& this->getContext ().getDriver ().getPassCounter () != this->m_capPass) {
-	this->m_player->setTargetCap (this->m_passCap.x, this->m_passCap.y);
-    }
-
     this->m_player->render ();
 }
 
@@ -76,12 +70,22 @@ void CVideo::notePresentedSize (const glm::ivec2& size) {
 	return;
     }
 
-    const uint32_t pass = this->getContext ().getDriver ().getPassCounter ();
-    if (pass != this->m_capPass) {
-	this->m_capPass = pass;
-	this->m_passCap = size;
-    } else {
-	this->m_passCap = glm::max (this->m_passCap, size);
+    // Screens draw at their own rates, so one that shows it larger can be missing for a few frames. It grows at once
+    // and only shrinks when no screen needed the size for a while.
+    constexpr std::chrono::seconds SHRINKS_AFTER { 2 };
+    const auto now = std::chrono::steady_clock::now ();
+    const auto before = this->m_shownSize;
+    this->m_recentSize = glm::max (this->m_recentSize, size);
+    this->m_shownSize = glm::max (this->m_shownSize, size);
+
+    if (now - this->m_recentSince >= SHRINKS_AFTER) {
+	this->m_shownSize = this->m_recentSize;
+	this->m_recentSize = size;
+	this->m_recentSince = now;
+    }
+
+    if (this->m_shownSize != before) {
+	this->m_player->setTargetCap (this->m_shownSize.x, this->m_shownSize.y);
     }
 }
 

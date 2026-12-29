@@ -83,9 +83,7 @@ void CFBO::createGL (const uint32_t textureWidth, const uint32_t textureHeight) 
     // bind the new texture to set settings on it
     glBindTexture (GL_TEXTURE_2D, this->m_texture);
     const auto [internalFormat, pixelFormat, pixelType] = storageFor (format);
-    glTexImage2D (
-	GL_TEXTURE_2D, 0, internalFormat, textureWidth, textureHeight, 0, pixelFormat, pixelType, nullptr
-    );
+    glTexImage2D (GL_TEXTURE_2D, 0, internalFormat, textureWidth, textureHeight, 0, pixelFormat, pixelType, nullptr);
     // three-channel targets get an alpha channel for storage only; they sample opaque like Direct3D's RGB formats
     if (format == TextureFormat_RGB888 || format == TextureFormat_RGB565 || format == TextureFormat_RGB161616f) {
 	glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, GL_ONE);

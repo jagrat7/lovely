@@ -81,8 +81,7 @@ struct Look {
      * The settings of this show; what the args leave out is as launched.
      * `path` is empty for a plain color, which the args name.
      */
-    [[nodiscard]] static Look
-    shown (const Look& launch, const std::filesystem::path& path, const nlohmann::json& args);
+    [[nodiscard]] static Look shown (const Look& launch, const std::filesystem::path& path, const nlohmann::json& args);
 };
 
 /** A wallpaper in memory. Screens showing the same thing share one. */

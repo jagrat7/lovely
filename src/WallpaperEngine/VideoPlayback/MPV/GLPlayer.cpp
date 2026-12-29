@@ -23,8 +23,7 @@ targetSize (const int64_t videoW, const int64_t videoH, const int64_t capW, cons
     const double sx = static_cast<double> (capW) / static_cast<double> (videoW);
     const double sy = static_cast<double> (capH) / static_cast<double> (videoH);
     const double scale = std::min (1.0, std::max (sx, sy));
-    return { std::max<int64_t> (1, std::lround (videoW * scale)),
-	     std::max<int64_t> (1, std::lround (videoH * scale)) };
+    return { std::max<int64_t> (1, std::lround (videoW * scale)), std::max<int64_t> (1, std::lround (videoH * scale)) };
 }
 
 static bool isGifFile (const std::filesystem::path& path) {
@@ -189,6 +188,8 @@ void GLPlayer::setTargetCap (const int64_t width, const int64_t height) {
 	&& (this->m_targetCapWidth == 0 || this->m_targetCapHeight == 0
 	    || this->m_targetCapWidth > this->m_cuvidResizeWidth
 	    || this->m_targetCapHeight > this->m_cuvidResizeHeight)) {
+	// at its full size from now on: one that keeps growing would start again and again
+	this->m_knownSourceWidth = this->m_knownSourceHeight = 0;
 	this->stop ();
 	this->play ();
     }
@@ -268,25 +269,21 @@ void GLPlayer::render () const {
 	if (!this->m_opened || (mpv_render_context_update (this->m_renderContext) & MPV_RENDER_UPDATE_FRAME) == 0) {
 	    return;
 	}
-	if (this->m_cudaInteropLoaded) {
-	    char* active = mpv_get_property_string (this->m_handle, "hwdec-current");
-	    const bool software = active != nullptr && std::string_view (active) == "no";
-	    mpv_free (active);
-	    if (software) {
-		this->releaseHardwareDecode ();
-		return;
-	    }
+	if (this->m_cudaInteropLoaded && this->decodesOnProcessor ()) {
+	    this->releaseHardwareDecode ();
+	    return;
 	}
 	this->m_awaitingFrame = false;
 	this->m_hasPicture = true;
 	// or the video would loop to where it went on, not to its start
 	mpv_set_property_string (this->m_handle, "start", "none");
-    } else if (this->m_cudaInteropLoaded && this->m_decoder == "no") {
+    } else if (this->m_cudaInteropLoaded && this->m_decoder == "no" && this->decodesOnProcessor ()) {
 	this->releaseHardwareDecode ();
 	return;
     }
 
-    const auto [texW, texH] = targetSize (this->m_width, this->m_height, this->m_targetCapWidth, this->m_targetCapHeight);
+    const auto [texW, texH]
+	= targetSize (this->m_width, this->m_height, this->m_targetCapWidth, this->m_targetCapHeight);
     if (texW <= 0 || texH <= 0) {
 	return;
     }
@@ -541,6 +538,14 @@ void GLPlayer::play () {
 	    sLog.exception ("Cannot load video texture to play");
 	}
     }
+}
+
+bool GLPlayer::decodesOnProcessor () const {
+    // asked now, as the last event about it can be from before the decoder was ready
+    char* active = mpv_get_property_string (this->m_handle, "hwdec-current");
+    const bool software = active != nullptr && std::string_view (active) == "no";
+    mpv_free (active);
+    return software;
 }
 
 void GLPlayer::releaseHardwareDecode () const {
