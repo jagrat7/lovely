@@ -551,10 +551,18 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Objects/CModel.h
     src/WallpaperEngine/Render/Objects/CLight.cpp
     src/WallpaperEngine/Render/Objects/CModel.cpp
+    src/WallpaperEngine/Render/Objects/CPath.h
+    src/WallpaperEngine/Render/Objects/CPath.cpp
+    src/WallpaperEngine/Render/Objects/ParticlePath.h
+    src/WallpaperEngine/Render/Objects/PathCurve.h
+    src/WallpaperEngine/Render/Objects/PathCurve.cpp
+    src/WallpaperEngine/Render/Objects/PathStrip.h
+    src/WallpaperEngine/Render/Objects/PathStrip.cpp
     src/WallpaperEngine/Render/Objects/CSound.h
     src/WallpaperEngine/Render/Objects/CSound.cpp
     src/WallpaperEngine/Render/Objects/CParticle.h
     src/WallpaperEngine/Render/Objects/CParticle.cpp
+    src/WallpaperEngine/Render/Objects/CParticleElements.cpp
     src/WallpaperEngine/Render/Utils/WorkPool.cpp
     src/WallpaperEngine/Render/Objects/CText.h
     src/WallpaperEngine/Render/Fonts/BuiltInFont.c
@@ -708,6 +716,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/CoverColors.cpp
         src/WallpaperEngine/Testing/Cases/CurlNoise.cpp
         src/WallpaperEngine/Testing/Cases/Fonts.cpp
+        src/WallpaperEngine/Testing/Cases/ParticlePath.cpp
         src/WallpaperEngine/Testing/Cases/CssHexColors.cpp
         src/WallpaperEngine/Testing/Cases/BinaryParserHardening.cpp
         src/WallpaperEngine/Testing/Cases/PuppetMotion.cpp
@@ -750,6 +759,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/StereoSpectrum.cpp
         src/WallpaperEngine/Testing/Cases/SharedFonts.cpp
         src/WallpaperEngine/Testing/Cases/CameraShake.cpp
+        src/WallpaperEngine/Testing/Cases/PathCurve.cpp
         src/WallpaperEngine/Testing/Cases/TextLayout.cpp
         src/WallpaperEngine/Testing/Cases/PictureFile.cpp)
 endif()

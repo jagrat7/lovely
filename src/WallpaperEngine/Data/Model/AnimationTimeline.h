@@ -6,8 +6,8 @@
 
 namespace WallpaperEngine::Data::Model {
 
+/** A key's handle: x in halves of the gap to the key it points at, y in the value's own unit. Both 0 when off. */
 struct AnimationTangent {
-    bool enabled = false;
     float x = 0.0f;
     float y = 0.0f;
 };
@@ -17,6 +17,8 @@ struct AnimationKeyframe {
     float value = 0.0f;
     AnimationTangent back;
     AnimationTangent front;
+    /** The value before this key holds until it, instead of moving towards it */
+    bool step = false;
 };
 
 enum class AnimationMode {

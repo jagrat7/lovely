@@ -3,6 +3,7 @@
 #include "WallpaperEngine/Render/Objects/CLight.h"
 #include "WallpaperEngine/Render/Objects/CModel.h"
 #include "WallpaperEngine/Render/Objects/CParticle.h"
+#include "WallpaperEngine/Render/Objects/CPath.h"
 #include "WallpaperEngine/Render/Objects/CSound.h"
 #include "WallpaperEngine/Render/Objects/CText.h"
 #include "WallpaperEngine/Render/Objects/Effects/EngineUniforms.h"
@@ -1038,31 +1039,13 @@ void CScene::updateLights () {
 	if (!light->groupVisible->value->getBool () || !this->groupAncestorsVisible (*light)) {
 	    continue;
 	}
-	glm::vec3 origin = light->origin->value->getVec3 ();
-	glm::vec3 angles = light->groupAngles->value->getVec3 ();
-
-	std::optional<int> parentId = light->parent;
-	for (int depth = 0; parentId.has_value () && depth < 8; depth++) {
-	    const auto parent
-		= std::ranges::find_if (this->getScene ().objects, [&] (const auto& o) { return o->id == *parentId; });
-	    if (parent == this->getScene ().objects.end ()) {
-		break;
-	    }
-	    const glm::vec3 pOrigin = (*parent)->origin->value->getVec3 ();
-	    const float pAngle = (*parent)->groupAngles->value->getVec3 ().z;
-	    const float c = std::cos (pAngle), s = std::sin (pAngle);
-	    origin = { pOrigin.x + origin.x * c - origin.y * s, pOrigin.y + origin.x * s + origin.y * c,
-		       pOrigin.z + origin.z };
-	    angles.z += pAngle;
-	    parentId = (*parent)->parent;
+	const auto* layer = dynamic_cast<const Objects::CLight*> (this->getObject (light->id));
+	if (layer == nullptr) {
+	    continue;
 	}
-
-	const glm::vec3 position = { origin.x - sceneW / 2.0f, sceneH / 2.0f - origin.y, origin.z };
-
-	glm::mat4 rot (1.0f);
-	rot = glm::rotate (rot, angles.z, glm::vec3 (0, 0, 1));
-	rot = glm::rotate (rot, angles.y, glm::vec3 (0, 1, 0));
-	rot = glm::rotate (rot, angles.x, glm::vec3 (1, 0, 0));
+	const auto place = layer->getTransform ();
+	const glm::vec3 position = { place.origin.x - sceneW / 2.0f, sceneH / 2.0f - place.origin.y, place.origin.z };
+	const glm::mat4 rot (place.rotation);
 	glm::vec3 travel = glm::normalize (glm::vec3 (rot * glm::vec4 (1.0f, 0.0f, 0.0f, 0.0f)));
 	travel.y = -travel.y;
 
@@ -1125,6 +1108,8 @@ Render::CObject* CScene::dispatchObjectType (const Object& object) {
 
     if (object.is<Image> ()) {
 	renderObject = new Objects::CImage (*this, *object.as<Image> ());
+    } else if (object.is<Path> ()) {
+	renderObject = new Objects::CPath (*this, *object.as<Path> ());
     } else if (object.is<Sound> ()) {
 	renderObject = new Objects::CSound (*this, *object.as<Sound> ());
     } else if (object.is<Text> ()) {
@@ -1363,6 +1348,12 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
     }
     this->tickAnimations ();
 
+    // Works the curves out here, as particle systems that use the same one may run side by side
+    for (const auto* object : this->m_objectsByRenderOrder) {
+	if (const auto* path = dynamic_cast<const Objects::CPath*> (object)) {
+	    (void) path->getCurve ();
+	}
+    }
     this->simulateParticles ();
 
     // camera shake pans the view before anything reads it this frame

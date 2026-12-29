@@ -1,4 +1,5 @@
 #include "CModel.h"
+#include "Effects/EngineUniforms.h"
 #include "PuppetModel.h"
 
 #include "WallpaperEngine/Data/Builders/UserSettingBuilder.h"
@@ -379,17 +380,14 @@ void CModel::updateMatrices () {
     const auto& cam = this->getScene ().getCamera ();
     const float sceneW = cam.getWidth ();
     const float sceneH = cam.getHeight ();
+    const auto place = getTransform ();
+    const glm::mat3 rotation = m_model.anglesAnimation == nullptr
+	? place.rotation
+	: Effects::EngineUniforms::layerRotation (this->effectiveAngles ());
 
     if (!cam.isOrthogonal ()) {
-	const glm::vec3 rawOrigin = m_model.origin->value->getVec3 ();
-	const glm::vec3 rawAngles = this->effectiveAngles ();
-	const glm::vec3 rawScale = m_model.scale->value->getVec3 ();
-
-	m_modelMatrix = glm::translate (glm::mat4 (1.0f), rawOrigin);
-	m_modelMatrix = glm::rotate (m_modelMatrix, rawAngles.z, glm::vec3 (0, 0, 1));
-	m_modelMatrix = glm::rotate (m_modelMatrix, rawAngles.y, glm::vec3 (0, 1, 0));
-	m_modelMatrix = glm::rotate (m_modelMatrix, rawAngles.x, glm::vec3 (1, 0, 0));
-	m_modelMatrix = glm::scale (m_modelMatrix, rawScale);
+	m_modelMatrix = glm::translate (glm::mat4 (1.0f), place.origin) * glm::mat4 (rotation);
+	m_modelMatrix = glm::scale (m_modelMatrix, place.scale);
 
 	m_viewProjectionMatrix = cam.getProjection () * cam.getLookAt ();
 	m_eyePosition = cam.getEye () + cam.getShakeOffset ();
@@ -409,19 +407,10 @@ void CModel::updateMatrices () {
 	return;
     }
 
-    glm::vec3 origin = m_model.origin->value->getVec3 ();
-    origin.x -= sceneW / 2.0f;
-    origin.y = sceneH / 2.0f - origin.y;
-
-    const glm::vec3 angles = this->effectiveAngles ();
-    const glm::vec3 scale = m_model.scale->value->getVec3 ();
-
-    m_modelMatrix = glm::translate (glm::mat4 (1.0f), origin);
-    // Negate X and Z rotations to account for the Y-flipped coordinate system (CParticle convention)
-    m_modelMatrix = glm::rotate (m_modelMatrix, -angles.z, glm::vec3 (0, 0, 1));
-    m_modelMatrix = glm::rotate (m_modelMatrix, angles.y, glm::vec3 (0, 1, 0));
-    m_modelMatrix = glm::rotate (m_modelMatrix, -angles.x, glm::vec3 (1, 0, 0));
-    m_modelMatrix = glm::scale (m_modelMatrix, scale);
+    const glm::vec3 origin { place.origin.x - sceneW / 2.0f, sceneH / 2.0f - place.origin.y, place.origin.z };
+    m_modelMatrix = glm::translate (glm::mat4 (1.0f), origin)
+	* Effects::EngineUniforms::rotationAbout (glm::vec3 (0.0f), rotation);
+    m_modelMatrix = glm::scale (m_modelMatrix, place.scale);
     m_modelMatrix = glm::scale (m_modelMatrix, glm::vec3 (1.0f, -1.0f, 1.0f));
 
     if (m_model.perspective) {

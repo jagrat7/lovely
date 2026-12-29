@@ -4,8 +4,8 @@ namespace WallpaperEngine::Application {
 const char* engineHelpText () {
     return R"(Usage: lovely [options] [wallpaper]
 
-  Scene animation features: wraploop, layer-keyframes, animation-events
-  Web wallpaper features: local-web
+  Scene animation features: wraploop, layer-keyframes, animation-events, local-web, paths,
+                            particle-elements
 
   -h, --help                            Prints the help text and exits.
   --version                             Prints the engine's version and exits.

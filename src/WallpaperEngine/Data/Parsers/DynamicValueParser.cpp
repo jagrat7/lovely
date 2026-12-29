@@ -93,11 +93,14 @@ DynamicValueParser::parse (const json& data, const Properties& properties, bool 
 namespace {
 AnimationTangent parseTangent (const WallpaperEngine::Data::Parsers::json& data) {
     AnimationTangent tangent;
+    // Only `"enabled": false` turns off a handle that is there
     const auto enabledIt = data.optional ("enabled");
     const auto xIt = data.optional ("x");
     const auto yIt = data.optional ("y");
 
-    tangent.enabled = enabledIt.has_value () && enabledIt->is_boolean () && enabledIt->get<bool> ();
+    if (enabledIt.has_value () && enabledIt->is_boolean () && !enabledIt->get<bool> ()) {
+	return tangent;
+    }
     tangent.x = xIt.has_value () && xIt->is_number () ? xIt->get<float> () : 0.0f;
     tangent.y = yIt.has_value () && yIt->is_number () ? yIt->get<float> () : 0.0f;
 
@@ -124,6 +127,7 @@ std::vector<AnimationKeyframe> parseChannel (const WallpaperEngine::Data::Parser
 	keyframe.value = valueIt.has_value () && valueIt->is_number () ? valueIt->get<float> () : 0.0f;
 	keyframe.back = backIt.has_value () && backIt->is_object () ? parseTangent (*backIt) : AnimationTangent {};
 	keyframe.front = frontIt.has_value () && frontIt->is_object () ? parseTangent (*frontIt) : AnimationTangent {};
+	keyframe.step = cur.optional ("step", false);
 
 	keyframes.push_back (keyframe);
     }

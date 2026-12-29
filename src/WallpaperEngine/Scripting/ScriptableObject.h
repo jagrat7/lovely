@@ -23,6 +23,8 @@ public:
 
 protected:
     void registerProperty (const std::string& name, DynamicValue& value);
+    /** The settings of a layer that bends along a path, which pictures and texts share */
+    void registerPathDeform (const Data::Model::PathDeform& bend);
 
 private:
     std::map<std::string, PropertyEntry> m_properties;

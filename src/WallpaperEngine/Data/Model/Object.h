@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -12,6 +13,7 @@
 #include "Effect.h"
 #include "Material.h"
 #include "Model.h"
+#include "ParticleFields.h"
 #include "Types.h"
 #include "UserSetting.h"
 #include "WallpaperEngine/Data/Utils/TypeCaster.h"
@@ -22,6 +24,39 @@ class PuppetModel;
 }
 namespace WallpaperEngine::Data::Model {
 using namespace WallpaperEngine::Data::Utils;
+
+/** Keeps an object on the curve of a path layer (scene.json's pathsource, pathfollow, pathprogress, pathalign) */
+struct PathFollow {
+    /** The path layer's id */
+    int source;
+    UserSettingUniquePtr enabled;
+    UserSettingUniquePtr progress;
+    /** Turns the object to face along the path */
+    UserSettingUniquePtr align;
+};
+
+/** What becomes of a layer that bends along a path, as scene.json numbers it */
+enum class PathDeformMode { FixedLength = 0, Stretch = 1, Reveal = 2, Characters = 3, Words = 4 };
+
+/** Bends a picture or a text along the curve of a path layer (scene.json's pathdeform*) */
+struct PathDeform {
+    int source;
+    UserSettingUniquePtr enabled;
+    UserSettingUniquePtr mode;
+    UserSettingUniquePtr progress;
+    /** On an open path, stays on it from 0% and up to 100% instead of sliding in and out */
+    UserSettingUniquePtr stayAtStart;
+    UserSettingUniquePtr stayAtEnd;
+    /** Across the path and along it, in pixels; 0 = the layer's own height and width */
+    UserSettingUniquePtr width;
+    UserSettingUniquePtr length;
+    /** Softens the end of a layer that is being revealed, in pixels */
+    UserSettingUniquePtr feather;
+    /** Turns characters and words to face along the path */
+    UserSettingUniquePtr align;
+
+    [[nodiscard]] PathDeformMode getMode () const { return static_cast<PathDeformMode> (mode->value->getInt ()); }
+};
 
 struct ObjectData {
     int id;
@@ -34,6 +69,7 @@ struct ObjectData {
     UserSettingUniquePtr groupScale;
     UserSettingUniquePtr groupAngles;
     UserSettingUniquePtr groupVisible;
+    std::unique_ptr<PathFollow> pathFollow = nullptr;
 };
 
 /**
@@ -140,6 +176,8 @@ struct ImageData {
     /** The animation layers used in the puppet warp */
     std::vector<ImageAnimationLayerUniquePtr> animationLayers;
     bool perspective;
+    /** Shared with the text whose layer this is, if it is one */
+    std::shared_ptr<PathDeform> pathDeform = nullptr;
 };
 
 class Image : public Object, public ImageData {
@@ -147,6 +185,31 @@ public:
     explicit Image (ObjectData data, ImageData imageData) noexcept :
 	Object (std::move (data)), ImageData (std::move (imageData)) { };
     ~Image () override = default;
+};
+
+/** A curve for other layers to follow, bend along or send particles down. It draws nothing itself. */
+struct PathData {
+    struct Point {
+	/** 0 auto, 1 mirror, 2 independent, 3 corner */
+	int handles;
+	/** Relative to the layer, y up; the handles relative to the position */
+	UserSettingUniquePtr position;
+	UserSettingUniquePtr incoming;
+	UserSettingUniquePtr outgoing;
+	/** Names the point's properties, as in `point3_position` */
+	std::string id;
+    };
+    std::vector<Point> points;
+    bool closed;
+    /** 0 to 2 */
+    UserSettingUniquePtr quality;
+};
+
+class Path : public Object, public PathData {
+public:
+    explicit Path (ObjectData data, PathData pathData) noexcept :
+	Object (std::move (data)), PathData (std::move (pathData)) { };
+    ~Path () override = default;
 };
 
 struct SoundData {
@@ -176,37 +239,7 @@ struct ParticleControlPoint {
     bool lockToPointer;
     /** Mirror the parent system's control point at this index (child systems; -1 = none) */
     int parentControlPoint;
-};
-
-/**
- * Particle emitter configuration
- */
-struct ParticleEmitter {
-    int id;
-    std::string name;
-    glm::vec3 directions;
-    glm::vec3 distanceMin;
-    glm::vec3 distanceMax;
-    glm::vec3 origin;
-    glm::ivec3 sign;
-    uint32_t instantaneous;
-    float speedMin;
-    float speedMax;
-    float rate;
-    int controlPoint;
-    uint32_t flags;
-    float cone;
-    float delay;
-    float duration;
-    glm::vec2 audioProcessingBounds;
-    int audioProcessingExponent;
-    int audioProcessingFrequencyStart;
-    int audioProcessingFrequencyEnd;
-    int audioProcessingMode;
-    float minPeriodicDelay;
-    float maxPeriodicDelay;
-    float minPeriodicDuration;
-    float maxPeriodicDuration;
+    glm::vec3 angles;
 };
 
 /**
@@ -219,10 +252,11 @@ public:
 
 class ColorRandomInitializer : public ParticleInitializerBase {
 public:
-    ColorRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max) :
-	min (std::move (min)), max (std::move (max)) { }
+    ColorRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max, UserSettingUniquePtr exponent) :
+	min (std::move (min)), max (std::move (max)), exponent (std::move (exponent)) { }
     UserSettingUniquePtr min;
     UserSettingUniquePtr max;
+    UserSettingUniquePtr exponent;
 };
 
 class SizeRandomInitializer : public ParticleInitializerBase {
@@ -236,34 +270,38 @@ public:
 
 class AlphaRandomInitializer : public ParticleInitializerBase {
 public:
-    AlphaRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max) :
-	min (std::move (min)), max (std::move (max)) { }
+    AlphaRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max, UserSettingUniquePtr exponent) :
+	min (std::move (min)), max (std::move (max)), exponent (std::move (exponent)) { }
     UserSettingUniquePtr min;
     UserSettingUniquePtr max;
+    UserSettingUniquePtr exponent;
 };
 
 class LifetimeRandomInitializer : public ParticleInitializerBase {
 public:
-    LifetimeRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max) :
-	min (std::move (min)), max (std::move (max)) { }
+    LifetimeRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max, UserSettingUniquePtr exponent) :
+	min (std::move (min)), max (std::move (max)), exponent (std::move (exponent)) { }
     UserSettingUniquePtr min;
     UserSettingUniquePtr max;
+    UserSettingUniquePtr exponent;
 };
 
 class VelocityRandomInitializer : public ParticleInitializerBase {
 public:
-    VelocityRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max) :
-	min (std::move (min)), max (std::move (max)) { }
+    VelocityRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max, UserSettingUniquePtr exponent) :
+	min (std::move (min)), max (std::move (max)), exponent (std::move (exponent)) { }
     UserSettingUniquePtr min;
     UserSettingUniquePtr max;
+    UserSettingUniquePtr exponent;
 };
 
 class RotationRandomInitializer : public ParticleInitializerBase {
 public:
-    RotationRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max) :
-	min (std::move (min)), max (std::move (max)) { }
+    RotationRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max, UserSettingUniquePtr exponent) :
+	min (std::move (min)), max (std::move (max)), exponent (std::move (exponent)) { }
     UserSettingUniquePtr min;
     UserSettingUniquePtr max;
+    UserSettingUniquePtr exponent;
 };
 
 class AngularVelocityRandomInitializer : public ParticleInitializerBase {
@@ -297,18 +335,11 @@ public:
     UserSettingUniquePtr right;
 };
 
-class MapSequenceAroundControlPointInitializer : public ParticleInitializerBase {
+/** An initializer read by the names of its fields; see CParticleElements.cpp */
+class FieldsInitializer : public ParticleInitializerBase {
 public:
-    MapSequenceAroundControlPointInitializer (
-	UserSettingUniquePtr controlPoint, UserSettingUniquePtr count, UserSettingUniquePtr speedMin,
-	UserSettingUniquePtr speedMax
-    ) :
-	controlPoint (std::move (controlPoint)), count (std::move (count)), speedMin (std::move (speedMin)),
-	speedMax (std::move (speedMax)) { }
-    UserSettingUniquePtr controlPoint;
-    UserSettingUniquePtr count;
-    UserSettingUniquePtr speedMin;
-    UserSettingUniquePtr speedMax;
+    explicit FieldsInitializer (ParticleFields fields) : fields (std::move (fields)) { }
+    ParticleFields fields;
 };
 
 using ParticleInitializerUniquePtr = std::unique_ptr<ParticleInitializerBase>;
@@ -319,7 +350,12 @@ using ParticleInitializerUniquePtr = std::unique_ptr<ParticleInitializerBase>;
 class ParticleOperatorBase : public TypeCaster {
 public:
     virtual ~ParticleOperatorBase () = default;
+    /** The operator as the file writes it; its blend times are read from here */
+    ParticleFields fields;
 };
+
+/** An operator read by the names of its fields; see CParticleElements.cpp */
+class FieldsOperator : public ParticleOperatorBase { };
 
 class MovementOperator : public ParticleOperatorBase {
 public:
@@ -417,68 +453,6 @@ public:
     UserSettingUniquePtr audioProcessingFrequencyEnd;
 };
 
-class VortexOperator : public ParticleOperatorBase {
-public:
-    VortexOperator (
-	int controlPoint, int flags, UserSettingUniquePtr axis, UserSettingUniquePtr offset,
-	UserSettingUniquePtr distanceInner, UserSettingUniquePtr distanceOuter, UserSettingUniquePtr speedInner,
-	UserSettingUniquePtr speedOuter, UserSettingUniquePtr centerForce, UserSettingUniquePtr ringRadius,
-	UserSettingUniquePtr ringWidth, UserSettingUniquePtr ringPullDistance, UserSettingUniquePtr ringPullForce,
-	UserSettingUniquePtr audioProcessingMode, UserSettingUniquePtr audioProcessingBounds
-    ) :
-	controlPoint (controlPoint), flags (flags), axis (std::move (axis)), offset (std::move (offset)),
-	distanceInner (std::move (distanceInner)), distanceOuter (std::move (distanceOuter)),
-	speedInner (std::move (speedInner)), speedOuter (std::move (speedOuter)), centerForce (std::move (centerForce)),
-	ringRadius (std::move (ringRadius)), ringWidth (std::move (ringWidth)),
-	ringPullDistance (std::move (ringPullDistance)), ringPullForce (std::move (ringPullForce)),
-	audioProcessingMode (std::move (audioProcessingMode)),
-	audioProcessingBounds (std::move (audioProcessingBounds)) { }
-    int controlPoint;
-    int flags; // 1 = infinite axis, 2 = maintain distance to center, 4 = ring shape
-    UserSettingUniquePtr axis;
-    UserSettingUniquePtr offset;
-    UserSettingUniquePtr distanceInner; // Standard vortex inner radius
-    UserSettingUniquePtr distanceOuter; // Standard vortex outer radius
-    UserSettingUniquePtr speedInner;
-    UserSettingUniquePtr speedOuter;
-    UserSettingUniquePtr centerForce; // Strength to pull particles toward center
-    UserSettingUniquePtr ringRadius; // Ring mode: radius of the ring
-    UserSettingUniquePtr ringWidth; // Ring mode: width of the ring
-    UserSettingUniquePtr ringPullDistance; // Ring mode: distance at which ring attracts particles
-    UserSettingUniquePtr ringPullForce; // Ring mode: strength of ring attraction
-    UserSettingUniquePtr audioProcessingMode;
-    UserSettingUniquePtr audioProcessingBounds;
-};
-
-class ControlPointAttractOperator : public ParticleOperatorBase {
-public:
-    ControlPointAttractOperator (
-	int controlPoint, UserSettingUniquePtr origin, UserSettingUniquePtr scale, UserSettingUniquePtr threshold
-    ) :
-	controlPoint (controlPoint), origin (std::move (origin)), scale (std::move (scale)),
-	threshold (std::move (threshold)) { }
-    int controlPoint;
-    UserSettingUniquePtr origin;
-    UserSettingUniquePtr scale;
-    UserSettingUniquePtr threshold;
-};
-
-class CollisionPlaneOperator : public ParticleOperatorBase {
-public:
-    CollisionPlaneOperator (
-	int controlPoint, int flags, std::string behavior, UserSettingUniquePtr plane, UserSettingUniquePtr distance,
-	UserSettingUniquePtr bounceFactor
-    ) :
-	controlPoint (controlPoint), flags (flags), behavior (std::move (behavior)), plane (std::move (plane)),
-	distance (std::move (distance)), bounceFactor (std::move (bounceFactor)) { }
-    int controlPoint;
-    int flags;
-    std::string behavior;
-    UserSettingUniquePtr plane;
-    UserSettingUniquePtr distance;
-    UserSettingUniquePtr bounceFactor;
-};
-
 class OscillateAlphaOperator : public ParticleOperatorBase {
 public:
     OscillateAlphaOperator (
@@ -549,6 +523,8 @@ struct ParticleRenderer {
     bool uvSmoothing; // rope only: reduces flickering when lifetimes are identical
     bool fadeAlpha; // ropetrail: fade alpha along trail
     bool fadeSize; // ropetrail: fade size along trail
+    std::string orientation; // screen, upright or fixed
+    glm::vec3 axis; // the way fixed particles face
 };
 
 struct ParticleChild {
@@ -560,6 +536,8 @@ struct ParticleChild {
     glm::vec3 angles;
     glm::vec3 origin;
     glm::vec3 scale;
+    /** 1 places this child's control points on the parent's particles, 2 restarts it with the parent's emission */
+    uint32_t flags;
     std::string particleFile;
     /** Fully parsed child system definition (null when the file failed to resolve) */
     ParticleUniquePtr definition;
@@ -579,6 +557,9 @@ struct ParticleInstanceOverride {
     UserSettingUniquePtr color;
     UserSettingUniquePtr colorn;
     bool colornAuthored { false };
+    /** Where the layer puts each control point, and its angles; null where the definition decides */
+    std::array<UserSettingUniquePtr, 8> controlPoints {};
+    std::array<UserSettingUniquePtr, 8> controlPointAngles {};
 };
 
 struct ParticleData {
@@ -604,12 +585,16 @@ struct ParticleData {
     ModelUniquePtr material;
 
     /** Emitters, initializers, operators, renderers */
-    std::vector<ParticleEmitter> emitters;
+    std::vector<ParticleFields> emitters;
     std::vector<ParticleInitializerUniquePtr> initializers;
     std::vector<ParticleOperatorUniquePtr> operators;
     std::vector<ParticleRenderer> renderers;
     std::vector<ParticleControlPoint> controlPoints;
     std::vector<ParticleChild> children;
+
+    /** The path and picture layers its elements use, by object id */
+    std::optional<int> pathId;
+    std::optional<int> imageId;
 
     /** Instance override */
     ParticleInstanceOverride instanceOverride;

@@ -12,6 +12,10 @@ namespace WallpaperEngine::Render::Wallpapers {
 class CScene;
 }
 
+namespace WallpaperEngine::Render::Objects {
+class CPath;
+}
+
 namespace WallpaperEngine::Render {
 class CObject : public Helpers::ContextAware, public TypeCaster {
 public:
@@ -28,13 +32,25 @@ public:
     /** Where the object is with its parents counted in, in scene.json's y-up space */
     [[nodiscard]] glm::mat4 getTransformMatrix () const;
 
-protected:
     struct ResolvedTransform {
 	glm::vec3 origin;
 	glm::vec3 scale;
 	/** In scene.json's y-up space */
 	glm::mat3 rotation;
+
+	/** Where something placed inside this one ends up */
+	[[nodiscard]] ResolvedTransform operator* (const ResolvedTransform& inner) const {
+	    return { origin + rotation * (inner.origin * scale), inner.scale * scale, rotation * inner.rotation };
+	}
     };
+
+    /** The object's place in the scene, with its parents and the path it follows, y up */
+    [[nodiscard]] ResolvedTransform getTransform () const { return this->resolveTransform (m_object); }
+
+    /** The path the object bends along, when it does and the path is there */
+    [[nodiscard]] const Objects::CPath* bendsAlong (const WallpaperEngine::Data::Model::Object& object) const;
+
+protected:
 
     [[nodiscard]] ResolvedTransform resolveTransform (const WallpaperEngine::Data::Model::Object& object) const;
 
@@ -46,6 +62,7 @@ private:
      * parent chain. Used as the per-node step of resolveTransform.
      */
     [[nodiscard]] static ResolvedTransform localTransform (const WallpaperEngine::Data::Model::Object& object);
+    [[nodiscard]] const Objects::CPath* pathLayer (int id) const;
 
     Wallpapers::CScene& m_scene;
     const Object& m_object;
