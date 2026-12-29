@@ -405,6 +405,19 @@ void ShaderUnit::preprocessIncludes () {
 	end = start;
     }
 
+    // Particles with soft blending fade where they come close to what is behind them, which they read through a macro
+    // that names their sampler for the depth. The shader defines it below the place its includes get here, and in
+    // which slot differs, so it is defined with them instead, in a slot no shader uses. There is no depth to read:
+    // its one white pixel is as far away as can be, so nothing fades.
+    static const std::regex depthSampler (R"(#define[ \t]+SOFTBLEND_DEPTH_SAMPLER\b[^\n]*)");
+
+    if (containsWord (this->m_preprocessed, "SOFTBLEND_DEPTH_SAMPLER")) {
+	this->m_preprocessed = std::regex_replace (this->m_preprocessed, depthSampler, "");
+	this->m_includes = "#define SOFTBLEND_DEPTH_SAMPLER g_Texture15\n"
+			   "uniform sampler2D g_Texture15; // {\"paintdefaultcolor\":\"1 1 1 1\"}\n"
+	    + this->m_includes;
+    }
+
     // search for the main function and add the includes before that for now
     end = 0;
     bool includesAdded = false;
