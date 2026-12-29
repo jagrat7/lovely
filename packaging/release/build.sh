@@ -69,7 +69,7 @@ stage="$BUILD_DIR/release-stage"
 rm -rf "$stage"
 mkdir -p "$stage"
 cmake --install "$BUILD_DIR" --prefix "$stage/$NAME" --component lwe
-for exe in linux-wallpaperengine lwe-web-helper lwe-web-service lwe_bc7enc liblinux-wallpaperengine-lib.so; do
+for exe in linux-wallpaperengine lwe-web-helper lwe-web-service lwe_bc7enc liblinux-wallpaperengine-lib.so lwe-video.so lwe-sound.so lwe-picture.so; do
     if [ ! -f "$stage/$NAME/$exe" ]; then
         echo "the install is missing $exe" >&2
         exit 1

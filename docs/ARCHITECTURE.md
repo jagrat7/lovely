@@ -415,6 +415,7 @@ the engine entirely.) Anchors in section 2.6.
 | `src/WallpaperEngine/Data/` | parsers, models, BinaryReader/MemoryStream; **new**: AnimationTimeline, Sha256 |
 | `src/WallpaperEngine/Scripting/` | QuickJS engine, modules, builtins.js; **new**: LocalStorageObject, VectorModule |
 | `src/WallpaperEngine/Audio/`, `Input/`, `VideoPlayback/` | drivers; **new**: NullAudioDriver, PointerMoveGate |
+| `src/WallpaperEngine/PlaybackLibraries.cpp` | **new** - opens `lwe-video.so` (mpv), `lwe-sound.so` and `lwe-picture.so` (FFmpeg) when a wallpaper first needs one, so other wallpapers don't hold their 200 libraries in memory. Only the picture library is closed again, once the picture is drawn |
 | `src/WallpaperEngine/Logging/` | logging base (`Log.h`/`.cpp`); **new**: InstrumentRegistry (runtime-toggleable log gates) |
 | `src/WallpaperEngine/Testing/Cases/` | Catch2 suite, run with `ctest --preset dev` |
 | `test/engine/` | Tear tests that drive the real daemon over its socket on a private screen, and picture tests of the scenes and transitions it draws |

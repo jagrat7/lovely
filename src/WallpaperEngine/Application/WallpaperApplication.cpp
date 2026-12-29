@@ -13,6 +13,7 @@
 #include "WallpaperEngine/Audio/Drivers/SDLAudioDriver.h"
 #include "WallpaperEngine/FileSystem/Container.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Profiling.h"
 #include "WallpaperEngine/Render/CTexture.h"
 #include "WallpaperEngine/Render/Drivers/VideoFactories.h"
 #ifdef ENABLE_HEADLESS
@@ -1125,6 +1126,8 @@ void WallpaperApplication::buildWallpaper (LoadedWallpaper& loaded, const Look& 
     if (const auto bounds = this->spanBounds (screen); bounds.has_value ()) {
 	loaded.wallpaper->setSpanInfo ({ .totalBounds = *bounds });
     }
+
+    this->m_renderContext->releaseShaderCompilers ();
 }
 
 std::optional<glm::ivec4> WallpaperApplication::spanBounds (const Screens::Screen& screen) const {
@@ -1364,12 +1367,15 @@ void WallpaperApplication::render () {
 		}
 	    }
 	}
-	// update audio recorder
-	m_audioDriver->update ();
-	// update the media source
-	m_mediaSource->update ();
-	// update input information
-	m_videoDriver->getInputContext ().update ();
+	{
+	    ZoneScopedN ("inputs");
+	    // update audio recorder
+	    m_audioDriver->update ();
+	    // update the media source
+	    m_mediaSource->update ();
+	    // update input information
+	    m_videoDriver->getInputContext ().update ();
+	}
 	// process driver events
 	m_videoDriver->dispatchEventQueue ();
 
@@ -2527,6 +2533,7 @@ std::expected<void, std::string> WallpaperApplication::apiReleaseOutputs (const 
 
     this->m_screens.unload ();
     const auto evicted = this->m_renderContext->evictUnusedTextures ();
+    this->m_renderContext->releaseShaderCompilers ();
 
     if (!this->m_videoDriver->releaseOutputSurfaces ()) {
 	sLog.error ("API: release-outputs unsupported or no surfaces; rebuilding");

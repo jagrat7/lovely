@@ -11,6 +11,7 @@
 #include "../TextureProvider.h"
 #include "WallpaperEngine/Scripting/ScriptableObject.h"
 
+#include <array>
 #include <glm/vec3.hpp>
 #include <optional>
 #include <vector>
@@ -101,6 +102,10 @@ private:
     GLuint m_passSpacePosition;
     GLuint m_texcoordCopy;
     GLuint m_texcoordPass;
+    // what uploadGeometryBuffers last sent to the first, second and fourth buffer
+    std::optional<std::array<GLfloat, 18>> m_uploadedScenePosition;
+    std::optional<std::array<GLfloat, 18>> m_uploadedCopyPosition;
+    std::optional<std::array<GLfloat, 12>> m_uploadedCopyTexcoord;
     GLuint m_puppetSpacePosition = GL_NONE;
     GLuint m_puppetTexCoord = GL_NONE;
     GLuint m_puppetIndices = GL_NONE;

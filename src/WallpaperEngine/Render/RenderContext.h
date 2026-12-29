@@ -40,6 +40,8 @@ namespace Render {
 	void render (Drivers::Output::OutputViewport* viewport);
 	/** drop sole-owner texture cache entries; see TextureCache::evictUnused. Needs a current GL context */
 	size_t evictUnusedTextures ();
+	/** frees what compiling shaders left behind, for once a wallpaper is built. Needs a current GL context */
+	void releaseShaderCompilers ();
 	/** makes the texture cache, once an output is current */
 	void startGL ();
 	/** frees what is left of OpenGL once no wallpaper uses it, for a context that is about to go */

@@ -355,7 +355,7 @@ CTexture::CTexture (RenderContext& context, TextureUniquePtr header, const int c
     // ensure the header is parsed
     this->setupResolution ();
     this->createGL ();
-    textureRegistry ().emplace (this, this);
+    textureRegistry ()[this] = this;
 }
 
 void CTexture::createGL () {
@@ -385,7 +385,7 @@ void CTexture::createGL () {
 
 	const auto mipmap = *this->m_header->images.begin ()->second.begin ();
 
-	this->m_player = std::make_unique<GLPlayer> (
+	this->m_player = createPlayer (
 	    this->getContext (), this->m_textureID[0],
 	    std::make_unique<MemoryStreamProtocol> (mipmap->uncompressedData.get (), mipmap->uncompressedSize),
 	    this->m_header->textureWidth, this->m_header->textureHeight

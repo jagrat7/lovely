@@ -228,3 +228,16 @@ TEST_CASE ("a still picture is placed and corrected like one OpenGL draws", "[pi
     CHECK ((pixels[0] & 0xFF) == (pixels[0] >> 8 & 0xFF));
     CHECK ((pixels[0] & 0xFF) == (pixels[0] >> 16 & 0xFF));
 }
+
+TEST_CASE ("FFmpeg is only in memory while a picture is decoded, and mpv never is", "[picture]") {
+    const auto loaded = [] (const std::string& library) { return read ("/proc/self/maps").contains (library); };
+    CHECK_FALSE (loaded ("libavcodec"));
+
+    const auto picture = open (file ("photo.jpg"));
+    CHECK (loaded ("libavcodec"));
+    CHECK_FALSE (loaded ("libmpv"));
+
+    picture->dropPixels ();
+    CHECK_FALSE (loaded ("libavcodec"));
+    CHECK (look (*picture) == "rrggbbyy");
+}
