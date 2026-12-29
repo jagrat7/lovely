@@ -29,8 +29,6 @@ CWallpaper::CWallpaper (
     glGenVertexArrays (1, &this->m_vaoBuffer);
     glBindVertexArray (this->m_vaoBuffer);
 
-    this->setupShaders ();
-
     constexpr GLfloat texCoords[] = { 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f, 1.0f };
 
     // inverted positions so the final texture is rendered properly
@@ -54,17 +52,6 @@ CWallpaper::~CWallpaper () {
     if (getenv ("LWE_TEXCACHEDUMP") != nullptr) {
 	sLog.out ("LWE-WPLIFE dtor ", static_cast<const void*> (this));
     }
-    // destroy shader programs
-    GLuint attachedShaders[2];
-    GLsizei attachedCount = 0;
-
-    // destroy shaders (we only attach 2 to each program)
-    glGetAttachedShaders (this->m_shader, 2, &attachedCount, attachedShaders);
-
-    for (auto i = 0; i < attachedCount; i++) {
-	glDeleteShader (attachedShaders[i]);
-    }
-
     glDeleteProgram (this->m_shader);
 
     // destroy used buffers
@@ -123,15 +110,20 @@ void CWallpaper::setupShaders () {
     // reserve shaders in OpenGL
     const GLuint fragmentShaderID = glCreateShader (GL_FRAGMENT_SHADER);
 
+    // Only what this wallpaper needs goes into the shader: a small graphics chip took a fifth longer for a
+    // simple scene with these as uniforms, even when they were all off
+    const auto option = [] (const char* name, const bool on) {
+	return "const bool " + std::string (name) + (on ? " = true;\n" : " = false;\n");
+    };
+    const uint32_t clamp = this->m_state.getClampingMode ();
+    const std::string options = "#version 330\n" + option ("g_Border", (clamp & TextureFlags_ClampUVsBorder) != 0)
+	+ option ("g_Nearest", (clamp & TextureFlags_NoInterpolation) != 0) + option ("g_Alpha", this->hasAlpha ());
+
     // give shader's source code to OpenGL to be compiled
-    sourcePointer = "#version 330\n"
-		    "precision highp float;\n"
+    sourcePointer = "precision highp float;\n"
 		    "uniform sampler2D g_Texture0;\n"
 		    "uniform vec4 g_CC;\n" // x=brightness y=contrast z=saturation w=hue(radians)
 		    "uniform float g_SrgbOut;\n"
-		    "uniform bool g_Border;\n"
-		    "uniform bool g_Nearest;\n"
-		    "uniform bool g_Alpha;\n"
 		    "uniform vec3 g_Padding;\n"
 		    "in vec2 v_TexCoord;\n"
 		    "out vec4 out_FragColor;\n"
@@ -163,7 +155,8 @@ void CWallpaper::setupShaders () {
 		    "out_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);\n"
 		    "}";
 
-    glShaderSource (fragmentShaderID, 1, &sourcePointer, nullptr);
+    const char* sources[] = { options.c_str (), sourcePointer };
+    glShaderSource (fragmentShaderID, 2, sources, nullptr);
     glCompileShader (fragmentShaderID);
 
     result = GL_FALSE;
@@ -227,9 +220,6 @@ void CWallpaper::setupShaders () {
     this->a_TexCoord = glGetAttribLocation (this->m_shader, "a_TexCoord");
     this->g_CC = glGetUniformLocation (this->m_shader, "g_CC");
     this->g_SrgbOut = glGetUniformLocation (this->m_shader, "g_SrgbOut");
-    this->g_Border = glGetUniformLocation (this->m_shader, "g_Border");
-    this->g_Nearest = glGetUniformLocation (this->m_shader, "g_Nearest");
-    this->g_Alpha = glGetUniformLocation (this->m_shader, "g_Alpha");
     this->g_Padding = glGetUniformLocation (this->m_shader, "g_Padding");
 }
 
@@ -346,7 +336,11 @@ void CWallpaper::render (
     glDisable (GL_DEPTH_TEST);
     glDisable (GL_CULL_FACE);
     glColorMask (true, true, true, true);
-    // do not use any shader
+
+    if (this->m_shader == GL_NONE) {
+	this->setupShaders ();
+    }
+
     glUseProgram (this->m_shader);
     // activate scene texture
     glActiveTexture (GL_TEXTURE0);
@@ -369,9 +363,6 @@ void CWallpaper::render (
 	    = (getenv ("LWE_SRGBALBEDO") != nullptr || getenv ("LWE_SRGBALL") != nullptr) ? 1.0f : 0.0f;
 	glUniform1f (this->g_SrgbOut, srgbOut);
     }
-    glUniform1i (this->g_Border, (this->m_state.getClampingMode () & TextureFlags_ClampUVsBorder) != 0);
-    glUniform1i (this->g_Nearest, (this->m_state.getClampingMode () & TextureFlags_NoInterpolation) != 0);
-    glUniform1i (this->g_Alpha, this->hasAlpha () ? 1 : 0);
     glUniform3f (
 	this->g_Padding, static_cast<float> (this->m_padding >> 16 & 0xFF) / 255.0f,
 	static_cast<float> (this->m_padding >> 8 & 0xFF) / 255.0f, static_cast<float> (this->m_padding & 0xFF) / 255.0f
