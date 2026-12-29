@@ -155,6 +155,8 @@ struct SoundData {
     std::optional<std::string> playbackmode;
     std::vector<std::string> sounds;
     UserSettingUniquePtr volume;
+    /** Waits for a script to play it */
+    bool startsilent = false;
 };
 
 class Sound : public Object, public SoundData {

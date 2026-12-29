@@ -101,6 +101,15 @@ public:
     virtual void setVolume (float volume);
     [[nodiscard]] virtual float getVolume () const;
     /**
+     * Holds the stream where it is; it plays nothing until it goes on
+     */
+    virtual void setPaused (bool paused);
+    [[nodiscard]] virtual bool isPaused () const;
+    /**
+     * @return If a stream that does not repeat has played to its end
+     */
+    [[nodiscard]] virtual bool isFinished () const;
+    /**
      * Stops decoding and playback of the stream
      */
     void stop ();
@@ -189,6 +198,7 @@ private:
     bool m_repeat = false;
     /** Linear playback gain 0..1 */
     std::atomic<float> m_volume = 1.0f;
+    std::atomic<bool> m_paused = false;
     /** The codec context that contains the original audio format information */
     AVCodecContext* m_context = nullptr;
     /** The format context that controls how data is read off the file */
