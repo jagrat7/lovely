@@ -103,7 +103,7 @@ public:
 	    std::filesystem::create_directories (this->root / folder);
 	}
 
-	const auto engine = std::filesystem::read_symlink ("/proc/self/exe").parent_path () / "linux-wallpaperengine";
+	const auto engine = std::filesystem::read_symlink ("/proc/self/exe").parent_path () / "lovely";
 	REQUIRE (std::filesystem::exists (engine));
 	std::filesystem::create_symlink (engine, this->root / "bin" / "lwe");
     }
@@ -332,7 +332,7 @@ TEST_CASE ("lwe reads its own verbs, takes -j anywhere and marks every other ver
 	CHECK (named ({ "lwe" }));
 	CHECK (named ({ "./lwe", "status" }));
 	CHECK (named ({ "/usr/bin/lwe" }));
-	CHECK_FALSE (named ({ "linux-wallpaperengine" }));
+	CHECK_FALSE (named ({ "lovely" }));
 	CHECK_FALSE (named ({ "/usr/bin/lwe-tool" }));
 	CHECK_FALSE (named ({ "/usr/bin/lwe/" }));
 	CHECK_FALSE (named ({ "xlwe" }));

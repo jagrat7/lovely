@@ -4,6 +4,8 @@
 #include "WallpaperEngine/Render/CWallpaper.h"
 #include "WallpaperEngine/VideoPlayback/MPV/GLPlayer.h"
 
+#include <chrono>
+
 namespace WallpaperEngine::Render::Wallpapers {
 using namespace WallpaperEngine::VideoPlayback::MPV;
 
@@ -29,6 +31,8 @@ public:
 
 protected:
     void renderFrame (const glm::ivec4& viewport) override;
+    void setResting (bool resting) override;
+    void notePresentedSize (const glm::ivec2& size) override;
 
     friend class CWallpaper;
 
@@ -36,5 +40,9 @@ private:
     GLPlayerUniquePtr m_player;
 
     bool m_muted = false;
+    /** the largest size a screen shows it at, and the largest since a while ago */
+    glm::ivec2 m_shownSize { 0, 0 };
+    glm::ivec2 m_recentSize { 0, 0 };
+    std::chrono::steady_clock::time_point m_recentSince = std::chrono::steady_clock::now ();
 };
 } // namespace WallpaperEngine::Render::Wallpapers

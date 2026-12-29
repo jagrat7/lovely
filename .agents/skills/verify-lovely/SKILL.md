@@ -1,6 +1,6 @@
 ---
 name: verify-lovely
-description: Prove a change to Lovely (linux-wallpaperengine) works by running the real engine on private screens, showing it wallpapers, and looking at pictures of the result. Use after changing the engine, when asked to reproduce or check how a wallpaper, screen, transition or setting behaves, or to screenshot the engine.
+description: Prove a change to Lovely works by running the real engine on private screens, showing it wallpapers, and looking at pictures of the result. Use after changing the engine, when asked to reproduce or check how a wallpaper, screen, transition or setting behaves, or to screenshot the engine.
 ---
 
 # Verify Lovely
@@ -15,7 +15,7 @@ could reach the user's real screen or running engine. Every feature has a page i
 ```
 cmake --preset dev
 cmake --build --preset dev -j$(nproc)
-export LOVELY_ENGINE=build/dev/output/linux-wallpaperengine
+export LOVELY_ENGINE=build/dev/output/lovely
 ```
 
 Only `start` reads `LOVELY_ENGINE`. Follow the computer's own rules for heavy work, such as a build lock. What to install is in

@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <glm/vec2.hpp>
 
@@ -113,6 +115,20 @@ TEST_CASE ("the window nests inside a fill crop", "[fit]") {
     // the pan stops at the crop's edge: nothing the fill hid comes back
     CHECK_THAT (uvs.uend, WithinAbs (crop.uend, kEps));
     CHECK_THAT (uvs.uend - uvs.ustart, WithinAbs ((crop.uend - crop.ustart) / 2.0f, kEps));
+}
+
+// Regression: a wallpaper wider than the screen got bands above and below, filled with its edge stretched out
+TEST_CASE ("by default a wallpaper of any shape covers the screen", "[fit]") {
+    const auto [width, height]
+	= GENERATE (table<int, int> ({ { 3440, 1440 }, { 1920, 1080 }, { 1024, 768 }, { 1080, 1920 } }));
+    WallpaperState state (WallpaperState::TextureUVsScaling::DefaultUVs, 0);
+    state.updateState (kViewport, true, width, height);
+    const auto uvs = state.getTextureUVs ();
+
+    CHECK (std::min ({ uvs.ustart, uvs.vstart }) >= -kEps);
+    CHECK (std::max ({ uvs.uend, uvs.vend }) <= 1.0f + kEps);
+    // one side is cut at most, the other shows whole
+    CHECK_THAT (std::max (uvs.uend - uvs.ustart, uvs.vend - uvs.vstart), WithinAbs (1.0f, 0.002f));
 }
 
 TEST_CASE ("fit values are clamped on the way in", "[fit]") {

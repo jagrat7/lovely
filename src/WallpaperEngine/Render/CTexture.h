@@ -10,10 +10,10 @@
 #include <GL/glew.h>
 #include <glm/vec4.hpp>
 #include <memory>
-#include <optional>
 #include <mpv/client.h>
 #include <mpv/render.h>
 #include <mpv/render_gl.h>
+#include <optional>
 #include <vector>
 
 namespace WallpaperEngine::Render {
@@ -65,6 +65,7 @@ public:
      * De-initializes mpv if needed
      */
     void decrementUsageCount () const override;
+    void setPaused (bool paused) const override;
     /**
      * Some textures need to be updated
      */
@@ -122,6 +123,8 @@ private:
     glm::vec4 m_resolution {};
     /** The video player in use */
     GLPlayerUniquePtr m_player;
+    /** The largest size its video is drawn at; 0 for the video's own */
+    glm::ivec2 m_videoCap { 0, 0 };
 };
 
 /** Demand trigger, called per image per frame with the size its texture is drawn at: finds the

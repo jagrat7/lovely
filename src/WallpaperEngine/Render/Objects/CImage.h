@@ -37,6 +37,9 @@ public:
 
     [[nodiscard]] const Image& getImage () const;
 
+    /** Stops using its texture, so that a video in it stops, or with false goes back to it */
+    void setResting (bool resting);
+
     [[nodiscard]] std::optional<glm::vec3> cursorLocalPosition (const glm::vec3& worldPosition) const;
     [[nodiscard]] glm::vec2 getSize () const;
 
@@ -76,6 +79,7 @@ protected:
     [[nodiscard]] float classicLocalRadianceScale () const override;
 
 private:
+    bool m_resting = false;
     bool loadPuppetMesh (const glm::vec2& size);
     void updatePuppetPositionBuffer (const glm::vec2& size);
     void setupPuppetGeometryCallback (Effects::CPass* pass) const;
@@ -88,6 +92,7 @@ private:
 	const glm::vec3& origin, const glm::vec2& size, const glm::vec3& scale, float sceneWidth, float sceneHeight
     );
     void uploadGeometryBuffers (const glm::vec2& size, GLfloat z);
+    void ensureCompositeFBOs ();
     [[nodiscard]] bool shouldRenderFinalPass (bool isLastPass) const;
     /** The binds of an effect pass that apply to this instance's combos */
     const TextureMap& bindsFor (const EffectPass& pass, const ComboMap& combos);
@@ -155,6 +160,9 @@ private:
     std::shared_ptr<const CFBO> m_subFBO = nullptr;
     std::shared_ptr<const CFBO> m_currentMainFBO = nullptr;
     std::shared_ptr<const CFBO> m_currentSubFBO = nullptr;
+    glm::vec2 m_compositeSize = {};
+    uint32_t m_compositeFlags = TextureFlags_NoFlags;
+    TextureFormat m_compositeFormat = TextureFormat_ARGB8888;
 
     const Image& m_image;
 

@@ -14,7 +14,7 @@ const std::string WALLPAPER = "/tmp/lwe-fullscreen-wallpaper";
 
 bool realDetectorFor (const std::vector<std::string>& extra) {
     std::vector<std::string> arguments
-	= { "linux-wallpaperengine", "--assets-dir", std::filesystem::temp_directory_path ().string () };
+	= { "lovely", "--assets-dir", std::filesystem::temp_directory_path ().string () };
     arguments.insert (arguments.end (), extra.begin (), extra.end ());
 
     std::vector<char*> argv;

@@ -21,7 +21,7 @@ private screens, with `tools/verify.ts`.
 [Build the engine](../testing.md#build-and-run-the-tests), then name it once in your shell:
 
 ```
-export LOVELY_ENGINE=build/dev/output/linux-wallpaperengine
+export LOVELY_ENGINE=build/dev/output/lovely
 ```
 
 Run each check from the root of the repository, in Bash. It starts an engine of its own and

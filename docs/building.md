@@ -1,7 +1,7 @@
 # Building Lovely
 
-On an Arch-family system, `bash install.sh` does all of this for you; see
-[Installing](installing.md#with-installsh-arch-family-systems).
+This is for working on the engine. To use Lovely, take the ready-made
+[release](installing.md).
 
 ## What you need
 
@@ -10,7 +10,13 @@ On an Arch-family system, `bash install.sh` does all of this for you; see
 - the libraries the engine uses
 - `ispc`, which builds the tool that compresses textures
 
-**Arch:** the package list is step 1 of [`install.sh`](../install.sh).
+**Arch:**
+
+```
+sudo pacman -S --needed base-devel cmake git pkgconf mesa glu glew glfw glm \
+    libx11 libxext libxrandr libxi libxmu libsm libice wayland wayland-protocols dbus \
+    lz4 freetype2 sdl2-compat ffmpeg mpv libpulse librsvg python ispc
+```
 
 **Ubuntu 24.04:** the list is in
 [`packaging/release/dependencies.sh`](../packaging/release/dependencies.sh). Run as
@@ -28,11 +34,11 @@ cmake --preset release
 cmake --build --preset release -j$(nproc)
 ```
 
-The program lands in `build/output/linux-wallpaperengine`. The first command downloads
+The program lands in `build/output/lovely`. The first command downloads
 CEF, the browser that draws web wallpapers. It is a large download, once per build
 folder.
 
-To put the build in place yourself, as `install.sh` does:
+To gather the files a release holds into one folder:
 
 ```
 cmake --install build --prefix ~/.local/lib/lwe-engine --component lwe
@@ -68,5 +74,3 @@ file. The steps are in
   deletes that copy, so a normal build needs nothing from you.
 - **Building with `RelWithDebInfo`.** CEF ships only Release files. Make a link named
   `RelWithDebInfo` that points to `Release` inside the unpacked CEF folder.
-- **The PKGBUILD in `packaging/archlinux`** still downloads portghost-dev's code, not
-  this repository.

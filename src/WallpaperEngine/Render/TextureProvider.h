@@ -97,6 +97,7 @@ public:
      * De-initializes mpv if needed
      */
     virtual void decrementUsageCount () const = 0;
+    virtual void setPaused (bool) const { }
     /**
      * Allows the texture contents to be updated (for example, for video textures)
      */

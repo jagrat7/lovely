@@ -163,25 +163,6 @@ template <> void WallpaperState::updateTextureUVs<WallpaperState::TextureUVsScal
     }
 }
 
-template <> void WallpaperState::updateTextureUVs<WallpaperState::TextureUVsScaling::DefaultUVs> () {
-    this->resetUVs ();
-
-    const int viewportWidth = this->getViewportWidth ();
-    const int viewportHeight = this->getViewportHeight ();
-    const int projectionWidth = this->getProjectionWidth ();
-    const int projectionHeight = this->getProjectionHeight ();
-
-    if ((viewportHeight > viewportWidth && projectionWidth >= projectionHeight)
-	|| (viewportWidth > viewportHeight && projectionHeight > projectionWidth)) {
-	updateUs (projectionWidth, projectionHeight);
-    }
-
-    if ((viewportWidth > viewportHeight && projectionWidth >= projectionHeight)
-	|| (viewportHeight > viewportWidth && projectionHeight > projectionWidth)) {
-	updateVs (projectionWidth, projectionHeight);
-    }
-}
-
 template <WallpaperState::TextureUVsScaling T> void WallpaperState::updateTextureUVs () {
     sLog.exception (
 	"Using generic template for scaling is not allowed. Write specialization template for your scaling mode.\
@@ -220,13 +201,11 @@ void WallpaperState::updateState (
 	    this->updateTextureUVs<WallpaperState::TextureUVsScaling::StretchUVs> ();
 	    break;
 	case WallpaperState::TextureUVsScaling::ZoomFillUVs:
+	case WallpaperState::TextureUVsScaling::DefaultUVs:
 	    this->updateTextureUVs<WallpaperState::TextureUVsScaling::ZoomFillUVs> ();
 	    break;
 	case WallpaperState::TextureUVsScaling::ZoomFitUVs:
 	    this->updateTextureUVs<WallpaperState::TextureUVsScaling::ZoomFitUVs> ();
-	    break;
-	case WallpaperState::TextureUVsScaling::DefaultUVs:
-	    this->updateTextureUVs<WallpaperState::TextureUVsScaling::DefaultUVs> ();
 	    break;
 	default:
 	    sLog.exception (

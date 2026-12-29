@@ -25,13 +25,13 @@ TestingOpenGLDriver::TestingOpenGLDriver (ApplicationContext& context, Wallpaper
     glfwWindowHint (GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint (GLFW_VISIBLE, GLFW_FALSE);
     // set X11-specific hints
-    glfwWindowHintString (GLFW_X11_CLASS_NAME, "linux-wallpaperengine debug window");
-    glfwWindowHintString (GLFW_X11_INSTANCE_NAME, "linux-wallpaperengine debug window");
+    glfwWindowHintString (GLFW_X11_CLASS_NAME, "lovely debug window");
+    glfwWindowHintString (GLFW_X11_INSTANCE_NAME, "lovely debug window");
 
     glfwWindowHint (GLFW_OPENGL_DEBUG_CONTEXT, GL_TRUE);
 
     // create window, size doesn't matter as long as we don't show it
-    this->m_window = glfwCreateWindow (640, 480, "linux-wallpaperengine debug window", nullptr, nullptr);
+    this->m_window = glfwCreateWindow (640, 480, "lovely debug window", nullptr, nullptr);
 
     if (this->m_window == nullptr) {
 	sLog.exception ("Cannot create window");

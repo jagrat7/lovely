@@ -1,0 +1,84 @@
+{
+  "camera": {
+    "center": "0 0 -1",
+    "eye": "0 0 0",
+    "up": "0 1 0"
+  },
+  "general": {
+    "clearcolor": "0.1 0.1 0.2",
+    "orthogonalprojection": {
+      "width": 320,
+      "height": 180
+    }
+  },
+  "objects": [
+    {
+      "id": 1,
+      "name": "reads itself and is read by the other",
+      "image": "models/checker.json",
+      "origin": "30 90 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "0.2 1 0.2",
+      "alpha": 1,
+      "visible": true,
+      "effects": [
+        {
+          "id": 6,
+          "file": "effects/mask/effect.json",
+          "visible": true,
+          "passes": [
+            {
+              "id": 7,
+              "textures": [
+                null,
+                "_rt_imageLayerComposite_1_a"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "reads the other",
+      "image": "models/checker.json",
+      "origin": "160 90 0",
+      "size": "200 120",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 0.8 0.3",
+      "alpha": 1,
+      "visible": true,
+      "effects": [
+        {
+          "id": 3,
+          "file": "effects/mask/effect.json",
+          "visible": true,
+          "passes": [
+            {
+              "id": 4,
+              "textures": [
+                null,
+                "_rt_imageLayerComposite_1_a"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "without effects",
+      "image": "models/checker.json",
+      "origin": "290 90 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "0.2 1 0.2",
+      "alpha": 1,
+      "visible": true
+    }
+  ]
+}

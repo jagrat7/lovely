@@ -8,7 +8,7 @@ import { Pointer } from "./pointer.ts";
 
 export const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
 const FILES = fileURLToPath(new URL("./files", import.meta.url));
-export const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/linux-wallpaperengine", import.meta.url)));
+export const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/lovely", import.meta.url)));
 
 /** The private sway's two screens, of different sizes so nothing can pass by mixing them up. */
 export const SCREENS = ["HEADLESS-1", "HEADLESS-2"] as const;
@@ -164,9 +164,9 @@ export class Client {
  */
 export const startSway = async (dir: string, env: Record<string, string>, web = false): Promise<ChildProcess> => {
   const log = openSync(join(dir, "sway.log"), "a");
-  Object.assign(env, { WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1", WLR_RENDERER: "pixman" });
+  Object.assign(env, { WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1", WLR_RENDERER: env.WLR_RENDERER ?? "pixman" });
   handOver(dir, web);
-  // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
+  // sway draws on the CPU here unless a test says otherwise, but would still refuse to start beside an Nvidia driver
   const sway = spawn("sway", ["--unsupported-gpu", "-c", join(dir, "sway.conf")], { env, stdio: ["ignore", log, log], ...userFor(web) });
   try {
     env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(env.XDG_RUNTIME_DIR!).find((f) => /^wayland-\d+$/.test(f)));
@@ -275,6 +275,10 @@ export class Engine {
     this.client = await Client.open(engine, this.env.XDG_RUNTIME_DIR!, `${this.dir}/engine.log`, this.web);
   }
 
+  get pid(): number {
+    return this.engine!.pid!;
+  }
+
   /** Sends one command and resolves with its final reply. */
   send(cmd: string, args: Record<string, unknown> = {}): Promise<Reply> {
     return this.client!.send(cmd, args);
@@ -359,6 +363,18 @@ export class Engine {
         return false; // it ended just now
       }
     });
+  }
+
+  /** How many videos have a player now: each has one thread that reads its file. */
+  players(): number {
+    const tasks = `/proc/${this.engine!.pid}/task`;
+    return readdirSync(tasks).filter((task) => {
+      try {
+        return /demux/.test(readFileSync(`${tasks}/${task}/comm`, "utf8"));
+      } catch {
+        return false; // it ended just now
+      }
+    }).length;
   }
 
   /** Runs sway's `output` command on a private screen. */

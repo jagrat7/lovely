@@ -252,7 +252,7 @@ PulseAudioPlaybackRecorder::PulseAudioPlaybackRecorder () :
     ) {
     this->m_mainloop = pa_mainloop_new ();
     this->m_mainloopApi = pa_mainloop_get_api (this->m_mainloop);
-    this->m_context = pa_context_new (this->m_mainloopApi, "wallpaperengine-audioprocessing");
+    this->m_context = pa_context_new (this->m_mainloopApi, "lovely-audioprocessing");
 
     pa_context_set_state_callback (this->m_context, &pa_context_notify_cb, &this->m_captureData);
 
@@ -432,7 +432,7 @@ void PulseAudioPlaybackRecorder::maintainConnection (const std::chrono::steady_c
     if (this->m_captureData.contextLost) {
 	this->releaseContext ();
 
-	this->m_context = pa_context_new (this->m_mainloopApi, "wallpaperengine-audioprocessing");
+	this->m_context = pa_context_new (this->m_mainloopApi, "lovely-audioprocessing");
 
 	if (this->m_context == nullptr) {
 	    return;

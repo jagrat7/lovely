@@ -25,6 +25,12 @@ CVideo::CVideo (
 	this->getContext (), this->CWallpaper::getWallpaperTexture (), videopath, 64, 64,
 	this->CWallpaper::getWallpaperFramebuffer ()
     );
+    if ((clampMode & TextureFlags_NoInterpolation) == 0) {
+	const glm::ivec2 screen = this->getContext ().getOutput ().largestScreenSize ();
+	if (screen.x > 0 && screen.y > 0) {
+	    this->m_player->setTargetCap (screen.x, screen.y);
+	}
+    }
     // --silent disables audio (audio.enabled = false) and must mute video wallpapers too;
     // a volume of 0 mutes the mpv backend (matching what --volume 0 already does).
     const auto& audioSettings = this->getContext ().getApp ().getContext ().settings.audio;
@@ -33,7 +39,15 @@ CVideo::CVideo (
     this->m_player->incrementUsageCount ();
 }
 
-CVideo::~CVideo () { this->m_player->decrementUsageCount (); }
+CVideo::~CVideo () = default;
+
+void CVideo::setResting (const bool resting) {
+    if (resting) {
+	this->m_player->decrementUsageCount ();
+    } else {
+	this->m_player->incrementUsageCount ();
+    }
+}
 
 void CVideo::renderFrame (const glm::ivec4& viewport) {
     // ensure the video's audio follows audio detection rules
@@ -51,16 +65,40 @@ void CVideo::renderFrame (const glm::ivec4& viewport) {
     this->m_player->render ();
 }
 
+void CVideo::notePresentedSize (const glm::ivec2& size) {
+    if (!this->hasPicture () || (this->getState ().getClampingMode () & TextureFlags_NoInterpolation) != 0) {
+	return;
+    }
+
+    // Screens draw at their own rates, so one that shows it larger can be missing for a few frames. It grows at once
+    // and only shrinks when no screen needed the size for a while.
+    constexpr std::chrono::seconds SHRINKS_AFTER { 2 };
+    const auto now = std::chrono::steady_clock::now ();
+    const auto before = this->m_shownSize;
+    this->m_recentSize = glm::max (this->m_recentSize, size);
+    this->m_shownSize = glm::max (this->m_shownSize, size);
+
+    if (now - this->m_recentSince >= SHRINKS_AFTER) {
+	this->m_shownSize = this->m_recentSize;
+	this->m_recentSize = size;
+	this->m_recentSince = now;
+    }
+
+    if (this->m_shownSize != before) {
+	this->m_player->setTargetCap (this->m_shownSize.x, this->m_shownSize.y);
+    }
+}
+
 const Data::Model::Video& CVideo::getVideo () const { return *this->getWallpaperData ().as<Data::Model::Video> (); }
 
 void CVideo::setPause (bool newState) {
-    CWallpaper::setPause (newState);
-
     if (newState) {
 	this->m_player->setPaused ();
     } else {
 	this->m_player->clearPaused ();
     }
+
+    CWallpaper::setPause (newState);
 }
 
 void CVideo::setPlaybackSpeed (const float speed) {

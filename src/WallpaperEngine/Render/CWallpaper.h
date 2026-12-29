@@ -61,6 +61,11 @@ public:
      * Pause the renderer
      */
     virtual void setPause (bool newState);
+    /**
+     * A pause this long gives back what only playing needs. The picture stays, and playing again takes a moment;
+     * after a shorter pause it goes on at once.
+     */
+    static constexpr float LONG_PAUSE_S = 10.0f;
     [[nodiscard]] bool isPaused () const { return this->m_paused; }
 
     virtual void setPlaybackSpeed (float speed);
@@ -195,6 +200,11 @@ public:
     );
 
 protected:
+    /** Gives back what only playing needs, or with false gets it again; for a long pause and its end */
+    virtual void setResting (bool) { }
+    /** The size the whole wallpaper has on a screen, for each time one shows it */
+    virtual void notePresentedSize (const glm::ivec2&) { }
+
     CWallpaper (
 	const Wallpaper& wallpaperData, RenderContext& context, AudioContext& audioContext,
 	const WallpaperState::TextureUVsScaling& scalingMode, const uint32_t& clampMode
@@ -252,6 +262,9 @@ private:
     glm::vec4 m_colorCorrection = { 1.0f, 1.0f, 1.0f, 0.0f };
     uint32_t m_padding = 0;
     bool m_paused = false;
+    bool m_resting = false;
+    /** Seconds since it was paused */
+    float m_pausedFor = 0.0f;
     float m_playbackSpeed = 1.0f;
     int m_audioVolume;
     /** Seconds this wallpaper has played for, and where it was when it last drew */

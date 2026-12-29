@@ -4,13 +4,34 @@
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <format>
+#include <fstream>
 #include <mpv/render_gl.h>
 #include <mpv/stream_cb.h>
 #include <thread>
 
 using namespace WallpaperEngine::VideoPlayback::MPV;
+
+static std::pair<int64_t, int64_t>
+targetSize (const int64_t videoW, const int64_t videoH, const int64_t capW, const int64_t capH) {
+    if (videoW <= 0 || videoH <= 0 || capW <= 0 || capH <= 0 || (capW >= videoW && capH >= videoH)) {
+	return { videoW, videoH };
+    }
+    const double sx = static_cast<double> (capW) / static_cast<double> (videoW);
+    const double sy = static_cast<double> (capH) / static_cast<double> (videoH);
+    const double scale = std::min (1.0, std::max (sx, sy));
+    return { std::max<int64_t> (1, std::lround (videoW * scale)), std::max<int64_t> (1, std::lround (videoH * scale)) };
+}
+
+static bool isGifFile (const std::filesystem::path& path) {
+    std::ifstream file (path, std::ios::binary);
+    char header[6] = {};
+    return file.read (header, sizeof (header))
+	&& (std::memcmp (header, "GIF87a", 6) == 0 || std::memcmp (header, "GIF89a", 6) == 0);
+}
 
 // LWE_MPV_REALSYNC restores mpv's real ARB_sync entry points and direct rendering
 static bool useRealMpvSync () {
@@ -42,7 +63,9 @@ static void* get_proc_address (void* ctx, const char* name) {
 GLPlayer::GLPlayer (
     RenderContext& context, GLuint outputTexture, const std::filesystem::path& file, const int64_t baseWidth,
     const int64_t baseHeight, const GLuint fbo
-) : ContextAware (context), m_outputTexture (outputTexture), m_width (baseWidth), m_height (baseHeight) {
+) :
+    ContextAware (context), m_outputTexture (outputTexture), m_width (baseWidth), m_height (baseHeight),
+    m_texWidth (baseWidth), m_texHeight (baseHeight) {
     this->m_fbo = fbo;
     this->m_doWeOwnFramebuffer = this->m_fbo == GL_NONE;
 
@@ -53,7 +76,9 @@ GLPlayer::GLPlayer (
 GLPlayer::GLPlayer (
     RenderContext& context, const GLuint outputTexture, MemoryStreamProtocolUniquePtr stream, const int64_t baseWidth,
     const int64_t baseHeight, const GLuint fbo
-) : ContextAware (context), m_outputTexture (outputTexture), m_width (baseWidth), m_height (baseHeight) {
+) :
+    ContextAware (context), m_outputTexture (outputTexture), m_width (baseWidth), m_height (baseHeight),
+    m_texWidth (baseWidth), m_texHeight (baseHeight) {
     this->m_fbo = fbo;
     this->m_doWeOwnFramebuffer = this->m_fbo == GL_NONE;
 
@@ -156,6 +181,25 @@ void GLPlayer::clearPaused () {
     }
 }
 
+void GLPlayer::setTargetCap (const int64_t width, const int64_t height) {
+    this->m_targetCapWidth = std::max<int64_t> (0, width);
+    this->m_targetCapHeight = std::max<int64_t> (0, height);
+    if (this->m_handle != nullptr && this->m_cuvidResizeWidth > 0
+	&& (this->m_targetCapWidth == 0 || this->m_targetCapHeight == 0
+	    || this->m_targetCapWidth > this->m_cuvidResizeWidth
+	    || this->m_targetCapHeight > this->m_cuvidResizeHeight)) {
+	// at its full size from now on: one that keeps growing would start again and again
+	this->m_knownSourceWidth = this->m_knownSourceHeight = 0;
+	this->stop ();
+	this->play ();
+    }
+}
+
+void GLPlayer::setKnownSourceSize (const int64_t width, const int64_t height) {
+    this->m_knownSourceWidth = std::max<int64_t> (0, width);
+    this->m_knownSourceHeight = std::max<int64_t> (0, height);
+}
+
 void GLPlayer::render () const {
     // rendering should only happen if the texture is in use
     if (this->m_handle == nullptr) {
@@ -212,24 +256,52 @@ void GLPlayer::render () const {
 	    continue;
 	}
 
-	if (width < 0 || height < 0) {
+	if (width <= 0 || height <= 0) {
 	    continue;
 	}
 
+	this->m_opened = true;
 	this->m_width = width;
 	this->m_height = height;
+    }
+
+    if (this->m_awaitingFrame) {
+	if (!this->m_opened || (mpv_render_context_update (this->m_renderContext) & MPV_RENDER_UPDATE_FRAME) == 0) {
+	    return;
+	}
+	if (this->m_cudaInteropLoaded && this->decodesOnProcessor ()) {
+	    this->releaseHardwareDecode ();
+	    return;
+	}
+	this->m_awaitingFrame = false;
+	this->m_hasPicture = true;
+	// or the video would loop to where it went on, not to its start
+	mpv_set_property_string (this->m_handle, "start", "none");
+    } else if (this->m_cudaInteropLoaded && this->m_decoder == "no" && this->decodesOnProcessor ()) {
+	this->releaseHardwareDecode ();
+	return;
+    }
+
+    const auto [texW, texH]
+	= targetSize (this->m_width, this->m_height, this->m_targetCapWidth, this->m_targetCapHeight);
+    if (texW <= 0 || texH <= 0) {
+	return;
+    }
+    if (texW != this->m_texWidth || texH != this->m_texHeight) {
+	this->m_texWidth = texW;
+	this->m_texHeight = texH;
 	resized = true;
-	this->m_hasPicture = width > 0 && height > 0;
-	// reconfigure the texture
 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
-	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+	glTexImage2D (
+	    GL_TEXTURE_2D, 0, GL_RGBA8, this->m_texWidth, this->m_texHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr
+	);
     }
 
     // render the next
-    glViewport (0, 0, this->m_width, this->m_height);
+    glViewport (0, 0, this->m_texWidth, this->m_texHeight);
 
-    mpv_opengl_fbo fbo { static_cast<int> (this->m_fbo), static_cast<int> (this->m_width),
-			 static_cast<int> (this->m_height), GL_RGBA8 };
+    mpv_opengl_fbo fbo { static_cast<int> (this->m_fbo), static_cast<int> (this->m_texWidth),
+			 static_cast<int> (this->m_texHeight), GL_RGBA8 };
 
     // no need to flip as it'll be handled by the wallpaper rendering code
     int flip_y = 0;
@@ -344,18 +416,51 @@ void GLPlayer::init () {
     // off whenever the stubs are active; both flip together on LWE_MPV_REALSYNC
     mpv_set_option_string (this->m_handle, "vd-lavc-dr", useRealMpvSync () ? "auto" : "no");
 
-    std::string hwdec = Application::Config::get ().hwdec.value;
+    std::string hwdec = this->m_noHardwareDecode ? "no" : Application::Config::get ().hwdec.value;
 
     if (hwdec == "auto") {
+	// Both of FFmpeg's ways into NVDEC decode the same pictures. For "cuda" mpv doesn't allocate a set of them that
+	// it never uses, 100 MB for a 4K video, but mpv 0.42 can't open it and goes on to "nvdec".
 	// mpv's own auto also tries decoders that copy every frame back, which costs more than the CPU decoding it
 	const auto* vendor = reinterpret_cast<const char*> (glGetString (GL_VENDOR));
 	const bool nvidia = vendor != nullptr && std::string_view (vendor).starts_with ("NVIDIA");
-	hwdec = this->getContext ().softwareGL () ? "no" : nvidia ? "nvdec" : "vaapi";
+	hwdec = this->getContext ().softwareGL () ? "no" : nvidia ? "cuda,nvdec" : "vaapi";
     }
 
-    // mpv would start CUDA on any computer that has it, even to decode on the CPU
-    if (hwdec == "no" || hwdec == "vaapi") {
-	mpv_set_option_string (this->m_handle, "gpu-hwdec-interop", hwdec.c_str ());
+    // By default mpv prepares for every decoder there is. That starts CUDA on any computer that has it, even to decode
+    // on the CPU, and for NVDEC it starts it twice: NVIDIA's VA-API driver uses it too. Each time takes 160 MB.
+    const bool nvdec = hwdec == "cuda,nvdec" || hwdec == "cuda" || hwdec == "nvdec";
+    this->m_cudaInteropLoaded = nvdec;
+    if (hwdec == "no" || hwdec == "vaapi" || nvdec) {
+	mpv_set_option_string (this->m_handle, "gpu-hwdec-interop", nvdec ? "cuda" : hwdec.c_str ());
+    }
+
+    // every thread that feeds the graphics card's decoder keeps a frame of its own; mpv before 0.41 has one and no
+    // such option
+    mpv_set_option_string (this->m_handle, "hwdec-threads", "1");
+
+    this->m_cuvidResizeWidth = 0;
+    this->m_cuvidResizeHeight = 0;
+    if (nvdec) {
+	// mpv shows NVDEC's own output pictures, so there must be one for every frame that is decoded, and allocates
+	// yet another set that it doesn't use. Without this flag FFmpeg copies each picture to that set, and NVDEC
+	// needs a single output picture.
+	std::string lavcOpts = "hwaccel_flags=-unsafe_output";
+	// mpv < 2.4 opens FFmpeg's *_cuvid decoder, whose hardware scaler shrinks decoded output surfaces in place
+	if (mpv_client_api_version () < MPV_MAKE_VERSION (2, 4) && this->m_knownSourceWidth > 0
+	    && this->m_knownSourceHeight > 0 && this->m_targetCapWidth > 0 && this->m_targetCapHeight > 0) {
+	    auto [rw, rh] = targetSize (
+		this->m_knownSourceWidth, this->m_knownSourceHeight, this->m_targetCapWidth, this->m_targetCapHeight
+	    );
+	    rw = (rw + 1) & ~int64_t { 1 };
+	    rh = (rh + 1) & ~int64_t { 1 };
+	    if (rw >= 16 && rh >= 16 && (rw < this->m_knownSourceWidth || rh < this->m_knownSourceHeight)) {
+		this->m_cuvidResizeWidth = rw;
+		this->m_cuvidResizeHeight = rh;
+		lavcOpts += std::format (",resize={}x{}", rw, rh);
+	    }
+	}
+	mpv_set_option_string (this->m_handle, "vd-lavc-o", lavcOpts.c_str ());
     }
 
     if (mpv_initialize (this->m_handle) < 0) {
@@ -364,11 +469,11 @@ void GLPlayer::init () {
     mpv_observe_property (this->m_handle, 1, "hwdec-current", MPV_FORMAT_STRING);
 
     mpv_set_property_string (this->m_handle, "hwdec", hwdec.c_str ());
-    // each spare frame costs graphics memory (mpv's default is 6). NVDEC can't grow its pool: with 2, some videos ran
-    // out of room, lost frames and fell back to the CPU; 3 was enough, and 4 leaves one to spare. Ignored under
-    // software decode. Override with LWE_MPV_EXTRA_FRAMES.
+    // each spare frame costs graphics memory (mpv's default is 6). NVDEC's pictures are copied as soon as they are
+    // decoded, so its pool only has to hold what decoding itself needs, and 1 gives it what FFmpeg would. Ignored
+    // under software decode. Override with LWE_MPV_EXTRA_FRAMES.
     const char* efMode = getenv ("LWE_MPV_EXTRA_FRAMES");
-    const char* spareFrames = efMode && *efMode ? efMode : hwdec == "nvdec" ? "4" : "2";
+    const char* spareFrames = efMode && *efMode ? efMode : nvdec ? "1" : "2";
     mpv_set_property_string (this->m_handle, "hwdec-extra-frames", spareFrames);
     mpv_set_property_string (this->m_handle, "loop", "inf");
     mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_volume);
@@ -392,7 +497,10 @@ void GLPlayer::init () {
     mpv_set_property_string (this->m_handle, "pause", this->m_paused ? "yes" : "no");
 }
 
-void GLPlayer::setSource (const std::filesystem::path& file) { this->m_file = file; }
+void GLPlayer::setSource (const std::filesystem::path& file) {
+    this->m_file = file;
+    this->m_noHardwareDecode = isGifFile (file);
+}
 
 void GLPlayer::setSource (MemoryStreamProtocolUniquePtr source) { this->m_stream = std::move (source); }
 
@@ -406,6 +514,12 @@ void GLPlayer::play () {
     }
 
     this->init ();
+    this->m_awaitingFrame = true;
+    this->m_opened = false;
+
+    if (this->m_position > 0.0) {
+	mpv_set_property_string (this->m_handle, "start", std::format ("{:.6f}", this->m_position).c_str ());
+    }
 
     if (this->m_file.has_value ()) {
 	// build the path to the video file
@@ -426,9 +540,27 @@ void GLPlayer::play () {
     }
 }
 
+bool GLPlayer::decodesOnProcessor () const {
+    // asked now, as the last event about it can be from before the decoder was ready
+    char* active = mpv_get_property_string (this->m_handle, "hwdec-current");
+    const bool software = active != nullptr && std::string_view (active) == "no";
+    mpv_free (active);
+    return software;
+}
+
+void GLPlayer::releaseHardwareDecode () const {
+    this->m_noHardwareDecode = true;
+    auto* self = const_cast<GLPlayer*> (this);
+    self->stop ();
+    self->play ();
+}
+
 void GLPlayer::stop () {
-    this->m_decoder.clear ();
-    // clean up mpv and get it ready to start again at some point
+    // clean up mpv and get it ready to start again at some point, where it was
+    if (this->m_handle && !this->m_awaitingFrame) {
+	mpv_get_property (this->m_handle, "time-pos", MPV_FORMAT_DOUBLE, &this->m_position);
+    }
+
     if (this->m_renderContext) {
 	mpv_render_context_free (this->m_renderContext);
 	this->m_renderContext = nullptr;
@@ -438,6 +570,10 @@ void GLPlayer::stop () {
 	mpv_terminate_destroy (this->m_handle);
 	this->m_handle = nullptr;
     }
+
+    this->m_cudaInteropLoaded = false;
+    this->m_cuvidResizeWidth = 0;
+    this->m_cuvidResizeHeight = 0;
 }
 
 extern "C" GLPlayer* lweCreatePlayer (

@@ -223,13 +223,6 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
 	);
     }
 
-    // register both FBOs into the scene
-    std::ostringstream nameA, nameB;
-
-    // TODO: determine when _rt_imageLayerComposite and _rt_imageLayerAlbedo is used
-    nameA << "_rt_imageLayerComposite_" << this->getImage ().id << "_a";
-    nameB << "_rt_imageLayerComposite_" << this->getImage ().id << "_b";
-
     static const bool s_fboCoverage = getenv ("LWE_NOFBOCOVERAGE") == nullptr;
     static const bool s_fboCoverageLog = getenv ("LWE_FBOCOVERAGE") != nullptr;
     glm::vec2 fboBase = { size.x, size.y };
@@ -243,21 +236,14 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
 	    );
 	}
     }
-    // unclamped composites keep effect chains at their uncapped size
-    const glm::vec2 fboSize = scene.clampToEffectCap (fboBase);
-    const uint32_t fboFlags = this->m_texture->getFlags ();
-    const TextureFormat compositeFormat = scene.isHdrBloom () ? TextureFormat_RGBA16161616f : TextureFormat_ARGB8888;
-    auto [poolA, poolB] = scene.leaseCompositePair (this->getImage ().id, fboSize, fboFlags, compositeFormat);
-    if (poolA != nullptr && poolB != nullptr) {
-	this->m_currentMainFBO = this->m_mainFBO = poolA;
-	this->m_currentSubFBO = this->m_subFBO = poolB;
-    } else {
-	this->m_currentMainFBO = this->m_mainFBO = scene.create (
-	    nameA.str (), compositeFormat, fboFlags, 1, { fboSize.x, fboSize.y }, { fboSize.x, fboSize.y }
-	);
-	this->m_currentSubFBO = this->m_subFBO = scene.create (
-	    nameB.str (), compositeFormat, fboFlags, 1, { fboSize.x, fboSize.y }, { fboSize.x, fboSize.y }
-	);
+    this->m_compositeSize = scene.clampToEffectCap (fboBase);
+    this->m_compositeFlags = this->m_texture->getFlags ()
+	& (TextureFlags_ClampUVs | TextureFlags_ClampUVsBorder | TextureFlags_NoInterpolation);
+    this->m_compositeFormat = scene.isHdrBloom () ? TextureFormat_RGBA16161616f : TextureFormat_ARGB8888;
+
+    // the effects of this layer and of others look these up by name while they are built
+    if (scene.isCompositeShared (this->getImage ().id)) {
+	this->ensureCompositeFBOs ();
     }
 
     // build a list of vertices, these might need some change later (or maybe invert the camera)
@@ -387,8 +373,22 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     this->m_texture->incrementUsageCount ();
 }
 
+void CImage::setResting (const bool resting) {
+    if (resting == this->m_resting) {
+	return;
+    }
+
+    this->m_resting = resting;
+
+    if (resting) {
+	this->m_texture->decrementUsageCount ();
+    } else {
+	this->m_texture->incrementUsageCount ();
+    }
+}
+
 CImage::~CImage () {
-    this->m_texture->decrementUsageCount ();
+    this->setResting (true);
 
     // delete passes first as they depend on the image's data
     for (auto* pass : this->m_passes) {
@@ -738,8 +738,11 @@ void CImage::setup () {
 				continue;
 			    }
 
-			    this->m_swapCommands.push_back (SwapCommand {
-				.beforePass = this->m_passes.size (), .first = first->second, .second = second->second });
+			    this->m_swapCommands.push_back (
+				SwapCommand { .beforePass = this->m_passes.size (),
+					      .first = first->second,
+					      .second = second->second }
+			    );
 			    continue;
 			}
 
@@ -769,7 +772,8 @@ void CImage::setup () {
 				: std::optional<std::reference_wrapper<std::string>> (std::nullopt);
 
 			    this->m_passes.push_back (new CPass (
-				*this, fboProvider, *pass, override, this->bindsFor (**curEffect, cur->combos), target, true
+				*this, fboProvider, *pass, override, this->bindsFor (**curEffect, cur->combos), target,
+				true
 			    ));
 			}
 
@@ -899,7 +903,40 @@ const TextureMap& CImage::bindsFor (const EffectPass& pass, const ComboMap& comb
     return *this->m_conditionalBinds.emplace_back (std::move (binds));
 }
 
+void CImage::ensureCompositeFBOs () {
+    if (this->m_mainFBO != nullptr && this->m_subFBO != nullptr) {
+	return;
+    }
+
+    auto& scene = this->getScene ();
+    auto [poolA, poolB] = scene.leaseCompositePair (
+	this->getImage ().id, this->m_compositeSize, this->m_compositeFlags, this->m_compositeFormat
+    );
+    if (poolA != nullptr && poolB != nullptr) {
+	this->m_currentMainFBO = this->m_mainFBO = poolA;
+	this->m_currentSubFBO = this->m_subFBO = poolB;
+    } else {
+	const std::string base = "_rt_imageLayerComposite_" + std::to_string (this->getImage ().id);
+	this->m_currentMainFBO = this->m_mainFBO = scene.create (
+	    base + "_a", this->m_compositeFormat, this->m_compositeFlags, 1, this->m_compositeSize,
+	    this->m_compositeSize
+	);
+	this->m_currentSubFBO = this->m_subFBO = scene.create (
+	    base + "_b", this->m_compositeFormat, this->m_compositeFlags, 1, this->m_compositeSize,
+	    this->m_compositeSize
+	);
+    }
+}
+
 void CImage::setupPasses () {
+    const bool shared = this->getScene ().isCompositeShared (this->getImage ().id);
+    const bool needsComposite = shared || this->m_passes.size () > 1
+	|| (!this->m_passes.empty () && !this->m_passes.front ()->getTarget ().has_value ()
+	    && !this->shouldRenderFinalPass (true));
+    if (needsComposite && (shared || this->getImage ().visible->value->getBool ())) {
+	this->ensureCompositeFBOs ();
+    }
+
     // do a pass on everything and setup proper inputs and values
     std::shared_ptr<const CFBO> drawTo = this->m_currentMainFBO;
     std::shared_ptr<const TextureProvider> asInput = this->getTexture ();
@@ -1126,7 +1163,7 @@ void CImage::render () {
     const float pxPerUnit = static_cast<float> (this->getScene ().getFBO ()->getRealWidth ())
 	/ this->getScene ().getCamera ().getWidth ();
     // a layer with effects, or a hidden one other layers read, draws its texture into the composite only
-    const glm::vec2 drawnSize = this->m_passes.size () > 1 || !imgVisible
+    const glm::vec2 drawnSize = this->m_mainFBO != nullptr && (this->m_passes.size () > 1 || !imgVisible)
 	? glm::vec2 (this->m_mainFBO->getRealWidth (), this->m_mainFBO->getRealHeight ())
 	: glm::abs (glm::vec2 (this->m_pos.z - this->m_pos.x, this->m_pos.w - this->m_pos.y)) * pxPerUnit;
     expandCappedTexture (this->m_texture.get (), drawnSize.x, drawnSize.y);
@@ -1300,8 +1337,7 @@ void CImage::uploadGeometryBuffers (const glm::vec2& size, const GLfloat z) {
     upload (this->m_copySpacePosition, copySpacePosition, this->m_uploadedCopyPosition);
     upload (this->m_texcoordCopy, texcoordCopy, this->m_uploadedCopyTexcoord);
 
-    this->m_sceneCenter
-	= glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, z);
+    this->m_sceneCenter = glm::vec3 ((this->m_pos.x + this->m_pos.z) / 2.0f, (this->m_pos.y + this->m_pos.w) / 2.0f, z);
     this->m_modelViewProjectionCopy = this->getImage ().model->passthrough
 	? this->m_modelViewProjectionScreen
 	: glm::ortho<float> (0.0, size.x, 0.0, size.y);
@@ -1458,9 +1494,8 @@ glm::mat4 CImage::buildScreenViewProjection () const {
 void CImage::updateScreenSpacePosition () {
     const ResolvedTransform transform = this->updateGeometryBuffers ();
 
-    const glm::mat4 rotModel = this->m_isShape
-	? glm::mat4 (1.0f)
-	: EngineUniforms::rotationAbout (this->m_sceneCenter, transform.rotation);
+    const glm::mat4 rotModel
+	= this->m_isShape ? glm::mat4 (1.0f) : EngineUniforms::rotationAbout (this->m_sceneCenter, transform.rotation);
 
     glm::mat4 mvp = this->buildScreenViewProjection ();
 

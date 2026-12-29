@@ -322,6 +322,14 @@ void CWallpaper::render (
 	}
     }
 
+    const float du = std::abs (uend - ustart);
+    const float dv = std::abs (vend - vstart);
+    if (du > 1e-4f && dv > 1e-4f) {
+	this->notePresentedSize (
+	    { static_cast<int> (std::ceil (viewport.z / du)), static_cast<int> (std::ceil (viewport.w / dv)) }
+	);
+    }
+
     const GLfloat texCoords[] = {
 	ustart, vstart, uend, vstart, ustart, vend, ustart, vend, uend, vstart, uend, vend,
     };
@@ -402,10 +410,30 @@ void CWallpaper::render (
 void CWallpaper::tick (const float seconds) {
     if (!this->m_paused) {
 	this->m_time += seconds * this->m_playbackSpeed;
+	return;
+    }
+
+    this->m_pausedFor += seconds;
+
+    if (!this->m_resting && this->m_pausedFor >= LONG_PAUSE_S) {
+	this->m_resting = true;
+	this->setResting (true);
     }
 }
 
-void CWallpaper::setPause (bool newState) { this->m_paused = newState; }
+void CWallpaper::setPause (bool newState) {
+    if (newState == this->m_paused) {
+	return;
+    }
+
+    this->m_paused = newState;
+
+    if (!newState && this->m_resting) {
+	this->m_resting = false;
+	this->setResting (false);
+    }
+    this->m_pausedFor = 0.0f;
+}
 
 void CWallpaper::setPlaybackSpeed (float speed) { this->m_playbackSpeed = speed; }
 
@@ -426,9 +454,6 @@ void CWallpaper::setupFramebuffers () {
     // create framebuffer for the scene
     this->m_sceneFBO
 	= this->create ("_rt_FullFrameBuffer", this->m_sceneFormat, clamp, 1.0, { width, height }, { width, height });
-    if (this->m_wallpaperData.is<Scene> ()) {
-	this->m_sceneFBO->ensureDepthAttachment ();
-    }
 
     this->alias ("_rt_MipMappedFrameBuffer", "_rt_FullFrameBuffer");
 }

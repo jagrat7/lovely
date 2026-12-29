@@ -5,10 +5,11 @@
 #   bash packaging/release/docker-build.sh     # from the host, runs this in docker
 #
 # Produces, in $OUT_DIR (default dist/):
-#   linux-wallpaperengine-<VERSION>-linux-x86_64.tar.gz
-#   linux-wallpaperengine-<VERSION>-linux-x86_64.tar.gz.sha256
+#   lovely-<VERSION>-linux-x86_64.tar.gz
+#   lovely-<VERSION>-linux-x86_64.tar.gz.sha256
+#   and a copy of both under the old name, linux-wallpaperengine-<VERSION>-...
 #
-# The tarball holds one directory, linux-wallpaperengine-<VERSION>-linux-x86_64/,
+# The tarball holds one directory, lovely-<VERSION>-linux-x86_64/,
 # with everything `cmake --install --component lwe` puts in place, a lib/ folder
 # of bundled libraries (see bundle.py), and every ELF stripped.
 #
@@ -33,7 +34,7 @@ if [[ ! $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "VERSION must hold one line such as 1.2.0 (found '$VERSION')" >&2
     exit 1
 fi
-NAME="linux-wallpaperengine-${VERSION}-linux-x86_64"
+NAME="lovely-${VERSION}-linux-x86_64"
 
 if [ -n "${HOST_UID:-}" ]; then
     trap 'chown -R "$HOST_UID:${HOST_GID:-$HOST_UID}" "$BUILD_DIR" "$OUT_DIR" 2>/dev/null || true' EXIT
@@ -69,7 +70,7 @@ stage="$BUILD_DIR/release-stage"
 rm -rf "$stage"
 mkdir -p "$stage"
 cmake --install "$BUILD_DIR" --prefix "$stage/$NAME" --component lwe
-for exe in linux-wallpaperengine lwe-web-helper lwe-web-service lwe_bc7enc liblinux-wallpaperengine-lib.so lwe-video.so lwe-sound.so lwe-picture.so; do
+for exe in lovely lwe-web-helper lwe-web-service lwe_bc7enc liblovely.so lwe-video.so lwe-sound.so lwe-picture.so; do
     if [ ! -f "$stage/$NAME/$exe" ]; then
         echo "the install is missing $exe" >&2
         exit 1
@@ -79,11 +80,17 @@ done
 echo "== bundle =="
 python3 -I "$here/bundle.py" "$stage/$NAME"
 
+# Old names for WallpaperX's Update button, and the archive copy below: remove after 1.5.1
+ln -s lovely "$stage/$NAME/linux-wallpaperengine"
+
 echo "== package =="
 mkdir -p "$OUT_DIR"
 tarball="$OUT_DIR/$NAME.tar.gz"
 tar -C "$stage" --owner=0 --group=0 --numeric-owner --sort=name -czf "$tarball" "$NAME"
 (cd "$OUT_DIR" && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
+old="linux-wallpaperengine-${VERSION}-linux-x86_64.tar.gz"
+cp "$tarball" "$OUT_DIR/$old"
+(cd "$OUT_DIR" && sha256sum "$old" > "$old.sha256")
 
 echo "== smoke test =="
 bash "$here/smoke.sh" "$tarball"

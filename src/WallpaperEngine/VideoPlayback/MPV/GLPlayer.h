@@ -48,7 +48,7 @@ public:
      * Decrements the usage count of the player
      *
      * Directly controls playback, only stopped when nothing is using it
-     * De-initializes mpv if needed
+     * De-initializes mpv if needed; the last picture stays, and the video goes on from there
      */
     virtual void decrementUsageCount ();
 
@@ -61,6 +61,10 @@ public:
     virtual void setSpeed (double speed);
     virtual void setPaused ();
     virtual void clearPaused ();
+    /** The size it is shown at, which its picture needs no more than; 0 for its own size */
+    virtual void setTargetCap (int64_t width, int64_t height);
+    /** Lets the decoder shrink the video, which it can only do when the size is known before it starts */
+    virtual void setKnownSourceSize (int64_t width, int64_t height);
 
     virtual void render () const;
 
@@ -68,7 +72,7 @@ public:
     [[nodiscard]] virtual std::optional<DecoderStatus> decoderStatus () const;
     virtual int getWidth () const;
     virtual int getHeight () const;
-    /** Whether the video opened, so that render draws it */
+    /** Whether a frame of the video was drawn */
     virtual bool hasPicture () const { return this->m_hasPicture; }
 
 private:
@@ -78,6 +82,9 @@ private:
     void setSource (MemoryStreamProtocolUniquePtr source);
     void setSource (const std::filesystem::path& file);
     void stop ();
+    [[nodiscard]] bool decodesOnProcessor () const;
+    /** Starts again without CUDA, which takes 160 MB and can't decode this video */
+    void releaseHardwareDecode () const;
 
 protected:
     bool m_doWeOwnFramebuffer;
@@ -85,9 +92,17 @@ protected:
     GLuint m_fbo = GL_NONE;
     mutable int64_t m_width;
     mutable int64_t m_height;
+    mutable int64_t m_texWidth = 0;
+    mutable int64_t m_texHeight = 0;
+    int64_t m_targetCapWidth = 0;
+    int64_t m_targetCapHeight = 0;
+    int64_t m_knownSourceWidth = 0;
+    int64_t m_knownSourceHeight = 0;
+    mutable int64_t m_cuvidResizeWidth = 0;
+    mutable int64_t m_cuvidResizeHeight = 0;
     mutable bool m_hasPicture = false;
-    mpv_handle* m_handle = nullptr;
-    mpv_render_context* m_renderContext = nullptr;
+    mutable mpv_handle* m_handle = nullptr;
+    mutable mpv_render_context* m_renderContext = nullptr;
     double m_volume = 0.0f;
     double m_speed = 1.0;
     bool m_muted = false;
@@ -97,6 +112,14 @@ protected:
     std::optional<MemoryStreamProtocolUniquePtr> m_stream;
     uint32_t m_usageCount = 0;
     mutable std::string m_decoder;
+    /** Where the video goes on when it plays again, in seconds */
+    mutable double m_position = 0.0;
+    /** Whether it started and has no frame yet: drawing now would replace the last picture with black */
+    mutable bool m_awaitingFrame = false;
+    /** Whether its size is known since it started */
+    mutable bool m_opened = false;
+    mutable bool m_cudaInteropLoaded = false;
+    mutable bool m_noHardwareDecode = false;
 };
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;

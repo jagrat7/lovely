@@ -78,7 +78,7 @@ std::atomic<uint64_t> g_ramSlimTotal { 0 };
 
 // only a capped texture is uploaded again: it keeps one copy, the compressed one when it has it
 void slimRetainedPixels (const WallpaperEngine::Data::Assets::Texture& header, const bool capped) {
-    // video payloads are streamed by the player from the retained buffer - never slim
+    // the player has a video's only copy
     if (header.isVideoMp4 || (header.flags & WallpaperEngine::Data::Assets::TextureFlags_Video) != 0) {
 	return;
     }
@@ -384,12 +384,37 @@ void CTexture::createGL () {
 	this->setupOpenGLParameters (0);
 
 	const auto mipmap = *this->m_header->images.begin ()->second.begin ();
+	mipmap->compressedData.reset ();
+
+	int64_t initialW = this->m_header->textureWidth;
+	int64_t initialH = this->m_header->textureHeight;
+	const auto& quality = this->getContext ().getApp ().getContext ().settings.render.quality;
+	const float ssfactor = LoadQuality::ssfactor (quality.ssfactor);
+	if ((this->m_header->flags & TextureFlags_NoInterpolation) == 0 && ssfactor > 0.0f) {
+	    const glm::ivec2 screen = this->getContext ().getOutput ().largestScreenSize ();
+	    if (screen.x > 0 && screen.y > 0) {
+		const float factor = std::max (1.0f, ssfactor);
+		this->m_videoCap = { static_cast<int> (std::ceil (screen.x * factor)),
+				     static_cast<int> (std::ceil (screen.y * factor)) };
+		if (initialW > 0 && initialH > 0 && (this->m_videoCap.x < initialW || this->m_videoCap.y < initialH)) {
+		    const double sx = static_cast<double> (this->m_videoCap.x) / static_cast<double> (initialW);
+		    const double sy = static_cast<double> (this->m_videoCap.y) / static_cast<double> (initialH);
+		    const double scale = std::min (1.0, std::max (sx, sy));
+		    initialW = std::max<int64_t> (1, std::lround (initialW * scale));
+		    initialH = std::max<int64_t> (1, std::lround (initialH * scale));
+		}
+	    }
+	}
 
 	this->m_player = createPlayer (
 	    this->getContext (), this->m_textureID[0],
-	    std::make_unique<MemoryStreamProtocol> (mipmap->uncompressedData.get (), mipmap->uncompressedSize),
-	    this->m_header->textureWidth, this->m_header->textureHeight
+	    std::make_unique<MemoryStreamProtocol> (std::move (mipmap->uncompressedData), mipmap->uncompressedSize),
+	    initialW, initialH
 	);
+	this->m_player->setKnownSourceSize (this->m_header->width, this->m_header->height);
+	if (this->m_videoCap.x > 0 && this->m_videoCap.y > 0) {
+	    this->m_player->setTargetCap (this->m_videoCap.x, this->m_videoCap.y);
+	}
 	// setup texture video player
 	this->m_player->setMuted ();
 	this->m_player->setVolume (0.0f);
@@ -600,6 +625,15 @@ void CTexture::createGL () {
 }
 
 void CTexture::expandResidency (const float drawnWidth, const float drawnHeight) {
+    if (this->m_player != nullptr) {
+	if (this->m_videoCap.x > 0 && this->m_videoCap.y > 0
+	    && (drawnWidth > this->m_videoCap.x * 1.02f || drawnHeight > this->m_videoCap.y * 1.02f)) {
+	    this->m_videoCap = { std::max (this->m_videoCap.x, static_cast<int> (std::ceil (drawnWidth))),
+				 std::max (this->m_videoCap.y, static_cast<int> (std::ceil (drawnHeight))) };
+	    this->m_player->setTargetCap (this->m_videoCap.x, this->m_videoCap.y);
+	}
+	return;
+    }
     if (!this->m_residentScale.has_value () || this->m_textureID == nullptr) {
 	return;
     }
@@ -823,6 +857,18 @@ void CTexture::incrementUsageCount () const {
 void CTexture::decrementUsageCount () const {
     if (this->m_player) {
 	this->m_player->decrementUsageCount ();
+    }
+}
+
+void CTexture::setPaused (const bool paused) const {
+    if (!this->m_player) {
+	return;
+    }
+
+    if (paused) {
+	this->m_player->setPaused ();
+    } else {
+	this->m_player->clearPaused ();
     }
 }
 

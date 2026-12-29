@@ -12,7 +12,7 @@ The engine only listens when you ask it to:
   It also saves its state (below), and frees the screens while an app is fullscreen.
 
 ```
-linux-wallpaperengine --daemon
+lovely --daemon
 ```
 
 On the Wayland desktop that is for every screen that is plugged in, now or later. With
@@ -91,7 +91,7 @@ engine was started, not to what the last `show` said.
 | In `args` | Takes | Without it |
 |---|---|---|
 | `screens` | a list of screen names | all screens |
-| `scaling` | `stretch`, `fit` (all of it shows), `fill` (covers the screen) or `default` | `--scaling`, else `default` |
+| `scaling` | `stretch`, `fit` (all of it shows, with bars: it sets `clamp` to `border` unless you give one), `fill` (covers the screen) or `default`, the same as `fill` | `--scaling`, else `default` |
 | `clamp` | what is past the wallpaper's edge: `clamp` stretches the edge out, `border` leaves it empty, `repeat` tiles | `--edge`, else `clamp` |
 | `padding_color` | the color of what is left empty and behind see-through parts of a picture, as `#rrggbb`. It sets `clamp` to `border` unless you give one | `--padding-color`, else black |
 | `filter` | `linear`, or `nearest` to keep pixel art sharp (no effect on SVG) | `--filter`, else `linear` |

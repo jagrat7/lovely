@@ -136,6 +136,11 @@ Look Look::shown (const Look& launch, const std::filesystem::path& path, const n
 
     if (args.contains ("scaling")) {
 	next.build.scaling = scalingFromName (args["scaling"].get<std::string> ());
+
+	if (next.build.scaling == Scaling::ZoomFitUVs) {
+	    // bars, not the wallpaper's edge stretched over them
+	    next.build.clamp = TextureFlags_ClampUVsBorder;
+	}
     }
 
     if (args.contains ("padding_color")) {
@@ -734,14 +739,34 @@ void Screens::sync () {
     }
 }
 
+/**
+ * Mesa keeps the memory of what was freed, over 100 MB after a video, until something else is freed a while later.
+ * With only a paused or simple wallpaper left nothing ever is.
+ */
+static void sweepFreedMemory () {
+    GLuint texture = GL_NONE;
+    glGenTextures (1, &texture);
+    glBindTexture (GL_TEXTURE_2D, texture);
+    glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, 1024, 1024, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glDeleteTextures (1, &texture);
+}
+
 void Screens::tick (const float renderTime) {
     const float seconds = renderTime - this->m_lastTick.value_or (renderTime);
     this->m_lastTick = renderTime;
+    bool drawing = false;
 
     for (const auto* loaded : this->loaded ()) {
 	if (loaded->wallpaper != nullptr) {
 	    loaded->wallpaper->tick (seconds);
+	    drawing = true;
 	}
+    }
+
+    this->m_sinceSweep += seconds;
+    if (drawing && this->m_sinceSweep >= 3.0f) {
+	this->m_sinceSweep = 0.0f;
+	sweepFreedMemory ();
     }
 
     // nothing is drawn while suspended, so a transition waits too
@@ -849,10 +874,9 @@ bool Screens::anyTransition () const {
 }
 
 bool Screens::allHeld (const std::map<std::string, Render::Drivers::Output::OutputViewport*>& outputs) const {
-    return !outputs.empty ()
-	&& std::ranges::none_of (outputs | std::views::keys, [this] (const auto& output) {
-	       return this->needsFrame (output);
-	   });
+    return !outputs.empty () && std::ranges::none_of (outputs | std::views::keys, [this] (const auto& output) {
+	return this->needsFrame (output);
+    });
 }
 
 nlohmann::json Screens::status () const {
@@ -950,7 +974,8 @@ std::map<std::string, Screens::Saved> Screens::restore (
     for (const auto& [name, screen] : this->m_screens) {
 	// a file from before `screens` speaks for all of them, else a screen that is new here starts empty
 	if (screen.span
-	    || (this->m_context.settings.general.everyScreen && state.contains ("screens") && !screens.contains (name))) {
+	    || (this->m_context.settings.general.everyScreen && state.contains ("screens")
+		&& !screens.contains (name))) {
 	    continue;
 	}
 

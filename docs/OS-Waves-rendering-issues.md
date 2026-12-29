@@ -1,6 +1,6 @@
 # OS Waves (3014738359) - Rendering Issues Investigation
 
-Investigation of rendering differences between linux-wallpaperengine and the native
+Investigation of rendering differences between lovely and the native
 Windows Wallpaper Engine for the OS Waves wallpaper (workshop ID 3014738359).
 
 ## Wallpaper Structure
@@ -113,7 +113,7 @@ This follows the same pattern already used by `origin`, `scale`, `angles`,
 ## Reproduction
 
 ```bash
-linux-wallpaperengine \
+lovely \
   --assets-dir ~/.local/share/Steam/steamapps/common/wallpaper_engine/assets \
   --screen-root DP-2 --screen-root HDMI-A-1 \
   --fps 60 --silent \

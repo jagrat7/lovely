@@ -102,6 +102,7 @@ public:
 
     [[nodiscard]] int getWidth () const override;
     [[nodiscard]] int getHeight () const override;
+    void setPause (bool newState) override;
     void setAudioVolume (int volume) override;
 
     // LWE_SSFACTOR resolution clamp for the scene target and composition layers; the cap is the largest output times
@@ -199,6 +200,7 @@ public:
 
 protected:
     void renderFrame (const glm::ivec4& viewport) override;
+    void setResting (bool resting) override;
     void updateMouse (const glm::ivec4& viewport);
 
     friend class CWallpaper;

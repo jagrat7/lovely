@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.30)
-project(linux-wallpaperengine LANGUAGES C CXX)
+project(lovely LANGUAGES C CXX)
 
 # prevent installing to /usr by default so we don't bork anything
 if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
@@ -755,7 +755,7 @@ if(BUILD_TESTING)
 endif()
 
 add_library(
-    linux-wallpaperengine-lib SHARED
+    lovely-lib SHARED
 
     ${COMMON_SOURCES}
     ${WAYLAND_SOURCES}
@@ -763,7 +763,7 @@ add_library(
     ${HEADLESS_SOURCES}
     ${DEMOMODE_SOURCES})
 
-target_link_libraries (linux-wallpaperengine-lib PUBLIC
+target_link_libraries (lovely-lib PUBLIC
     ${OPENGL_LIBRARIES}
     glm::glm
     GLEW::GLEW
@@ -786,7 +786,7 @@ target_link_libraries (linux-wallpaperengine-lib PUBLIC
     qjs)
 if(DEMOMODE)
     # the recorder encodes with ffmpeg
-    target_link_libraries(linux-wallpaperengine-lib PUBLIC ${FFMPEG_LIBRARIES})
+    target_link_libraries(lovely-lib PUBLIC ${FFMPEG_LIBRARIES})
 endif()
 
 option(LOVELY_TRACY "Time each part of a frame with Tracy, see docs/profiling.md" OFF)
@@ -801,46 +801,46 @@ if(LOVELY_TRACY)
         GIT_SHALLOW TRUE
         SYSTEM)
     FetchContent_MakeAvailable(tracy)
-    target_link_libraries(linux-wallpaperengine-lib PUBLIC Tracy::TracyClient)
+    target_link_libraries(lovely-lib PUBLIC Tracy::TracyClient)
 endif()
 
 if (BUILD_TESTING)
     # the engine's own library, so the tests check what ships and nothing is compiled twice
-    target_link_libraries (tests PRIVATE Catch2::Catch2WithMain linux-wallpaperengine-lib)
+    target_link_libraries (tests PRIVATE Catch2::Catch2WithMain lovely-lib)
 endif()
 
-target_compile_definitions(linux-wallpaperengine-lib PUBLIC ERRORONLY=${ERRORONLY})
-target_compile_definitions(linux-wallpaperengine-lib PUBLIC DEMOMODE=${DEMOMODE})
-target_compile_definitions(linux-wallpaperengine-lib PUBLIC LWE_VERSION="${LWE_VERSION}")
+target_compile_definitions(lovely-lib PUBLIC ERRORONLY=${ERRORONLY})
+target_compile_definitions(lovely-lib PUBLIC DEMOMODE=${DEMOMODE})
+target_compile_definitions(lovely-lib PUBLIC LWE_VERSION="${LWE_VERSION}")
 
 if (BUILD_TESTING)
     target_compile_definitions(tests PRIVATE LWE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 endif()
 
 if(X11_SUPPORT_FOUND)
-    target_compile_definitions(linux-wallpaperengine-lib PUBLIC ENABLE_X11)
+    target_compile_definitions(lovely-lib PUBLIC ENABLE_X11)
 
     # make sure some of the X11 functions we'll use are available
     check_function_exists(XSetIOErrorExitHandler HAVE_XSETIOERROREXITHANDLER)
 
     if(HAVE_XSETIOERROREXITHANDLER)
-        target_compile_definitions(linux-wallpaperengine-lib PUBLIC HAVE_XSETIOERROREXITHANDLER=1)
+        target_compile_definitions(lovely-lib PUBLIC HAVE_XSETIOERROREXITHANDLER=1)
     endif()
 endif()
 
 if(WAYLAND_SUPPORT_FOUND)
-    target_compile_definitions(linux-wallpaperengine-lib PUBLIC ENABLE_WAYLAND)
+    target_compile_definitions(lovely-lib PUBLIC ENABLE_WAYLAND)
 endif()
 
 if(HEADLESS_SUPPORT_FOUND)
-    target_compile_definitions(linux-wallpaperengine-lib PUBLIC ENABLE_HEADLESS)
+    target_compile_definitions(lovely-lib PUBLIC ENABLE_HEADLESS)
 endif()
 
 if(WAYLAND_SUPPORT_FOUND AND NOT X11_SUPPORT_FOUND)
-    target_compile_definitions(linux-wallpaperengine-lib PUBLIC GLEW_EGL)
+    target_compile_definitions(lovely-lib PUBLIC GLEW_EGL)
 endif()
 
-target_include_directories(linux-wallpaperengine-lib PUBLIC
+target_include_directories(lovely-lib PUBLIC
     src
     src/External/glslang-WallpaperEngine
     src/External/SPIRV-Cross-WallpaperEngine
@@ -859,49 +859,50 @@ target_include_directories(linux-wallpaperengine-lib PUBLIC
     ${X11_INCLUDES}
     ${WAYLAND_OUTPUT_DIR})
 
-COPY_FILES(linux-wallpaperengine-lib "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
-COPY_FILES(linux-wallpaperengine-lib "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
+COPY_FILES(lovely-lib "${CEF_BINARY_FILES}" "${CEF_BINARY_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
+COPY_FILES(lovely-lib "${CEF_RESOURCE_FILES}" "${CEF_RESOURCE_DIR}" "${TARGET_OUTPUT_DIRECTORY}")
 # remove the vulkan lib as chromium includes a broken libvulkan.so.1 with it
 file(REMOVE "${CEF_BINARY_DIR}/libvulkan.so.1")
-set_target_properties(linux-wallpaperengine-lib PROPERTIES
+set_target_properties(lovely-lib PROPERTIES
+    OUTPUT_NAME lovely
     LIBRARY_OUTPUT_DIRECTORY ${TARGET_OUTPUT_DIRECTORY})
 
-add_dependencies(linux-wallpaperengine-lib libcef_dll_wrapper glslang spirv-cross-core spirv-cross-glsl)
+add_dependencies(lovely-lib libcef_dll_wrapper glslang spirv-cross-core spirv-cross-glsl)
 # custom version of cef's SET_EXECUTABLE_TARGET_PROPERTIES that fixes C files being compiled with the wrong parameters
-REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(linux-wallpaperengine-lib)
+REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(lovely-lib)
 
-add_executable(linux-wallpaperengine
+add_executable(lovely
     src/main.cpp)
 
 set_source_files_properties(src/WallpaperEngine/Render/Fonts/BuiltInFont.c PROPERTIES
     COMPILE_DEFINITIONS "LWE_BUILT_IN_FONT=\"${CMAKE_CURRENT_SOURCE_DIR}/src/WallpaperEngine/Render/Fonts/RobotoMono-Regular.ttf\""
     OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/WallpaperEngine/Render/Fonts/RobotoMono-Regular.ttf")
 
-target_link_libraries (linux-wallpaperengine PUBLIC linux-wallpaperengine-lib)
+target_link_libraries (lovely PUBLIC lovely-lib)
 
 # what needs mpv, FFmpeg or librsvg, opened by PlaybackLibraries.cpp when a wallpaper needs it
 add_library(lwe-video MODULE
     src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
     src/WallpaperEngine/VideoPlayback/MPV/MemoryStreamProtocol.cpp)
-target_link_libraries(lwe-video PRIVATE linux-wallpaperengine-lib ${MPV_LIBRARY})
+target_link_libraries(lwe-video PRIVATE lovely-lib ${MPV_LIBRARY})
 add_library(lwe-sound MODULE
     src/WallpaperEngine/Audio/AudioStream.cpp)
-target_link_libraries(lwe-sound PRIVATE linux-wallpaperengine-lib ${FFMPEG_LIBRARIES})
+target_link_libraries(lwe-sound PRIVATE lovely-lib ${FFMPEG_LIBRARIES})
 add_library(lwe-picture MODULE
     src/WallpaperEngine/Data/Assets/PictureDecoder.cpp
     src/WallpaperEngine/Data/Assets/SvgPicture.cpp)
-target_link_libraries(lwe-picture PRIVATE linux-wallpaperengine-lib ${FFMPEG_LIBRARIES})
+target_link_libraries(lwe-picture PRIVATE lovely-lib ${FFMPEG_LIBRARIES})
 # symbols marked unique would keep it loaded after its last picture
 target_compile_options(lwe-picture PRIVATE -fno-gnu-unique)
 foreach(player lwe-video lwe-sound lwe-picture)
     set_target_properties(${player} PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY ${TARGET_OUTPUT_DIRECTORY})
     REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(${player})
-    add_dependencies(linux-wallpaperengine ${player})
+    add_dependencies(lovely ${player})
 endforeach()
 
 if (BUILD_TESTING)
     # the help test runs the engine binary, so building the tests builds it first
-    add_dependencies (tests linux-wallpaperengine)
+    add_dependencies (tests lovely)
 
     # one ctest entry: the cases share fixed paths under /tmp, so they can't run side by side
     enable_testing()
@@ -964,7 +965,7 @@ target_include_directories(lwe-web-service PRIVATE
     ${CEF_INCLUDE_PATH})
 
 target_link_libraries (lwe-web-service PUBLIC
-    linux-wallpaperengine-lib
+    lovely-lib
     libcef_lib
     libcef_dll_wrapper)
 
@@ -983,17 +984,17 @@ if(BUILD_TESTING)
         src
         src/External/json/include)
 
-    target_link_libraries (lwe-web-frame-probe PUBLIC linux-wallpaperengine-lib)
+    target_link_libraries (lwe-web-frame-probe PUBLIC lovely-lib)
 
     REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(lwe-web-frame-probe)
 endif()
 
 # Install the main executable and shared library via install(TARGETS), which sets their
 # permissions; they already carry the install RPATH, so nothing is rewritten at install time.
-install(TARGETS linux-wallpaperengine
+install(TARGETS lovely
     RUNTIME DESTINATION . COMPONENT lwe
 )
-install(TARGETS linux-wallpaperengine-lib lwe-video lwe-sound lwe-picture
+install(TARGETS lovely-lib lwe-video lwe-sound lwe-picture
     LIBRARY DESTINATION . COMPONENT lwe
 )
 
@@ -1003,8 +1004,8 @@ install(TARGETS linux-wallpaperengine-lib lwe-video lwe-sound lwe-picture
 # Everything of ours is in component lwe; the vendored projects' own install rules
 # are skipped by installing only that component.
 install(DIRECTORY ${TARGET_OUTPUT_DIRECTORY}/ DESTINATION . COMPONENT lwe
-    PATTERN "linux-wallpaperengine" EXCLUDE
-    PATTERN "liblinux-wallpaperengine-lib.so" EXCLUDE
+    PATTERN "lovely" EXCLUDE
+    PATTERN "liblovely.so" EXCLUDE
     PATTERN "lwe-video.so" EXCLUDE
     PATTERN "lwe-sound.so" EXCLUDE
     PATTERN "lwe-picture.so" EXCLUDE
@@ -1014,7 +1015,7 @@ install(DIRECTORY ${TARGET_OUTPUT_DIRECTORY}/ DESTINATION . COMPONENT lwe
 )
 
 # ---- lwe_bc7enc: the texture-compression shim (BC7/BC4/BC5) a client runs at import ----
-# Built only where ispc exists (x86-64); the installer treats a missing tool as fatal.
+# Built only where ispc exists (x86-64); a release build fails without it.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64")
     find_program(ISPC_EXECUTABLE ispc)
     if(ISPC_EXECUTABLE)

@@ -116,7 +116,7 @@ jobs:
         if: matrix.preset == 'dev'
         working-directory: test/engine
         env:
-          LOVELY_ENGINE: ${{ github.workspace }}/build/dev/output/linux-wallpaperengine
+          LOVELY_ENGINE: ${{ github.workspace }}/build/dev/output/lovely
         run: |
           chmod 4755 "$(dirname "$LOVELY_ENGINE")/chrome-sandbox"
           bun install --frozen-lockfile

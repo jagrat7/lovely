@@ -30,7 +30,7 @@ This fork turns that into a small system of cooperating processes:
           │                             │ ($XDG_RUNTIME_DIR/lwe/engine.sock)
           ▼                             ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
-│  linux-wallpaperengine  (the engine; one process, one thread owns the    │
+│  lovely  (the engine; one process, one thread owns the    │
 │  loop, a worker pool simulates particles inside the frame)               │
 │                                                                          │
 │  - daemon mode: boots with surfaces up, restores its own persisted       │
