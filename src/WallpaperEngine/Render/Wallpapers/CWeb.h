@@ -36,6 +36,8 @@ public:
     void setSize (int width, int height);
     [[nodiscard]] bool hasPicture () const override { return this->m_frameGeneration != 0 && this->m_painted; }
     void notifyPropertyChanged (const std::string& key);
+    /** The browser's process, for `status`; every web wallpaper shares it */
+    [[nodiscard]] const WallpaperEngine::WebHelper::HelperClient& getHelper () const { return this->m_helper; }
 
 protected:
     void renderFrame (const glm::ivec4& viewport) override;

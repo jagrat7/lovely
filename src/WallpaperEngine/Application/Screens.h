@@ -126,7 +126,11 @@ public:
      * showed is all that is left of it.
      */
     struct Change {
-	explicit Change (const Transition& transition) : clock (transition.duration), pass (transition) { }
+	explicit Change (const Transition& transition) :
+	    cut (transition.duration == 0.0f), clock (transition.duration), pass (transition) { }
+
+	/** Not a transition the client asked for, only the old picture until the new wallpaper has one */
+	const bool cut;
 
 	TransitionClock clock;
 	Render::TransitionPass pass;
@@ -171,6 +175,8 @@ public:
     using All = std::map<std::string, Screen>;
     using Looks = std::map<std::string, Look>;
     using Loader = std::function<std::shared_ptr<LoadedWallpaper> (const Look&, const Screen&)>;
+    /** Gets the screens that show something and whose new wallpaper has no picture yet, before the old one goes */
+    using Waiting = std::function<void (const Looks&)>;
 
     explicit Screens (ApplicationContext& context);
 
@@ -189,8 +195,9 @@ public:
      * wallpaper when the change can be made while it runs, unless `reload` asks for a new one. Other screens are
      * never touched; a wallpaper one of them already shows is shared.
      */
-    std::expected<void, std::string> change (const Looks& looks, bool reload, const Loader& load);
-    /** Copies what the screens of these looks show now, before anything is loaded for them */
+    std::expected<void, std::string>
+    change (const Looks& looks, bool reload, const Loader& load, const Waiting& waiting = nullptr);
+    /** Copies what the screens of these looks show now, before the wallpapers on them go */
     [[nodiscard]] Changes prepare (
 	const Looks& looks, const Transition& transition, const Render::Drivers::Output::Output& output,
 	GLuint framebuffer

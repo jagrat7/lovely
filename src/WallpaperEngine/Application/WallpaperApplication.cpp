@@ -202,6 +202,9 @@ std::expected<void, std::string> WallpaperApplication::changeScreens (
 
     const auto before = this->m_screens.loaded ();
     Screens::Changes changes;
+    const auto prepare = [&] (const Screens::Looks& on, const Transition& how) {
+	changes = this->m_screens.prepare (on, how, this->m_videoDriver->getOutput (), this->m_destinationFramebuffer);
+    };
 
     if (transition.has_value ()) {
 	// nothing may come of it: the show can fail, and an unplugged screen has no transition
@@ -209,15 +212,17 @@ std::expected<void, std::string> WallpaperApplication::changeScreens (
 
 	try {
 	    this->ensureGL ();
-	    changes = this->m_screens.prepare (
-		looks, *transition, this->m_videoDriver->getOutput (), this->m_destinationFramebuffer
-	    );
+	    prepare (looks, *transition);
 	} catch (const std::exception& e) {
 	    return std::unexpected (e.what ());
 	}
     }
 
-    auto result = this->m_screens.change (looks, reload, this->loader ());
+    // without a transition it is a cut, but not before a video or a page has something to show
+    const auto waiting = [&] (const Screens::Looks& blank) { prepare (blank, { .duration = 0.0f }); };
+    auto result = this->m_screens.change (
+	looks, reload, this->loader (), reload && !transition.has_value () ? Screens::Waiting (waiting) : nullptr
+    );
 
     if (result) {
 	this->m_screens.begin (std::move (changes));
@@ -513,7 +518,9 @@ bool WallpaperApplication::preflightWallpaper (const std::string& path) {
 	// avoid mutating state, just ensure project.json parses
 	auto container = this->setupAssetLocator (path);
 	const auto json = WallpaperEngine::Data::JSON::parseLenient (container->readString ("project.json"));
-	if (!json.contains ("type") || !json.contains ("file")) {
+	// a preset has neither, only the wallpaper it changes, see loadBackground
+	const bool preset = !json.contains ("type") && json.contains ("dependency");
+	if (!preset && (!json.contains ("type") || !json.contains ("file"))) {
 	    sLog.error ("Preflight failed for ", path, ": missing required fields");
 	    return false;
 	}

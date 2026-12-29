@@ -8,6 +8,7 @@ Wallpaper Engine's video wallpapers, and any video file, play in a loop.
 |---|---|
 | Video wallpapers play | `frames.test.ts`, `screens.test.ts` |
 | Video files play by their path | `pictures.test.ts`, their first picture; `engine.tear.ts` |
+| The old picture stays until a video has one, without a black gap | `frames.test.ts`, `pictures.test.ts` |
 | One screen plays a video while the other stands still | `pictures.test.ts` |
 | Volume | `engine.tear.ts`, only that it is kept |
 | A video plays without the graphics card's decoder, and `status` says so | `routing.test.ts` |

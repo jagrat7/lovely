@@ -10,7 +10,8 @@ with the first page and end when none is left, so the others never pay for them.
 | A page is drawn, and comes on once it has painted | `frames.test.ts`, `web.test.ts` |
 | Pages without a workshop id, from outside the library, or beside another page | `web.test.ts` |
 | The browser ends after the last page | none |
-| A crash of the browser leaves the engine running | none |
+| A crash of the browser leaves the engine running, and the page comes back | `web.test.ts` |
+| Pages without an X server | `web.test.ts`, without WebGL, which needs a graphics card |
 
 ## How to get to it
 
@@ -39,4 +40,4 @@ tools/verify.ts stop
 
 ## Gotchas
 
-- It needs Xwayland, and errors about Vulkan, EGL and GPU in the log are normal here.
+- Errors about Vulkan, EGL and GPU in the log are normal here.
