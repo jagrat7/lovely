@@ -6,10 +6,19 @@
 #include <GL/glew.h>
 #include <mpv/client.h>
 #include <mpv/render.h>
+#include <optional>
 #include <string>
 #include <variant>
 
 namespace WallpaperEngine::VideoPlayback::MPV {
+/** What decodes a video, for `status` */
+struct DecoderStatus {
+    /** "software", or mpv's name for the graphics card's decoder */
+    std::string usingDecoder;
+    /** "auto", "explicit" or "fallback" */
+    std::string why;
+};
+
 /**
  * Lives in lwe-video.so, the only part linked to mpv. Everything outside it creates one with
  * createPlayer and calls it through virtual functions, so mpv is not in memory until a video plays
@@ -55,6 +64,8 @@ public:
 
     virtual void render () const;
 
+    /** None until the video opened */
+    [[nodiscard]] virtual std::optional<DecoderStatus> decoderStatus () const;
     virtual int getWidth () const;
     virtual int getHeight () const;
     /** Whether the video opened, so that render draws it */
@@ -85,6 +96,7 @@ protected:
     std::optional<std::filesystem::path> m_file;
     std::optional<MemoryStreamProtocolUniquePtr> m_stream;
     uint32_t m_usageCount = 0;
+    mutable std::string m_decoder;
 };
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;

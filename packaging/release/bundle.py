@@ -14,6 +14,9 @@
    every installed ELF that needs a bundled library looks in $ORIGIN/lib;
 4. keeps only the en-US CEF locale.
 
+libva is bundled into lib/va, for computers without it, and everything looks for the
+system's first: it loads the graphics driver's video decoder, which has to match it.
+
 The exclude list holds what has to come from the running system (glibc, the GL
 dispatch and drivers) and what every desktop able to run Electron already has.
 Everything else is bundled.
@@ -51,6 +54,9 @@ EXCLUDE_RE = re.compile(r"^(?:%s)\.so(?:\.[0-9.]+)?$" % "|".join(EXCLUDE))
 
 # what the engine opens by name when a file needs it (SvgPicture.cpp); the walk finds it through FFmpeg
 OPENED_BY_NAME = ["librsvg-2.so.2"]
+
+SYSTEM_FIRST_RE = re.compile(r"^libva(?:-\w+)?\.so\.\d+$")
+SYSTEM_DIRS = "/usr/lib/x86_64-linux-gnu:/usr/lib64:/usr/lib"
 
 
 def is_excluded(soname):
@@ -136,17 +142,25 @@ def main():
     if missing:
         sys.exit("cannot resolve: " + ", ".join(sorted(set(missing))))
 
+    placed = {n: os.path.join(libdir, "va" if SYSTEM_FIRST_RE.match(n) else "", n) for n in bundled}
+    os.makedirs(os.path.join(libdir, "va"), exist_ok=True)
+
     for name, source in sorted(bundled.items()):
-        shutil.copyfile(source, os.path.join(libdir, name))
-        os.chmod(os.path.join(libdir, name), 0o755)
+        shutil.copyfile(source, placed[name])
+        os.chmod(placed[name], 0o755)
 
     # strip before patchelf: strip can mangle a file patchelf has rewritten
-    elves = installed + [os.path.join(libdir, n) for n in bundled]
+    elves = installed + list(placed.values())
     for path in elves:
         subprocess.run(["strip", "--strip-unneeded", path], check=True)
 
-    for name in bundled:
-        subprocess.run(["patchelf", "--set-rpath", "$ORIGIN", os.path.join(libdir, name)], check=True)
+    for name, path in placed.items():
+        search = "$ORIGIN"
+        if SYSTEM_FIRST_RE.match(name):
+            search = f"{SYSTEM_DIRS}:$ORIGIN:$ORIGIN/.."
+        elif any(SYSTEM_FIRST_RE.match(n) for n in needed(path)):
+            search = f"$ORIGIN:{SYSTEM_DIRS}:$ORIGIN/va"
+        subprocess.run(["patchelf", "--set-rpath", search, path], check=True)
     for path in sorted(needs_lib):
         rp = runpath(path)
         if "$ORIGIN/lib" not in rp:
@@ -163,7 +177,7 @@ def main():
 
     print(f"bundled {len(bundled)} libraries into lib/:")
     for name in sorted(bundled):
-        print(f"  {name}  ({os.path.getsize(os.path.join(libdir, name)) // 1024} KiB)")
+        print(f"  {name}  ({os.path.getsize(placed[name]) // 1024} KiB)")
 
 
 if __name__ == "__main__":

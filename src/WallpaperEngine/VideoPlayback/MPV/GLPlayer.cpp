@@ -172,6 +172,19 @@ void GLPlayer::render () const {
 	    break;
 	}
 
+	if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == 1) {
+	    const auto& property = *static_cast<const mpv_event_property*> (event->data);
+	    if (property.format == MPV_FORMAT_STRING) {
+		const std::string_view decoder = *static_cast<char**> (property.data);
+		if (!decoder.empty () && decoder != this->m_decoder) {
+		    this->m_decoder = decoder;
+		    const auto status = this->decoderStatus ();
+		    sLog.out ("Video decoding: ", status->usingDecoder, " (", status->why, ")");
+		}
+	    }
+	    continue;
+	}
+
 	if (event->event_id != MPV_EVENT_VIDEO_RECONFIG) {
 	    continue;
 	}
@@ -219,6 +232,17 @@ void GLPlayer::render () const {
     if (resized && glReleaseShaderCompiler != nullptr) {
 	glReleaseShaderCompiler ();
     }
+}
+
+std::optional<DecoderStatus> GLPlayer::decoderStatus () const {
+    if (this->m_decoder.empty ()) {
+	return std::nullopt;
+    }
+    const auto& hwdec = Application::Config::get ().hwdec;
+    const bool software = this->m_decoder == "no";
+    const bool fallback = software && hwdec.value != "no";
+    const char* reason = hwdec.source == "default" ? "auto" : "explicit";
+    return DecoderStatus { software ? "software" : this->m_decoder, fallback ? "fallback" : reason };
 }
 
 int GLPlayer::getWidth () const { return this->m_width; }
@@ -298,15 +322,32 @@ void GLPlayer::init () {
     // off whenever the stubs are active; both flip together on LWE_MPV_REALSYNC
     mpv_set_option_string (this->m_handle, "vd-lavc-dr", useRealMpvSync () ? "auto" : "no");
 
+    std::string hwdec = Application::Config::get ().hwdec.value;
+
+    if (hwdec == "auto") {
+	// mpv's own auto also tries decoders that copy every frame back, which costs more than the CPU decoding it
+	const auto* vendor = reinterpret_cast<const char*> (glGetString (GL_VENDOR));
+	const bool nvidia = vendor != nullptr && std::string_view (vendor).starts_with ("NVIDIA");
+	hwdec = this->getContext ().softwareGL () ? "no" : nvidia ? "nvdec" : "vaapi";
+    }
+
+    // mpv would start CUDA on any computer that has it, even to decode on the CPU
+    if (hwdec == "no" || hwdec == "vaapi") {
+	mpv_set_option_string (this->m_handle, "gpu-hwdec-interop", hwdec.c_str ());
+    }
+
     if (mpv_initialize (this->m_handle) < 0) {
 	sLog.exception ("Could not initialize mpv context");
     }
+    mpv_observe_property (this->m_handle, 1, "hwdec-current", MPV_FORMAT_STRING);
 
-    mpv_set_property_string (this->m_handle, "hwdec", Application::Config::get ().hwdec.value.c_str ());
-    // LWE: cap the NVDEC decode-ahead pool (libmpv default 6 -> 2) to trim ~160MB of hw-decode VRAM;
-    // ignored under software decode. Override with LWE_MPV_EXTRA_FRAMES.
+    mpv_set_property_string (this->m_handle, "hwdec", hwdec.c_str ());
+    // each spare frame costs graphics memory (mpv's default is 6). NVDEC can't grow its pool: with 2, some videos ran
+    // out of room, lost frames and fell back to the CPU; 3 was enough, and 4 leaves one to spare. Ignored under
+    // software decode. Override with LWE_MPV_EXTRA_FRAMES.
     const char* efMode = getenv ("LWE_MPV_EXTRA_FRAMES");
-    mpv_set_property_string (this->m_handle, "hwdec-extra-frames", (efMode && *efMode) ? efMode : "2");
+    const char* spareFrames = efMode && *efMode ? efMode : hwdec == "nvdec" ? "4" : "2";
+    mpv_set_property_string (this->m_handle, "hwdec-extra-frames", spareFrames);
     mpv_set_property_string (this->m_handle, "loop", "inf");
     mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_volume);
     // playback rate set before init (a set-speed may have landed pre-creation)
@@ -314,9 +355,10 @@ void GLPlayer::init () {
 
     // initialize gl context for mpv
     mpv_opengl_init_params gl_init_params { get_proc_address, this };
-    mpv_render_param params[] { { MPV_RENDER_PARAM_API_TYPE, const_cast<char*> (MPV_RENDER_API_TYPE_OPENGL) },
-				{ MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params },
-				{ MPV_RENDER_PARAM_INVALID, nullptr } };
+    mpv_render_param params[] = { { MPV_RENDER_PARAM_API_TYPE, const_cast<char*> (MPV_RENDER_API_TYPE_OPENGL) },
+				  { MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params },
+				  this->getContext ().getDriver ().mpvDisplay (),
+				  { MPV_RENDER_PARAM_INVALID, nullptr } };
 
     if (mpv_render_context_create (&this->m_renderContext, this->m_handle, params) < 0) {
 	sLog.exception ("Failed to initialize MPV's GL context");
@@ -363,6 +405,7 @@ void GLPlayer::play () {
 }
 
 void GLPlayer::stop () {
+    this->m_decoder.clear ();
     // clean up mpv and get it ready to start again at some point
     if (this->m_renderContext) {
 	mpv_render_context_free (this->m_renderContext);

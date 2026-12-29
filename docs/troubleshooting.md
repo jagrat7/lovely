@@ -25,6 +25,16 @@ Pixel art that looks smeared is something else: it is enlarged with blending. Us
 
 If you built it yourself, [build it again](building.md#when-a-build-goes-wrong).
 
+## A video stutters, has wrong colors or uses a lot of processor
+
+Lovely lets the graphics card decode videos. If that goes wrong on yours, start the engine with
+`--videodecode software`.
+
+If the processor does all the work, look at `video_decoding` in the answer to
+[`status`](control-socket.md#status). `fallback` means that the graphics card can't decode this
+kind of video, or that its video driver is not installed. That is a package of its own on most
+systems: `intel-media-driver` for Intel and `mesa` for AMD on Arch Linux.
+
 ## Web wallpapers are slow
 
 On a computer with no usable graphics card, web wallpapers are drawn by the processor

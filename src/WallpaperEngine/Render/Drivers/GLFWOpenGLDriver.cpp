@@ -1,8 +1,9 @@
-#include <algorithm>
 #include "GLFWOpenGLDriver.h"
 #include "VideoFactories.h"
+#include "WallpaperEngine/Application/Config.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Drivers/Output/GLFWWindowOutput.h"
+#include <algorithm>
 #ifdef ENABLE_X11
 #include "WallpaperEngine/Render/Drivers/Output/X11Output.h"
 #endif
@@ -47,8 +48,16 @@ GLFWOpenGLDriver::GLFWOpenGLDriver (const char* windowTitle, ApplicationContext&
     glfwWindowHint (GLFW_OPENGL_DEBUG_CONTEXT, GL_TRUE);
 #endif /* DEBUG */
 
+    // on X11 the graphics card can only decode videos (VA-API) for a context made through EGL
+    const bool egl = Application::Config::get ().hwdec.value != "no";
+    glfwWindowHint (GLFW_CONTEXT_CREATION_API, egl ? GLFW_EGL_CONTEXT_API : GLFW_NATIVE_CONTEXT_API);
     // create window, size doesn't matter as long as we don't show it
     this->m_window = glfwCreateWindow (640, 480, windowTitle, nullptr, nullptr);
+
+    if (this->m_window == nullptr && egl) {
+	glfwWindowHint (GLFW_CONTEXT_CREATION_API, GLFW_NATIVE_CONTEXT_API);
+	this->m_window = glfwCreateWindow (640, 480, windowTitle, nullptr, nullptr);
+    }
 
     if (this->m_window == nullptr) {
 	sLog.exception ("Cannot create window");
@@ -58,7 +67,7 @@ GLFWOpenGLDriver::GLFWOpenGLDriver (const char* windowTitle, ApplicationContext&
     glfwMakeContextCurrent (this->m_window);
 
     // initialize glew for rendering
-    if (const GLenum result = glewInit (); result != GLEW_OK) {
+    if (const GLenum result = glewInit (); result != GLEW_OK && result != GLEW_ERROR_NO_GLX_DISPLAY) {
 	sLog.error ("Failed to initialize GLEW: ", glewGetErrorString (result));
     }
 
@@ -169,6 +178,15 @@ void GLFWOpenGLDriver::dispatchEventQueue () {
 
 void* GLFWOpenGLDriver::getProcAddress (const char* name) const {
     return reinterpret_cast<void*> (glfwGetProcAddress (name));
+}
+
+mpv_render_param GLFWOpenGLDriver::mpvDisplay () const {
+#ifdef GLFW_PLATFORM_X11
+    if (glfwGetPlatform () != GLFW_PLATFORM_X11) {
+	return {};
+    }
+#endif
+    return { MPV_RENDER_PARAM_X11_DISPLAY, glfwGetX11Display () };
 }
 
 GLFWwindow* GLFWOpenGLDriver::getWindow () const { return this->m_window; }

@@ -363,6 +363,9 @@ void WaylandOutputViewport::makeCurrent () {
     );
 
     if (result == EGL_FALSE) {
+	if (eglGetError () == EGL_CONTEXT_LOST) {
+	    throw VideoDriver::ContextLost {};
+	}
 	sLog.error ("Couldn't make egl current");
 	return;
     }
@@ -409,7 +412,9 @@ void WaylandOutputViewport::swapOutput () {
     if (!surfaceViewport) {
 	wl_surface_set_buffer_scale (surface, scale);
     }
-    eglSwapBuffers (m_driver->getEGLContext ()->display, this->eglSurface);
+    if (!eglSwapBuffers (m_driver->getEGLContext ()->display, this->eglSurface) && eglGetError () == EGL_CONTEXT_LOST) {
+	throw VideoDriver::ContextLost {};
+    }
     wl_surface_damage_buffer (surface, 0, 0, INT32_MAX, INT32_MAX);
     wl_surface_commit (surface);
 }

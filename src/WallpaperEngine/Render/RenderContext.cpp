@@ -58,11 +58,31 @@ void RenderContext::releaseShaderCompilers () {
 void RenderContext::startGL () {
     if (this->m_textureCache == nullptr) {
 	this->m_textureCache = std::make_unique<TextureCache> (*this);
+	const auto* name = reinterpret_cast<const char*> (glGetString (GL_RENDERER));
+	this->m_renderer = name ? name : "unknown";
+	if (this->softwareGL ()) {
+	    sLog.out ("No graphics card to draw with, using the CPU: ", this->m_renderer);
+	}
     }
+}
+
+bool RenderContext::softwareGL () const {
+    return this->m_renderer.contains ("llvmpipe") || this->m_renderer.contains ("softpipe");
+}
+
+nlohmann::json RenderContext::graphics () const {
+    if (!this->usesGL ()) {
+	return nullptr;
+    }
+
+    const bool software = this->softwareGL ();
+    const char* why = software ? "fallback" : getenv ("DRI_PRIME") ? "DRI_PRIME" : "auto";
+    return { { "using", software ? "software-gl" : "gpu" }, { "why", why }, { "renderer", this->m_renderer } };
 }
 
 void RenderContext::releaseGL () {
     this->m_textureCache.reset ();
+    this->m_renderer.clear ();
     OverlayLabel::contextLost ();
 }
 

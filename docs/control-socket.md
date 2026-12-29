@@ -166,9 +166,16 @@ The `status` answer has, among other things:
 - `version`, the running engine's
 - `screens`: for each screen, what it shows (`id`, `path`, `color`, `title`), its settings
   (`paused`, `volume`, `speed`, `scaling`, `clamp`, `filter`, `padding_color`, `fit`, `cc`,
-  `mouse`, `parallax`, `particles`, `audio_processing`), whether it is `connected`, and
-  `transition`. Screens joined with `--span` are not listed.
+  `mouse`, `parallax`, `particles`, `audio_processing`), whether it is `connected`,
+  `transition`, and `video_decoding`. Screens joined with `--span` are not listed.
 - `outputs`: whether the wallpaper is on the screens (`live` or `released`), and why not
+  - `video_decoding` is `null` unless a video plays, else for example
+    `{"using": "vaapi", "why": "auto"}`. `using` is `software` when the processor decodes it, or
+    mpv's name for the graphics card's decoder. `why` is `auto`, `explicit` when a setting asked
+    for it, or `fallback` when the graphics card can't.
+- `graphics`: what draws, for example
+  `{"using": "gpu", "why": "auto", "renderer": "Mesa Intel(R) Graphics"}`, or `null` while
+  nothing needs OpenGL. `using` is `software-gl` when the processor draws, with `fallback`.
 - `fps`, `automute` and `fullscreen_behavior`, which are for every screen
 - `config`: each [setting](command-line.md#settings) and where it came from
 

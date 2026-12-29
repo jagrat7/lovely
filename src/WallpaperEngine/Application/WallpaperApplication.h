@@ -300,7 +300,9 @@ private:
     /** What every wait for the driver leaves to do: stop when it closed, and drop what drawing stills left */
     void driverServiced ();
     /** Makes OpenGL current if it is in use; false without any output */
-    bool makeAnyViewportCurrent () const;
+    bool makeAnyViewportCurrent ();
+    /** Loads the wallpapers again into a new context, after a driver reset or a suspend took the old one */
+    void rebuildGL ();
     /** Starts OpenGL on one of the outputs, or makes it current when it is running */
     void startGL () const;
     /** Starts OpenGL if it is not running, for something that is about to need it */
@@ -353,6 +355,7 @@ private:
 	bool pauseEngaged = false;
 	std::chrono::steady_clock::time_point lastPoll {};
     } m_appCondition {};
+    std::optional<std::chrono::steady_clock::time_point> m_contextLost;
     ReleaseReason m_releaseReason = ReleaseReason::Live;
     int m_deadmanSeconds = 300;
     bool m_deadmanCannotReleaseLogged = false;

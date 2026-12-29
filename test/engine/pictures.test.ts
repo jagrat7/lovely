@@ -319,9 +319,9 @@ describe("a still picture on a screen", () => {
   const isPhoto = (name: keyof typeof WALLPAPERS) => name !== "scene";
   const settled = (name: keyof typeof WALLPAPERS) =>
     until(`the ${name} to be all there is`, async () => {
-      const { screens } = await engine.status();
+      const { screens, graphics } = await engine.status();
       const still = SCREENS.every((screen) => !screens[screen].transition && screens[screen].frames > 0);
-      return (still && engine.usesOpenGL() === !isPhoto(name)) || undefined;
+      return (still && engine.usesOpenGL() === !isPhoto(name) && (graphics === null) === isPhoto(name)) || undefined;
     });
 
   for (const [from, to] of [

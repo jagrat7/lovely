@@ -46,6 +46,10 @@ namespace Render {
 	void startGL ();
 	/** frees what is left of OpenGL once no wallpaper uses it, for a context that is about to go */
 	void releaseGL ();
+	/** what draws, for `status`; null while nothing uses OpenGL */
+	[[nodiscard]] nlohmann::json graphics () const;
+	/** whether OpenGL runs on the CPU, for want of a graphics card or its driver */
+	[[nodiscard]] bool softwareGL () const;
 	[[nodiscard]] bool usesGL () const { return this->m_textureCache != nullptr; }
 	[[nodiscard]] Input::InputContext& getInputContext () const;
 	[[nodiscard]] const WallpaperApplication& getApp () const;
@@ -65,6 +69,8 @@ namespace Render {
 	Media::MediaSource& m_mediaSource;
 	/** Texture cache for the render; none while nothing uses OpenGL */
 	std::unique_ptr<TextureCache> m_textureCache = nullptr;
+	/** The name OpenGL gives what it draws with */
+	std::string m_renderer;
     };
 } // namespace Render
 } // namespace WallpaperEngine

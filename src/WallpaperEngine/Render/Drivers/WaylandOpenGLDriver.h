@@ -5,6 +5,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GL/glew.h>
+#include <mpv/render_gl.h>
 #include <wayland-client.h>
 #include <wayland-cursor.h>
 #include <wayland-egl.h>
@@ -48,6 +49,7 @@ class WaylandOpenGLDriver final : public VideoDriver {
 public:
     struct SEGLContext {
 	EGLDisplay display = nullptr;
+	mutable mpv_opengl_drm_params_v2 drm { .fd = -1, .render_fd = -1 };
 	EGLConfig config = nullptr;
 	EGLContext context = nullptr;
 	PFNEGLCREATEPLATFORMWINDOWSURFACEEXTPROC eglCreatePlatformWindowSurfaceEXT = nullptr;
@@ -82,6 +84,7 @@ public:
     void dispatchEventQueue () override;
     void waitPaused () override;
     [[nodiscard]] void* getProcAddress (const char* name) const override;
+    [[nodiscard]] mpv_render_param mpvDisplay () const override;
 
     void onLayerClose (Output::WaylandOutputViewport*);
     [[nodiscard]] bool canReleaseOutputSurfaces () const override { return true; }

@@ -35,6 +35,8 @@ export interface ScreenStatus {
   clamp: string;
   filter: string;
   connected: boolean;
+  /** What decodes the video it plays, null without one */
+  video_decoding: { using: string; why: string } | null;
   /** Which loaded wallpaper it shows; 0 for none, equal on screens that share one, new after a rebuild */
   load: number;
   frames: number;
@@ -49,6 +51,8 @@ export interface Status {
   audio_processing: boolean;
   speed: number;
   fps: number;
+  /** What draws, null while nothing needs OpenGL */
+  graphics: { using: string; why: string; renderer: string } | null;
   manual_pause: boolean;
   outputs: { state: "live" | "released" };
   fit: { zoom: number };

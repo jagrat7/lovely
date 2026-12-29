@@ -132,7 +132,7 @@ const char* engineHelpText () {
                                         Default auto.
   --videodecode <software|auto>         How video wallpapers are decoded; auto uses the graphics
                                         card when it can. Same as the videodecode setting; its
-                                        engine variable still works. Default software.
+                                        engine variable still works. Default auto.
   --color <"b c s h">                   The color correction every wallpaper starts with unless a
                                         show sets its own. The hue is in degrees. Same as the color
                                         setting; its engine variable still works, with the hue in

@@ -20,6 +20,7 @@ public:
 
     [[nodiscard]] int getWidth () const override;
     [[nodiscard]] int getHeight () const override;
+    [[nodiscard]] std::optional<DecoderStatus> decoderStatus () const;
 
     void setPause (bool newState) override;
     void setPlaybackSpeed (float speed) override;

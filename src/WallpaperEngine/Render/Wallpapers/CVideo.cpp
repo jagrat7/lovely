@@ -79,3 +79,7 @@ bool CVideo::hasPicture () const { return this->m_player->hasPicture (); }
 int CVideo::getWidth () const { return this->m_player ? this->m_player->getWidth () : 16; }
 
 int CVideo::getHeight () const { return this->m_player ? this->m_player->getHeight () : 16; }
+
+std::optional<DecoderStatus> CVideo::decoderStatus () const {
+    return this->m_player ? this->m_player->decoderStatus () : std::nullopt;
+}

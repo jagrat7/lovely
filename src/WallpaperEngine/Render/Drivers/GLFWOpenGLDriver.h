@@ -33,6 +33,7 @@ public:
     [[nodiscard]] uint32_t getPassCounter () const override;
     void dispatchEventQueue () override;
     [[nodiscard]] void* getProcAddress (const char* name) const override;
+    [[nodiscard]] mpv_render_param mpvDisplay () const override;
 
     GLFWwindow* getWindow () const;
 

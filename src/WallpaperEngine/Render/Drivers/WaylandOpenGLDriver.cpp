@@ -1,4 +1,5 @@
 #include "WaylandOpenGLDriver.h"
+#include "EGLHelpers.h"
 #include "VideoFactories.h"
 #include "WallpaperEngine/Application/WallpaperApplication.h"
 #include "WallpaperEngine/Logging/Log.h"
@@ -472,6 +473,11 @@ void WaylandOpenGLDriver::setupOutputLayerSurfaces () {
     }
 }
 
+mpv_render_param WaylandOpenGLDriver::mpvDisplay () const {
+    // not the Wayland display: libva 2.20 crashes in vaInitialize if it can't find a card through the compositor
+    return mpvDrmDisplay (m_eglContext.display, m_eglContext.drm);
+}
+
 void WaylandOpenGLDriver::initGLEW () {
     glewExperimental = GL_TRUE;
     if (const GLenum result = glewInit (); result != GLEW_OK) {
@@ -528,6 +534,9 @@ void WaylandOpenGLDriver::releaseGL () {
     eglDestroyContext (m_eglContext.display, m_eglContext.context);
     eglTerminate (m_eglContext.display);
     eglReleaseThread ();
+    if (m_eglContext.drm.render_fd >= 0) {
+	close (m_eglContext.drm.render_fd);
+    }
     m_eglContext = {};
     m_glLoaded = false;
 }
