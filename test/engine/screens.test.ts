@@ -119,6 +119,7 @@ test("a wallpaper that fails to load leaves every screen as it was", async () =>
   });
   await ok("show", { id: "gif", screens: [ONE] });
   await ok("show", { id: "mp4", screens: [TWO], volume: 7 });
+  await covers(ONE, TWO);
   const kept = async () => {
     const { screens } = await engine.status();
     return SCREENS.map((name) => ({ ...screens[name], frames: 0 }));
