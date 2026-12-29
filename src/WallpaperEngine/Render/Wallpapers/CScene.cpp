@@ -1285,6 +1285,16 @@ WallpaperEngine::Render::Wallpapers::renderOrder (const ObjectList& objects, con
 ScriptEngine& CScene::getScriptEngine () const { return *this->m_scriptEngine; }
 Camera& CScene::getCamera () const { return *this->m_camera; }
 
+void CScene::setPause (const bool newState) {
+    for (auto* object : this->m_objectsByRenderOrder) {
+	if (object->is<Objects::CImage> ()) {
+	    object->as<Objects::CImage> ()->getTexture ()->setPaused (newState);
+	}
+    }
+
+    CWallpaper::setPause (newState);
+}
+
 void CScene::setResting (const bool resting) {
     for (auto* object : this->m_objectsByRenderOrder) {
 	if (object->is<Objects::CImage> ()) {

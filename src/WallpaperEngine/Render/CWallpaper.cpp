@@ -405,18 +405,23 @@ void CWallpaper::tick (const float seconds) {
 	return;
     }
 
-    const bool resting = this->m_pausedFor >= LONG_PAUSE_S;
     this->m_pausedFor += seconds;
 
-    if (!resting && this->m_pausedFor >= LONG_PAUSE_S) {
+    if (!this->m_resting && this->m_pausedFor >= LONG_PAUSE_S) {
+	this->m_resting = true;
 	this->setResting (true);
     }
 }
 
 void CWallpaper::setPause (bool newState) {
+    if (newState == this->m_paused) {
+	return;
+    }
+
     this->m_paused = newState;
 
-    if (!newState && this->m_pausedFor >= LONG_PAUSE_S) {
+    if (!newState && this->m_resting) {
+	this->m_resting = false;
 	this->setResting (false);
     }
     this->m_pausedFor = 0.0f;

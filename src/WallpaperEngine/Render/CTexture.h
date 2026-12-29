@@ -65,6 +65,7 @@ public:
      * De-initializes mpv if needed
      */
     void decrementUsageCount () const override;
+    void setPaused (bool paused) const override;
     /**
      * Some textures need to be updated
      */

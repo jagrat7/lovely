@@ -1,5 +1,7 @@
 /** A long pause gives back what plays a video, and nobody may see that it did. */
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PNG } from "pngjs";
 import { Engine, SCREENS, until } from "./engine.ts";
@@ -57,4 +59,68 @@ test("a video goes on where it was after a long pause, which stops its player", 
   await between(200, 230);
   await between(50, 80);
   expect(engine.players()).toBe(2);
+});
+
+const writeVideoScene = (dir: string) => {
+  const folder = join(dir, "data/lwe/wallpapers/video-scene");
+  mkdirSync(join(folder, "models"), { recursive: true });
+  mkdirSync(join(folder, "materials"), { recursive: true });
+  mkdirSync(join(folder, "shaders"), { recursive: true });
+  writeFileSync(join(folder, "project.json"), JSON.stringify({ title: "video-scene", type: "scene", file: "scene.json" }));
+  writeFileSync(join(folder, "models/v.json"), JSON.stringify({ material: "materials/v.json", width: 64, height: 64 }));
+  writeFileSync(
+    join(folder, "materials/v.json"),
+    JSON.stringify({ passes: [{ blending: "normal", cullmode: "nocull", depthtest: "disabled", depthwrite: "disabled", shader: "v", textures: ["v"] }] }),
+  );
+  writeFileSync(
+    join(folder, "shaders/v.vert"),
+    "uniform mat4 g_ModelViewProjectionMatrix;\nattribute vec3 a_Position;\nattribute vec2 a_TexCoord;\nvarying vec2 v_TexCoord;\nvoid main() {\n  gl_Position = mul(vec4(a_Position, 1.0), g_ModelViewProjectionMatrix);\n  v_TexCoord = a_TexCoord;\n}\n",
+  );
+  writeFileSync(
+    join(folder, "shaders/v.frag"),
+    "uniform sampler2D g_Texture0;\nvarying vec2 v_TexCoord;\nvoid main() {\n  gl_FragColor = texSample2D(g_Texture0, v_TexCoord);\n}\n",
+  );
+  const mp4 = readFileSync(fileURLToPath(new URL("./videos/brighter.mp4", import.meta.url)));
+  const header = Buffer.alloc(9 + 9 + 28 + 9 + 12 + 4 + 13 + 20);
+  let off = 0;
+  const str = (s: string) => { header.write(s, off, "ascii"); off += s.length + 1; };
+  const u32 = (...vs: number[]) => { for (const v of vs) { header.writeUInt32LE(v, off); off += 4; } };
+  str("TEXV0005");
+  str("TEXI0001");
+  u32(0, 34, 64, 64, 64, 64, 0);
+  str("TEXB0004");
+  u32(1, 35, 1, 1, 0, 0);
+  header[off++] = 0;
+  u32(0, 64, 64, 0, mp4.length, mp4.length);
+  writeFileSync(join(folder, "materials/v.tex"), Buffer.concat([header, mp4]));
+  writeFileSync(
+    join(folder, "scene.json"),
+    JSON.stringify({
+      camera: { center: "0 0 -1", eye: "0 0 0", up: "0 1 0" },
+      general: { clearcolor: "0 0 0", orthogonalprojection: { width: 64, height: 64 } },
+      objects: [{ id: 1, name: "vid", image: "models/v.json", origin: "32 32 0", size: "64 64", scale: "1 1 1", angles: "0 0 0", visible: true }],
+    }),
+  );
+};
+
+test("a video inside a paused scene stands still during the first 10 seconds", async () => {
+  engine = await Engine.open(writeVideoScene);
+  await ok("show", { id: "video-scene", screens: [ONE] });
+  await between(70, 110);
+
+  await ok("pause", { screens: [ONE] });
+  await Bun.sleep(200);
+  const paused = now();
+  await Bun.sleep(3000);
+  expect(now()).toBe(paused);
+  await ok("resume", { screens: [ONE] });
+  await Bun.sleep(200);
+  expect(now() - paused).toBeLessThan(20);
+
+  await between(70, 110);
+  await ok("set-speed", { speed: 0, screens: [ONE] });
+  await Bun.sleep(200);
+  const stopped = now();
+  await Bun.sleep(2500);
+  expect(Math.abs(now() - stopped)).toBeLessThanOrEqual(2);
 });

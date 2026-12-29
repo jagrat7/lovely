@@ -260,6 +260,7 @@ private:
     glm::vec4 m_colorCorrection = { 1.0f, 1.0f, 1.0f, 0.0f };
     uint32_t m_padding = 0;
     bool m_paused = false;
+    bool m_resting = false;
     /** Seconds since it was paused */
     float m_pausedFor = 0.0f;
     float m_playbackSpeed = 1.0f;

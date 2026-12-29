@@ -827,6 +827,18 @@ void CTexture::decrementUsageCount () const {
     }
 }
 
+void CTexture::setPaused (const bool paused) const {
+    if (!this->m_player) {
+	return;
+    }
+
+    if (paused) {
+	this->m_player->setPaused ();
+    } else {
+	this->m_player->clearPaused ();
+    }
+}
+
 void CTexture::update () const {
     if (this->m_player) {
 	this->m_player->render ();
