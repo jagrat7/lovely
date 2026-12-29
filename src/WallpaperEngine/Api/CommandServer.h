@@ -15,7 +15,8 @@ public:
 	std::string line;
     };
 
-    static constexpr size_t MAX_LINE_BYTES = 64 * 1024;
+    /** a show can carry every setting of a wallpaper, and some projects hold long texts */
+    static constexpr size_t MAX_LINE_BYTES = 1024 * 1024;
     static constexpr size_t MAX_CLIENTS = 8;
 
     explicit CommandServer (std::filesystem::path socketPath);

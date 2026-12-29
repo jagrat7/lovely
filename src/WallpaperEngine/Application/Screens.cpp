@@ -112,18 +112,16 @@ uint32_t Look::emptyPixel () const {
     return this->color.has_value () ? Render::corrected (*this->color, this->cc) : 0xFF000000;
 }
 
-Look Look::shown (const Look& launch, const std::filesystem::path& path, const nlohmann::json& args) const {
+Look Look::shown (const Look& launch, const std::filesystem::path& path, const nlohmann::json& args) {
     Look next = launch;
-    // no show arg says anything about these two, so they stay as they are
-    next.run.parallax = this->run.parallax;
-    next.build.particles = this->build.particles;
-
     next.build.path = path;
     next.build.properties.clear ();
     next.build.quality = {};
     next.build.skipEffects = args.value ("skip_effects", std::vector<int> {});
     next.run.skipObjects = args.value ("skip_objects", std::vector<int> {});
     next.run.mouse = args.value ("mouse", launch.run.mouse);
+    next.run.parallax = args.value ("parallax", launch.run.parallax);
+    next.build.particles = args.value ("particles", launch.build.particles);
     next.run.audioProcessing = args.value ("audio_processing", launch.run.audioProcessing);
     next.volume = args.value ("volume", launch.volume);
     next.fit = args.contains ("fit") ? Api::fitFromJson (args["fit"]) : Api::Fit {};
@@ -902,7 +900,7 @@ std::map<std::string, Screens::Saved> Screens::restore (
 	    Saved saved { .look = screen.look, .paused = entry.value ("paused", false) };
 
 	    if (path.has_value ()) {
-		saved.look = screen.launch.shown (screen.launch, *path, show.args);
+		saved.look = Look::shown (screen.launch, *path, show.args);
 		saved.look.show = show;
 	    } else if (!show.id.empty ()) {
 		sLog.error ("state restore: persisted background no longer resolves: ", show.id);

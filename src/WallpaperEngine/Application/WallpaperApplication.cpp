@@ -985,15 +985,10 @@ void WallpaperApplication::setupAudio () {
 
     this->m_screens.setRecorder (*this->m_audioRecorder);
 
-    if (this->m_context.settings.audio.automute) {
-	m_audioDetector = std::make_unique<WallpaperEngine::Audio::Drivers::Detectors::PulseAudioPlayingDetector> (
-	    this->m_context, *this->m_fullScreenDetector
-	);
-    } else {
-	m_audioDetector = std::make_unique<WallpaperEngine::Audio::Drivers::Detectors::AudioPlayingDetector> (
-	    this->m_context, *this->m_fullScreenDetector
-	);
-    }
+    // it does nothing while automute is off, which can change
+    m_audioDetector = std::make_unique<WallpaperEngine::Audio::Drivers::Detectors::PulseAudioPlayingDetector> (
+	this->m_context, *this->m_fullScreenDetector
+    );
 
     const bool playbackRequired
 	= this->m_context.settings.audio.enabled
@@ -1432,6 +1427,7 @@ void WallpaperApplication::processApiRequests () {
 							      "set-particles",
 							      "set-fullscreen",
 							      "set-fullscreen-ignore",
+							      "set-automute",
 							      "set-tuning",
 							      "set-app-conditions",
 							      "set-fit" };
@@ -1587,6 +1583,14 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 		  { "audio_smooth", g_LweAudioSmoothMs } }
 	    )
 	);
+	return;
+    }
+
+    if (command.cmd == "set-automute") {
+	// what a show without automute goes back to follows, as for set-fullscreen
+	this->m_context.settings.audio.automute = command.args["enabled"].get<bool> ();
+	this->m_launchPolicy.automute = this->m_context.settings.audio.automute;
+	this->m_commandServer->respond (client, Api::CommandDispatcher::done (command.id));
 	return;
     }
 
@@ -2091,7 +2095,7 @@ void WallpaperApplication::apiShow (
     for (const auto& name : *names) {
 	// a span group keeps the wallpaper it was launched with
 	if (const auto& screen = this->m_screens.all ().at (name); !screen.span) {
-	    looks.emplace (name, screen.look.shown (screen.launch, *path, args));
+	    looks.emplace (name, Look::shown (screen.launch, *path, args));
 	}
     }
 
@@ -2350,6 +2354,7 @@ void WallpaperApplication::restoreRuntimeState () {
 
 	if (state.contains ("automute")) {
 	    this->m_context.settings.audio.automute = state["automute"].get<bool> ();
+	    this->m_launchPolicy.automute = this->m_context.settings.audio.automute;
 	}
 
 	if (state.contains ("fullscreen_behavior")) {

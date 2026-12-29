@@ -76,10 +76,11 @@ struct Look {
     /** What fills a screen without a wallpaper, as 0xFFRRGGBB */
     [[nodiscard]] uint32_t emptyPixel () const;
     /**
-     * The settings of this show on a screen that looks like this one; what the args leave out is as launched.
+     * The settings of this show; what the args leave out is as launched.
      * `path` is empty for a plain color, which the args name.
      */
-    [[nodiscard]] Look shown (const Look& launch, const std::filesystem::path& path, const nlohmann::json& args) const;
+    [[nodiscard]] static Look
+    shown (const Look& launch, const std::filesystem::path& path, const nlohmann::json& args);
 };
 
 /** A wallpaper in memory. Screens showing the same thing share one. */

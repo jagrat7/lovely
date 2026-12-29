@@ -182,13 +182,20 @@ TEST_CASE ("show properties are validated", "[dispatcher]") {
 	CommandDispatcher::parse (R"({"id":1,"cmd":"show","args":{"id":"1","properties":{}}})").command.has_value ()
     );
 
-    const std::string longKey (65, 'a');
-    const std::string longValue (257, 'v');
+    // names and texts are the project's own, as for --set-property
+    const auto takes = [] (const std::string& name, const std::string& text) {
+	const json args = { { "id", "1" }, { "properties", { { name, text } } } };
+	return CommandDispatcher::parse (json { { "id", 1 }, { "cmd", "show" }, { "args", args } }.dump ())
+	    .command.has_value ();
+    };
+    CHECK (takes ("Größe der Uhr / 1.5 (new)", std::string (64 * 1024, 'v')));
+    CHECK (takes (std::string (256, 'a'), "0.5 0.2 1"));
+
+    const std::string longKey (257, 'a');
+    const std::string longValue (64 * 1024 + 1, 'v');
     const std::string bad[] = {
 	R"({"id":1,"cmd":"show","args":{"id":"1","properties":["stars"]}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","properties":"stars=false"}})",
-	R"({"id":1,"cmd":"show","args":{"id":"1","properties":{"bad key":"x"}}})",
-	R"({"id":1,"cmd":"show","args":{"id":"1","properties":{"sneaky/../key":"x"}}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","properties":{"":"x"}}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","properties":{"nested":{"a":1}}}})",
 	R"({"id":1,"cmd":"show","args":{"id":"1","properties":{"arr":[1]}}})",
@@ -201,16 +208,16 @@ TEST_CASE ("show properties are validated", "[dispatcher]") {
 	CHECK_FALSE (CommandDispatcher::parse (line).command.has_value ());
     }
 
-    // entry-count cap: 65 keys must be rejected, 64 accepted
+    // entry-count cap: 1025 keys must be rejected, 1024 accepted
     json many = json::object ();
-    for (int i = 0; i < 64; i++) {
+    for (int i = 0; i < 1024; i++) {
 	many["k" + std::to_string (i)] = "v";
     }
 
     json request = { { "id", 1 }, { "cmd", "show" }, { "args", { { "id", "1" }, { "properties", many } } } };
     CHECK (CommandDispatcher::parse (request.dump ()).command.has_value ());
 
-    many["k64"] = "v";
+    many["k1024"] = "v";
     request["args"]["properties"] = many;
     CHECK_FALSE (CommandDispatcher::parse (request.dump ()).command.has_value ());
 }
@@ -504,7 +511,14 @@ TEST_CASE ("a command can name the screens it is for", "[dispatcher]") {
     }
 
     // what belongs to the whole engine is refused rather than quietly applied to every screen
+    CHECK (parse ("show", R"({"id":"abc","parallax":false,"particles":true,"screens":["DP-1"]})").command.has_value ());
+    CHECK_FALSE (parse ("show", R"({"id":"abc","parallax":1})").command.has_value ());
+    CHECK_FALSE (parse ("show", R"({"id":"abc","particles":"off"})").command.has_value ());
     CHECK_FALSE (parse ("set-fps", R"({"fps":30,"screens":["DP-1"]})").command.has_value ());
+    CHECK (parse ("set-automute", R"({"enabled":false})").command.has_value ());
+    CHECK_FALSE (parse ("set-automute", R"({"enabled":0})").command.has_value ());
+    CHECK_FALSE (parse ("set-automute", "{}").command.has_value ());
+    CHECK_FALSE (parse ("set-automute", R"({"enabled":true,"screens":["DP-1"]})").command.has_value ());
     CHECK_FALSE (parse ("show", R"({"id":"abc","automute":true,"screens":["DP-1"]})").command.has_value ());
     CHECK_FALSE (parse ("show", R"({"id":"abc","fullscreen_behavior":"off","screens":["DP-1"]})").command.has_value ());
     CHECK (parse ("show", R"({"id":"abc","automute":true})").command.has_value ());

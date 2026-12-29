@@ -27,6 +27,7 @@ const std::set<std::string> KNOWN_VERBS = { "status",
 					    "set-speed",
 					    "set-volume",
 					    "set-mouse",
+					    "set-automute",
 					    "set-audio",
 					    "set-parallax",
 					    "set-particles",
@@ -169,22 +170,19 @@ std::string validateShowArgs (const json& args) {
     if (args.contains ("properties")) {
 	const auto& props = args["properties"];
 
-	if (!props.is_object () || props.size () > 64) {
-	    return "args.properties must be an object of at most 64 entries";
+	if (!props.is_object () || props.size () > 1024) {
+	    return "args.properties must be an object of at most 1024 entries";
 	}
 
 	for (const auto& [key, value] : props.items ()) {
-	    const bool keyOk = !key.empty () && key.size () <= 64 && std::ranges::all_of (key, [] (const char c) {
-		return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
-	    });
-
-	    if (!keyOk) {
-		return "property keys must match [A-Za-z0-9_]{1,64}";
+	    // the same names as the command line's --set-property, which are the project's own
+	    if (key.empty () || key.size () > 256) {
+		return "property names must have 1 to 256 bytes";
 	    }
 
 	    if (value.is_string ()) {
-		if (value.get<std::string> ().size () > 256) {
-		    return "property string values are capped at 256 chars";
+		if (value.get_ref<const std::string&> ().size () > 64 * 1024) {
+		    return "property string values are capped at 64 KiB";
 		}
 	    } else if (!value.is_number () && !value.is_boolean ()) {
 		return "property values must be string, number or bool";
@@ -265,7 +263,8 @@ std::string validateShowArgs (const json& args) {
 	}
     }
 
-    for (const auto* flag : { "audio_processing", "mouse", "automute", "fullscreen_pause" }) {
+    for (const auto* flag :
+	 { "audio_processing", "mouse", "parallax", "particles", "automute", "fullscreen_pause" }) {
 	if (args.contains (flag) && !args[flag].is_boolean ()) {
 	    return std::string ("args.") + flag + " must be a boolean";
 	}
@@ -545,6 +544,13 @@ CommandDispatcher::ParseOutcome CommandDispatcher::parse (const std::string& lin
 	if (!args.contains ("enabled") || !args["enabled"].is_boolean ()) {
 	    return { .command = std::nullopt,
 		     .errorResponse = failure (id, "set-mouse requires args.enabled, a boolean") };
+	}
+    }
+
+    if (cmd == "set-automute") {
+	if (!args.contains ("enabled") || !args["enabled"].is_boolean ()) {
+	    return { .command = std::nullopt,
+		     .errorResponse = failure (id, "set-automute requires args.enabled, a boolean") };
 	}
     }
 

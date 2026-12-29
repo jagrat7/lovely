@@ -432,3 +432,32 @@ test("a show leaves a span group as it is and changes the screen beside it", asy
   }
   expect(Object.keys((await engine.status()).screens)).toEqual([beside]);
 });
+
+test("a show turns parallax and particles off, and one without them goes back to how it was started", async () => {
+  await open();
+  const both = async () => (await screen(ONE)) as unknown as { parallax: boolean; particles: boolean };
+  await ok("show", { id: "pixels", parallax: false, particles: false, screens: [ONE] });
+  expect(await both()).toMatchObject({ parallax: false, particles: false });
+  await ok("set-parallax", { enabled: false });
+  await ok("show", { id: "pixels" });
+  expect(await both()).toMatchObject({ parallax: true, particles: true });
+});
+
+test("set-automute is for good", async () => {
+  await open();
+  const automute = async () => ((await engine.status()) as unknown as { automute: boolean }).automute;
+  expect(await automute()).toBe(true);
+  await ok("set-automute", { enabled: false });
+  expect(await automute()).toBe(false);
+  await ok("show", { id: "gif" });
+  expect(await automute()).toBe(false);
+  await engine.restart();
+  expect(await automute()).toBe(false);
+  await ok("show", { id: "gif" });
+  expect(await automute()).toBe(false);
+  // one show can still ask for something else
+  await ok("show", { id: "gif", automute: true });
+  expect(await automute()).toBe(true);
+  await ok("show", { id: "gif" });
+  expect(await automute()).toBe(false);
+});

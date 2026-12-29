@@ -56,6 +56,13 @@ PulseAudioPlayingDetector::PulseAudioPlayingDetector (
 ) : AudioPlayingDetector (appContext, fullscreenDetector) {
     this->m_mainloop = pa_mainloop_new ();
     this->m_mainloopApi = pa_mainloop_get_api (this->m_mainloop);
+
+    // it can be turned on later, and update () connects then
+    if (!appContext.settings.audio.automute) {
+	this->m_contextLost = true;
+	return;
+    }
+
     this->connectContext ();
 
     // wait for the server, but never forever. update () keeps trying after this
@@ -147,11 +154,12 @@ void PulseAudioPlayingDetector::update () {
     // service the connection first so nothing queues up while detection is idle
     while (pa_mainloop_iterate (this->m_mainloop, 0, nullptr) > 0) { }
 
-    this->maintainConnection (std::chrono::steady_clock::now ());
-
     if (!this->getApplicationContext ().settings.audio.automute) {
 	return this->setIsPlaying (false);
     }
+
+    this->maintainConnection (std::chrono::steady_clock::now ());
+
     if (this->getFullscreenDetector ().anythingFullscreen ()) {
 	return this->setIsPlaying (true);
     }

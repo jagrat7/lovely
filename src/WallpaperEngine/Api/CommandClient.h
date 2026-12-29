@@ -17,7 +17,7 @@ public:
     };
 
     static constexpr int DEADLINE_MS = 3000;
-    static constexpr size_t MAX_REPLY_BYTES = 64 * 1024;
+    static constexpr size_t MAX_REPLY_BYTES = 1024 * 1024;
 
     static Response request (const std::filesystem::path& socketPath, const std::string& cmd);
 };
