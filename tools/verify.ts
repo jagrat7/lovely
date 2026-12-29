@@ -94,7 +94,7 @@ async function hold({ screens, assets, flags }: Setup): Promise<void> {
     },
     { WLR_HEADLESS_OUTPUTS: `${screens.length}` },
     () => (flags.join(" ").includes("HEADLESS-") ? flags : [...screens.flatMap(({ name }) => ["--screen-root", name]), ...flags]),
-    Bun.which("Xwayland") !== null,
+    true,
   );
 
   const status = async () => (await engine.status()) as Status & { pid: number };

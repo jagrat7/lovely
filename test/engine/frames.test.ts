@@ -154,9 +154,9 @@ test("without a transition, the old picture stays until a video has one", async 
   expect(stage.frames.slice(start).filter(black).length).toBe(0);
 });
 
-const BROWSER = existsSync(join(ENGINE, "../lwe-web-helper")) && Bun.which("Xwayland") !== null;
+const BROWSER = existsSync(join(ENGINE, "../lwe-web-helper"));
 test.skipIf(!BROWSER)("a web page comes on once it has loaded", async () => {
-  stage = await Stage.open("gif", { x11: true });
+  stage = await Stage.open("gif", { web: true });
   // without a GPU the browser restarts its drawing process at first, and never paints a page opened meanwhile
   const isPage = (frame: Frame | undefined) => frame !== undefined && WEB[0]!.every((value, i) => Math.abs(value - middle(frame)[i]!) <= 8);
   await until("a page to be painted", async () => {

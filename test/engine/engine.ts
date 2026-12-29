@@ -1,5 +1,5 @@
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -85,8 +85,14 @@ export const exited = (child: ChildProcess) =>
     : new Promise<void>((resolve) => child.once("exit", () => resolve()));
 
 /** Who runs an engine that may show web pages: their browser refuses to run as root, which CI is, so there it is nobody. */
-export const userFor = (x11: boolean): { uid?: number; gid?: number } =>
-  x11 && process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
+export const userFor = (web: boolean): { uid?: number; gid?: number } =>
+  web && process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
+
+/** Gives a folder to the user from `userFor`. */
+export const handOver = (dir: string, web: boolean): void => {
+  const { uid, gid } = userFor(web);
+  if (uid) execFileSync("chown", ["-R", `${uid}:${gid}`, dir]);
+};
 
 /** Builds a library of this folder to load into the engine with LD_PRELOAD, and returns where it is. */
 export const preload = (dir: string, name: string): string => {
@@ -119,8 +125,8 @@ export class Client {
   }
 
   /** Connects to an engine that is starting; `log` is the file that says why when it does not. */
-  static async open(engine: ChildProcess, runtime: string, log: string, x11 = false): Promise<Client> {
-    const { uid } = userFor(x11);
+  static async open(engine: ChildProcess, runtime: string, log: string, web = false): Promise<Client> {
+    const { uid } = userFor(web);
     const path = join(runtime, "lwe/engine.sock");
     const socket = await until("the engine's socket", () => {
       if (engine.exitCode !== null) throw new Error(`the engine exited with ${engine.exitCode}:\n${readFileSync(log, "utf8").slice(-2000)}`);
@@ -152,21 +158,16 @@ export class Client {
 
 /**
  * Starts a sway no screen shows, with the `sway.conf` and `runtime` of a temporary folder, and puts it in `env` for others.
- * With `x11` it has an X server of its own too, which the browser for web pages does not start without, and the folder
- * goes to the user from `userFor`.
+ * With `web` it belongs to the user from `userFor`, and so does the folder.
  */
-export const startSway = async (dir: string, env: Record<string, string>, x11 = false): Promise<ChildProcess> => {
+export const startSway = async (dir: string, env: Record<string, string>, web = false): Promise<ChildProcess> => {
   const log = openSync(join(dir, "sway.log"), "a");
-  const display = join(dir, "display");
-  if (x11) appendFileSync(join(dir, "sway.conf"), `xwayland enable\nexec echo $DISPLAY > ${display}\n`);
   Object.assign(env, { WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1", WLR_RENDERER: "pixman" });
-  const user = userFor(x11);
-  if (user.uid) execFileSync("chown", ["-R", `${user.uid}:${user.gid}`, dir]);
+  handOver(dir, web);
   // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
-  const sway = spawn("sway", ["--unsupported-gpu", "-c", join(dir, "sway.conf")], { env, stdio: ["ignore", log, log], ...user });
+  const sway = spawn("sway", ["--unsupported-gpu", "-c", join(dir, "sway.conf")], { env, stdio: ["ignore", log, log], ...userFor(web) });
   try {
     env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(env.XDG_RUNTIME_DIR!).find((f) => /^wayland-\d+$/.test(f)));
-    if (x11) env.DISPLAY = await until("a private X server", () => (existsSync(display) && readFileSync(display, "utf8").trim()) || undefined);
   } catch (error) {
     sway.kill("SIGKILL");
     throw error;
@@ -193,7 +194,7 @@ export class Engine {
     private readonly env: Record<string, string>,
     private readonly sway: ChildProcess,
     private readonly screens: string[],
-    private readonly x11: boolean,
+    private readonly web: boolean,
   ) {}
 
   /** Where a file of `files/`, or a broken one made in `open`, is on disk. */
@@ -203,13 +204,13 @@ export class Engine {
 
   /**
    * `prepare` can put files in the temporary folder before the engine first starts, `extra` is added to the environment,
-   * `screens` are the flags that say what goes where, from the folder with the wallpapers, and `x11` lets it show web pages.
+   * `screens` are the flags that say what goes where, from the folder with the wallpapers, and `web` lets it show web pages.
    */
   static async open(
     prepare: (dir: string) => void = () => {},
     extra: Record<string, string> = {},
     screens: (library: string) => string[] = () => SCREENS.flatMap((name) => ["--screen-root", name]),
-    x11 = false,
+    web = false,
   ): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
@@ -249,8 +250,8 @@ export class Engine {
       XCURSOR_THEME: "none",
       ...extra,
     };
-    const sway = await startSway(dir, env, x11);
-    const self = new Engine(dir, env, sway, screens(at("data/lwe/wallpapers")), x11);
+    const sway = await startSway(dir, env, web);
+    const self = new Engine(dir, env, sway, screens(at("data/lwe/wallpapers")), web);
     try {
       await self.start();
     } catch (error) {
@@ -265,10 +266,10 @@ export class Engine {
     const engine = spawn(
       ENGINE,
       ["--daemon", ...this.screens, "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
-      { env: this.env, stdio: ["ignore", log, log], ...userFor(this.x11) },
+      { env: this.env, stdio: ["ignore", log, log], ...userFor(this.web) },
     );
     this.engine = engine;
-    this.client = await Client.open(engine, this.env.XDG_RUNTIME_DIR!, `${this.dir}/engine.log`, this.x11);
+    this.client = await Client.open(engine, this.env.XDG_RUNTIME_DIR!, `${this.dir}/engine.log`, this.web);
   }
 
   /** Sends one command and resolves with its final reply. */
