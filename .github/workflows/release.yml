@@ -4,8 +4,8 @@
 #   gh workflow run release.yml --ref <branch>
 #
 # Every run builds it from scratch in ubuntu:24.04 with packaging/release/build.sh, checks it in
-# a clean Arch Linux container with packaging/release/smoke.sh, and keeps it as a
-# workflow artifact. A v* tag push (which must match VERSION), or a manual run with
+# clean Arch, Fedora and Debian containers with packaging/release/smoke.sh, and keeps it as
+# a workflow artifact. A v* tag push (which must match VERSION), or a manual run with
 # "release" ticked, also creates or updates the GitHub release v<VERSION> and
 # attaches the tarball and its .sha256.
 name: Release tarball
@@ -84,12 +84,31 @@ jobs:
           compression-level: 0
 
   # a clean system with a newer glibc and only what the bundle leaves to the system
-  smoke-arch:
+  smoke:
     needs: build
     runs-on: ubuntu-latest
-    container: archlinux:latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["archlinux:latest", "fedora:42", "debian:13"]
+    container: ${{ matrix.image }}
     steps:
-      - name: Install the system libraries the tarball expects
+      # only what a desktop has: a library missing here must be bundled
+      - name: Install a Fedora desktop's libraries
+        if: startsWith(matrix.image, 'fedora')
+        run: |
+          dnf install -y -q binutils findutils gawk tar gzip gtk3 nss mesa-libgbm mesa-libEGL mesa-libGL \
+            libglvnd-glx libglvnd-egl libglvnd-opengl pulseaudio-libs alsa-lib cups-libs libgcrypt
+
+      - name: Install a Debian desktop's libraries
+        if: startsWith(matrix.image, 'debian')
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends binutils gawk libgtk-3-0t64 libnss3 libgbm1 \
+            libegl1 libgl1 libopengl0 libpulse0 libasound2t64 libcups2t64 libgcrypt20
+
+      - name: Install an Arch desktop's libraries
+        if: startsWith(matrix.image, 'archlinux')
         run: |
           pacman -Syu --noconfirm --needed \
             binutils glibc gcc-libs mesa libglvnd libdrm \
@@ -112,7 +131,7 @@ jobs:
           bash packaging/release/smoke.sh "dist/${{ needs.build.outputs.name }}.tar.gz"
 
   release:
-    needs: [build, smoke-arch]
+    needs: [build, smoke]
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release)
     runs-on: ubuntu-latest
     permissions:
@@ -132,9 +151,6 @@ jobs:
         run: |
           tag="v$VERSION"
           files=("dist/$NAME.tar.gz" "dist/$NAME.tar.gz.sha256")
-          # the old name, for WallpaperX's Update button: remove after 1.5.1
-          old="linux-wallpaperengine-$VERSION-linux-x86_64"
-          files+=("dist/$old.tar.gz" "dist/$old.tar.gz.sha256")
           # never attach a build of one commit to a tag that names another
           if tagged="$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2>/dev/null)" && [ "$tagged" != "$GITHUB_SHA" ]; then
             echo "$tag points at $tagged, but this run built $GITHUB_SHA" >&2

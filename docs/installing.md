@@ -13,11 +13,8 @@
 
 ## With WallpaperX
 
-[WallpaperX](https://github.com/jagrat7/linux-wallpaper-engine) installs Lovely for
-you. Open Settings → Providers and press Install next to Steam Wallpaper Engine, or
-apply a wallpaper and press Install in the dialog. It downloads the latest release into
-its own folder, with no password and no package manager. It then runs that copy ahead of
-any other copy on your PATH, so most people never install Lovely by hand.
+[WallpaperX](https://github.com/jagrat7/linux-wallpaper-engine) comes with Lovely, so
+there is nothing else to install. A newer Lovely reaches you with an update of the app.
 
 ## From a release
 
@@ -40,15 +37,14 @@ lovely --help
 
 You can unpack it anywhere. The libraries it needs are inside, apart from the
 system's own graphics, audio and desktop ones, and it finds its files from wherever
-it is linked.
+it is linked. `LICENSE` is Lovely's license, and `licenses` holds those of everything
+that comes with it.
 
 ## Updating
 
-WallpaperX has an Update button that downloads the newer release.
-
-For a release you unpacked yourself, download the newer one, stop the running engine,
-and unpack it into an emptied folder. Your settings are kept elsewhere
-([Saved data](#saved-data)), and the link stays as it is:
+Download the newer release, stop the running engine, and unpack it into an emptied
+folder. Your settings are kept elsewhere ([Saved data](#saved-data)), and the link stays
+as it is:
 
 ```
 rm -rf ~/.local/lib/lovely
@@ -63,10 +59,6 @@ tar -xzf lovely-<version>-linux-x86_64.tar.gz -C ~/.local/lib/lovely --strip-com
 ```
 rm -rf ~/.local/lib/lovely ~/.local/bin/lovely
 ```
-
-**The copy WallpaperX downloaded** is in the `backends` folder of
-`~/.config/Linux Wallpaper Engine/`. Removing the app's
-data removes it.
 
 **A copy put there by `install.sh`**, which earlier versions of this repository had, is
 under your home folder. If you set the engine up as a systemd user service called
