@@ -278,7 +278,10 @@ ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
 
 	const auto& dep = json["dependency"];
 	const std::string depId = dep.is_string () ? dep.get<std::string> () : std::to_string (dep.get<uint64_t> ());
-	const std::filesystem::path basePath = std::filesystem::path (bg).parent_path () / depId;
+	const std::filesystem::path sibling = std::filesystem::path (bg).parent_path () / depId;
+	// a preset from anywhere else than the library can still be based on something in it
+	const auto basePath
+	    = std::filesystem::exists (sibling) ? sibling : resolveLibraryBackground (depId).value_or (sibling);
 	sLog.out ("Preset wallpaper: resolving dependency ", depId, " for ", bg);
 
 	// lowered however the load ends
@@ -2026,11 +2029,16 @@ std::optional<std::filesystem::path> WallpaperApplication::resolveLibraryBackgro
     }
 }
 
+namespace {
+/** The path of a folder without what ends it, which would leave it without a name */
+std::filesystem::path withoutSlash (const std::filesystem::path& path) {
+    return path.has_filename () || !path.has_relative_path () ? path : path.parent_path ();
+}
+} // namespace
+
 void WallpaperApplication::apiShow (
     int client, int64_t requestId, const std::string& backgroundId, const nlohmann::json& args
 ) {
-    const bool file = args.contains ("path");
-
     if (this->m_bootGuard.holdsShow (args)) {
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "held", true } }));
 	return;
@@ -2044,9 +2052,10 @@ void WallpaperApplication::apiShow (
     }
 
     const bool plainColor = args.contains ("color");
-    const auto path = file ? std::optional<std::filesystem::path> (args["path"].get<std::string> ())
-	: plainColor       ? std::optional<std::filesystem::path> ("")
-			   : resolveLibraryBackground (backgroundId);
+    const auto path = args.contains ("path")
+	? std::optional<std::filesystem::path> (withoutSlash (args["path"].get<std::string> ()))
+	: plainColor ? std::optional<std::filesystem::path> ("")
+		     : resolveLibraryBackground (backgroundId);
 
     if (!path.has_value ()) {
 	this->m_commandServer->respond (
@@ -2055,7 +2064,10 @@ void WallpaperApplication::apiShow (
 	return;
     }
 
-    if (file) {
+    std::error_code error;
+    const bool wallpaper = !args.contains ("path") || std::filesystem::exists (*path / "project.json", error);
+
+    if (!plainColor && !wallpaper) {
 	auto opened = PictureFile::open (*path);
 
 	if (!opened.has_value ()) {
@@ -2069,7 +2081,10 @@ void WallpaperApplication::apiShow (
 	this->m_openedFile = std::move (*opened);
     } else if (!plainColor && !this->preflightWallpaper (path->string ())) {
 	this->m_commandServer->respond (
-	    client, Api::CommandDispatcher::failure (requestId, "background failed preflight: " + backgroundId)
+	    client,
+	    Api::CommandDispatcher::failure (
+		requestId, "background failed preflight: " + (backgroundId.empty () ? path->string () : backgroundId)
+	    )
 	);
 	return;
     }

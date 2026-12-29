@@ -250,6 +250,43 @@ test("a preset is shown with its own settings, also after a restart", async () =
   }
 }, 60_000);
 
+test("a folder from anywhere is shown like a wallpaper of the library", async () => {
+  let elsewhere = "";
+  const app = await Engine.open((dir) => {
+    elsewhere = join(dir, "else where");
+    addScene(elsewhere, "tinted", (layer) => [{ ...layer, effects: [], size: "320 180", color: { user: "tint", value: "1 1 1" } }]);
+    fragment(elsewhere, "tinted", "void main() { gl_FragColor = vec4(g_Color4.rgb, 1.0); }\n");
+    const properties = { tint: { type: "color", value: "0 0 1", text: "", order: 0 } };
+    writeFileSync(join(elsewhere, "tinted/project.json"), JSON.stringify({ title: "tinted", type: "scene", file: "scene.json", general: { properties } }));
+    // a preset beside nothing it could be based on: that is in the library
+    cpSync(join(elsewhere, "tinted"), join(dir, "data/lwe/wallpapers/base"), { recursive: true });
+    for (const [name, project] of [["preset", { title: "preset", dependency: "base", preset: { tint: "0 1 0" } }], ["unfinished", { title: "no type" }]] as const) {
+      mkdirSync(join(elsewhere, name));
+      writeFileSync(join(elsewhere, name, "project.json"), JSON.stringify(project));
+    }
+    mkdirSync(join(elsewhere, "empty"));
+  });
+  try {
+    const path = join(elsewhere, "tinted");
+    expect(await app.send("show", { path: `${path}/`, properties: { tint: "1 0 0" } })).toMatchObject({ ok: true });
+    await turns(app, ONE, [255, 0, 0]);
+    expect((await app.status()).screens[ONE]).toMatchObject({ path, id: "tinted", title: "tinted" });
+    // checked before anything changes
+    const { load } = (await app.status()).screens[ONE];
+    for (const bad of ["unfinished", "empty", "gone"]) expect(await app.send("show", { path: join(elsewhere, bad) })).toMatchObject({ ok: false });
+    expect((await app.status()).screens[ONE]).toMatchObject({ path, load });
+    await app.restart();
+    await turns(app, ONE, [255, 0, 0]);
+
+    expect(await app.send("show", { path: join(elsewhere, "preset") })).toMatchObject({ ok: true });
+    await turns(app, ONE, [0, 255, 0]);
+    await app.restart();
+    await turns(app, ONE, [0, 255, 0]);
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
 test("presets still load after some that could not", async () => {
   let library = "";
   const app = await Engine.open((dir) => {

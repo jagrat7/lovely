@@ -408,7 +408,7 @@ CommandDispatcher::ParseOutcome CommandDispatcher::parse (const std::string& lin
 
 	if (args.contains ("path") && !validFilePath (args["path"])) {
 	    return { .command = std::nullopt,
-		     .errorResponse = failure (id, "args.path must be the absolute path of a file") };
+		     .errorResponse = failure (id, "args.path must be the absolute path of a file or a wallpaper's folder") };
 	}
 
 	if (args.contains ("id") && !args["id"].is_string ()) {
