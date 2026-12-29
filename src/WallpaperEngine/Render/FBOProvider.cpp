@@ -161,6 +161,15 @@ std::shared_ptr<CFBO> FBOProvider::alias (const std::string& newName, const std:
     return this->m_fbos[newName] = original;
 }
 
+void FBOProvider::remove (const std::shared_ptr<const CFBO>& fbo) {
+    if (fbo == nullptr) {
+	return;
+    }
+    if (const auto it = this->m_fbos.find (fbo->getName ()); it != this->m_fbos.end () && it->second == fbo) {
+	this->m_fbos.erase (it);
+    }
+}
+
 std::shared_ptr<CFBO> FBOProvider::find (const std::string& name) const {
     if (const auto it = this->m_fbos.find (name); it != this->m_fbos.end ()) {
 	return it->second;

@@ -1,6 +1,7 @@
 #include "WallpaperEngine/Render/FBOProvider.h"
 #include "WallpaperEngine/Render/UserTexture.h"
 #include "WallpaperEngine/Render/TextureCache.h"
+#include "WallpaperEngine/Render/Objects/CCamera.h"
 #include "WallpaperEngine/Render/Objects/CImage.h"
 #include "WallpaperEngine/Render/Objects/CCamera.h"
 #include "WallpaperEngine/Render/Objects/CLight.h"
@@ -31,12 +32,17 @@
 #include <chrono>
 #include <cstdlib>
 #include <random>
+#define GLM_ENABLE_EXPERIMENTAL
+#include <glm/gtx/euler_angles.hpp>
+#undef GLM_ENABLE_EXPERIMENTAL
+#include <limits>
 #include <ranges>
 #include <typeinfo>
 #include <unordered_map>
 
 extern float g_Time;
 extern float g_TimeLast;
+extern float g_Daytime;
 
 using namespace WallpaperEngine;
 using namespace WallpaperEngine::Render;
@@ -55,7 +61,9 @@ public:
 CScene::CScene (
     Empty, const Wallpaper& wallpaper, RenderContext& context, AudioContext& audioContext,
     const WallpaperState::TextureUVsScaling& scalingMode, const uint32_t& clampMode
-) : CWallpaper (wallpaper, context, audioContext, scalingMode, clampMode) { }
+) :
+    CWallpaper (wallpaper, context, audioContext, scalingMode, clampMode),
+    m_animations (wallpaper.as<Scene> ()->globalAnimations) { }
 
 CScene::CScene (
     const Wallpaper& wallpaper, RenderContext& context, AudioContext& audioContext,
@@ -133,34 +141,7 @@ CScene::CScene (
     this->m_canvasWidth = static_cast<int> (width);
     this->m_canvasHeight = static_cast<int> (height);
 
-    // General settings have no owning layer. Keep their adapter out of the layer list.
-    const auto general = [this] (const char* name, const UserSettingUniquePtr& setting) {
-	if (!setting->value->getScriptSource ()) {
-	    return;
-	}
-	if (!m_generalScripts) {
-	    m_generalData = std::make_unique<Object> (ObjectData { .id = 0, .name = "Scene" });
-	    m_generalScripts = std::make_unique<PropertyOwner> (*this, *m_generalData);
-	}
-	dynamic_cast<PropertyOwner&> (*m_generalScripts).registerProperty (name, *setting->value);
-    };
-    general ("clearcolor", scene->colors.clear);
-    general ("ambientcolor", scene->colors.ambient);
-    general ("zoom", scene->camera.projection.zoom);
-    general ("perspectiveoverridefov", scene->camera.projection.overrideFov);
-    general ("bloom", scene->camera.bloom.enabled);
-    general ("bloomstrength", scene->camera.bloom.strength);
-    general ("bloomthreshold", scene->camera.bloom.threshold);
-    general ("bloomtint", scene->camera.bloom.tint);
-    general ("bloomhdrstrength", scene->camera.bloom.hdrStrength);
-    general ("camerashake", scene->camera.shake.enabled);
-    general ("camerashakespeed", scene->camera.shake.speed);
-    general ("camerashakeamplitude", scene->camera.shake.amplitude);
-    general ("camerashakeroughness", scene->camera.shake.roughness);
-    general ("cameraparallax", scene->camera.parallax.enabled);
-    general ("cameraparallaxamount", scene->camera.parallax.amount);
-    general ("cameraparallaxdelay", scene->camera.parallax.delay);
-    general ("cameraparallaxmouseinfluence", scene->camera.parallax.mouseInfluence);
+    this->registerSettings ();
 
     if (!scene->camera.configuration.paths.empty ()) {
 	this->m_scenePaths = std::make_unique<CameraSequence> (
@@ -171,7 +152,7 @@ CScene::CScene (
     if (scene->camera.projection.isPerspective) {
 	this->m_camera->setPerspectiveProjection (width, height);
 	this->m_lighting = std::make_unique<SceneLighting> (
-		*this, LightingQuality::named (context.getApp ().getContext ().settings.render.quality.lighting)
+	    *this, LightingQuality::named (context.getApp ().getContext ().settings.render.quality.lighting)
 	);
     } else {
 	this->m_camera->setOrthogonalProjection (width, height);
@@ -184,19 +165,19 @@ CScene::CScene (
 	this->getContext ().getOutput ().getFullHeight ()
     );
 
-    const auto& enabled = scene->camera.bloom.enabled->value;
-    const bool prepareBloom = enabled->getBool () || enabled->getScriptSource ().has_value ();
-    const bool hdrLadder = prepareBloom && scene->camera.bloom.hdr;
-    if (hdrLadder) {
+    // Layers keep their format, so a scene that may turn to HDR later has room for it from the start
+    const auto& bloom = scene->camera.bloom;
+    const auto possible = [] (const UserSettingUniquePtr& setting) {
+	return setting->value->getBool () || setting->property != nullptr
+	    || setting->value->getScriptSource ().has_value () || setting->value->getAnimation ().has_value ();
+    };
+    if (possible (bloom.enabled) && possible (bloom.hdr)) {
 	this->m_sceneFormat = TextureFormat_RGBA16161616f;
 	this->m_hdrBloom = true;
     }
 
     // setup framebuffers here as they're required for the scene setup
     this->setupFramebuffers ();
-
-    const auto sceneWidth = static_cast<uint32_t> (this->m_canvasWidth);
-    const auto sceneHeight = static_cast<uint32_t> (this->m_canvasHeight);
 
     this->_rt_shadowAtlas
 	= this->create ("_rt_shadowAtlas", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { 1, 1 }, { 1, 1 });
@@ -243,89 +224,111 @@ CScene::CScene (
 	this->m_objectsByRenderOrder.emplace_back (this->m_objects.at (id));
     }
 
+    this->updateBloom ();
+    // Layers are all there now, so scripts can find any of them
+    this->m_scriptEngine->start ();
+
+    this->reportPoolHighWater ();
+}
+
+void CScene::updateBloom () {
     static const bool s_noBloom = getenv ("LWE_NOBLOOM") != nullptr;
-    if (!s_noBloom && prepareBloom && !hdrLadder) {
-	const float bloomBaseW = static_cast<float> (this->m_sceneFBO->getRealWidth ());
-	const float bloomBaseH = static_cast<float> (this->m_sceneFBO->getRealHeight ());
-	this->_rt_4FrameBuffer = this->create (
-	    "_rt_4FrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { bloomBaseW / 4, bloomBaseH / 4 },
-	    { bloomBaseW / 4, bloomBaseH / 4 }
-	);
-	this->_rt_8FrameBuffer = this->create (
-	    "_rt_8FrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { bloomBaseW / 8, bloomBaseH / 8 },
-	    { bloomBaseW / 8, bloomBaseH / 8 }
-	);
-	this->_rt_Bloom = this->create (
-	    "_rt_Bloom", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { bloomBaseW / 8, bloomBaseH / 8 },
-	    { bloomBaseW / 8, bloomBaseH / 8 }
-	);
+    const auto& settings = this->getScene ().camera.bloom;
+    if (s_noBloom || !settings.enabled->value->getBool ()) {
+	return;
+    }
+    const bool hdr = settings.hdr->value->getBool ();
+    const int iterations = hdr ? std::clamp (settings.hdrIterations->value->getInt (), 1, 12) : 0;
+    if (iterations != this->m_bloomLevels) {
+	// The passes depend on nothing else; what they are given changes in place below
+	this->m_bloomLevels = iterations;
+	this->buildBloom (hdr, iterations);
+    }
+    if (this->m_bloomObject == nullptr) {
+	return;
     }
 
-    //
+    const auto number = [] (const UserSettingUniquePtr& setting) { return setting->value->getFloat (); };
+    const float threshold = number (settings.hdrThreshold);
+    const float knee = threshold * number (settings.hdrFeather);
+    const std::map<std::string, DynamicValue> values {
+	{ "bloomstrength",
+	  DynamicValue (
+	      hdr ? number (settings.hdrStrength)
+		      / (1.0f + std::pow (number (settings.hdrScatter), static_cast<float> (iterations - 2)))
+		  : number (settings.strength)
+	  ) },
+	{ "bloomthreshold", DynamicValue (number (settings.threshold)) },
+	{ "bloomtint", DynamicValue (settings.tint->value->getVec3 ()) },
+	{ "scatter", DynamicValue (number (settings.hdrScatter)) },
+	{ "blend",
+	  DynamicValue (glm::vec4 (threshold, threshold - knee, 2.0f * knee, 0.25f / std::max (knee, 1e-5f))) },
+    };
+    for (const auto& effect : this->m_bloomObjectData->as<Image> ()->effects) {
+	for (const auto& pass : effect->passOverrides) {
+	    for (const auto& [name, setting] : pass->constants) {
+		if (const auto value = values.find (name); value != values.end ()) {
+		    setting->value->update (value->second, DynamicValue::UpdateSource::Script);
+		}
+	    }
+	}
+    }
+}
+
+void CScene::buildBloom (const bool hdr, const int iterations) {
+    if (this->m_bloomObject != nullptr) {
+	std::erase (this->m_objectsByRenderOrder, this->m_bloomObject);
+	this->m_objects.erase (-1);
+	delete std::exchange (this->m_bloomObject, nullptr);
+    }
+
+    if (!hdr && this->_rt_Bloom == nullptr) {
+	const glm::vec2 full (this->m_sceneFBO->getRealWidth (), this->m_sceneFBO->getRealHeight ());
+	const auto target = [this] (const char* name, const glm::vec2& size) {
+	    return this->create (name, TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, size, size);
+	};
+	this->_rt_4FrameBuffer = target ("_rt_4FrameBuffer", full / 4.0f);
+	this->_rt_8FrameBuffer = target ("_rt_8FrameBuffer", full / 8.0f);
+	this->_rt_Bloom = target ("_rt_Bloom", full / 8.0f);
+    }
+
     // Had to get a little creative with the effects to achieve the same bloom effect without any custom code
     // this custom image loads some effect files from the virtual container to achieve the same bloom effect
     // this approach requires of two extra draw calls due to the way the effect works in official WPE
     // (it renders directly to the screen, whereas here we never do that from a scene)
-    //
+    const auto bloomOrigin = glm::vec3 { getWidth () / 2, getHeight () / 2, 0.0f };
+    const auto bloomSize = glm::vec2 { getWidth (), getHeight () };
 
-    const auto bloomOrigin = glm::vec3 { sceneWidth / 2, sceneHeight / 2, 0.0f };
-    const auto bloomSize = glm::vec2 { sceneWidth, sceneHeight };
-
-    const auto bloomTintVec = this->getScene ().camera.bloom.tint->value->getVec3 ();
-    const std::string bloomTint = std::to_string (bloomTintVec.x) + " " + std::to_string (bloomTintVec.y) + " "
-	+ std::to_string (bloomTintVec.z);
-
-    const JSON bloom
-	= { { "image", "models/wpenginelinux.json" },
-	    { "name", "bloomimagewpenginelinux" },
-	    { "visible", true },
-	    { "scale", "1.0 1.0 1.0" },
-	    { "angles", "0.0 0.0 0.0" },
-	    { "origin",
-	      std::to_string (bloomOrigin.x) + " " + std::to_string (bloomOrigin.y) + " "
-		  + std::to_string (bloomOrigin.z) },
-	    { "size", std::to_string (bloomSize.x) + " " + std::to_string (bloomSize.y) },
-	    { "id", -1 },
-	    { "effects",
-	      JSON::array (
-		  { { { "file", "effects/wpenginelinux/bloomeffect.json" },
-		      { "id", 15242000 },
-		      { "name", "" },
-		      { "passes",
-			JSON::array (
-			    { { { "constantshadervalues",
-				  { { "bloomstrength", this->getScene ().camera.bloom.strength->value->getFloat () },
-				    { "bloomtint", bloomTint },
-				    { "bloomthreshold",
-				      this->getScene ().camera.bloom.threshold->value->getFloat () } } } },
-			      { { "constantshadervalues",
-				  { { "bloomstrength", this->getScene ().camera.bloom.strength->value->getFloat () },
-				    { "bloomtint", bloomTint },
-				    { "bloomthreshold",
-				      this->getScene ().camera.bloom.threshold->value->getFloat () } } } },
-			      { { "constantshadervalues",
-				  { { "bloomstrength", this->getScene ().camera.bloom.strength->value->getFloat () },
-				    { "bloomtint", bloomTint },
-				    { "bloomthreshold",
-				      this->getScene ().camera.bloom.threshold->value->getFloat () } } } } }
-			) } } }
-	      ) } };
+    const JSON bloom = {
+	{ "image", "models/wpenginelinux.json" },
+	{ "name", "bloomimagewpenginelinux" },
+	{ "visible", true },
+	{ "scale", "1.0 1.0 1.0" },
+	{ "angles", "0.0 0.0 0.0" },
+	{ "origin",
+	  std::to_string (bloomOrigin.x) + " " + std::to_string (bloomOrigin.y) + " "
+	      + std::to_string (bloomOrigin.z) },
+	{ "size", std::to_string (bloomSize.x) + " " + std::to_string (bloomSize.y) },
+	{ "id", -1 },
+	{ "effects",
+	  JSON::array (
+	      { { { "file", "effects/wpenginelinux/bloomeffect.json" },
+		  { "id", 15242000 },
+		  { "name", "" },
+		  { "passes",
+		    JSON::array (
+			{ { { "constantshadervalues",
+			      { { "bloomstrength", 1.0f }, { "bloomtint", "1 1 1" }, { "bloomthreshold", 1.0f } } } },
+			  { { "constantshadervalues",
+			      { { "bloomstrength", 1.0f }, { "bloomtint", "1 1 1" }, { "bloomthreshold", 1.0f } } } },
+			  { { "constantshadervalues",
+			      { { "bloomstrength", 1.0f }, { "bloomtint", "1 1 1" }, { "bloomthreshold", 1.0f } } } } }
+		    ) } } }
+	  ) }
+    };
 
     JSON hdrObject;
-    if (hdrLadder) {
-	const int iterations = std::clamp (scene->camera.bloom.hdrIterations, 1, 12);
-	const float scatter = scene->camera.bloom.hdrScatter;
-	const float feather = scene->camera.bloom.hdrFeather;
-	const float threshold = scene->camera.bloom.hdrThreshold;
-	const float authored = scene->camera.bloom.hdrStrength->value->getFloat ();
-	const float strength = authored / (1.0f + std::pow (scatter, static_cast<float> (iterations - 2)));
-	const float knee = threshold * feather;
-	char buf[128];
-	snprintf (
-	    buf, sizeof (buf), "%.9g %.9g %.9g %.9g", threshold, threshold - knee, 2.0f * knee,
-	    0.25f / std::max (knee, 1e-5f)
-	);
-	const std::string blendParams = buf;
+    if (hdr) {
 	const auto offsets = [] (const float srcW, const float srcH) -> std::string {
 	    char local[128];
 	    snprintf (
@@ -360,9 +363,9 @@ CScene::CScene (
 	    JSON constants
 		= { { "rendervar0", offsets (canvasW / std::pow (2.0f, k - 1), canvasH / std::pow (2.0f, k - 1)) } };
 	    if (k == 1) {
-		constants["blend"] = blendParams;
-		constants["bloomstrength"] = strength;
-		constants["bloomtint"] = bloomTint;
+		constants["blend"] = "0 0 0 0";
+		constants["bloomstrength"] = 1.0f;
+		constants["bloomtint"] = "1 1 1";
 	    }
 	    instancePasses.push_back ({ { "constantshadervalues", constants } });
 	}
@@ -374,7 +377,7 @@ CScene::CScene (
 	    );
 	    instancePasses.push_back (
 		{ { "constantshadervalues",
-		    { { "scatter", scatter },
+		    { { "scatter", 1.0f },
 		      { "rendervar0", offsets (canvasW / std::pow (2.0f, j), canvasH / std::pow (2.0f, j)) } } } }
 	    );
 	}
@@ -393,53 +396,49 @@ CScene::CScene (
 	    instancePasses.push_back ({ { "constantshadervalues", { { "texelsize", std::string (texel) } } } });
 	}
 
-	scene->project.assetLocator->getVFS ().add (
-	    "effects/wpenginelinux/hdrbloomeffect.json",
-	    { { "name", "camerahdrbloom_wpengine_linux" },
-	      { "group", "wpengine_linux_camera" },
-	      { "dependencies", JSON::array () },
-	      { "passes", effectPasses } }
-	);
-
-	hdrObject = { { "image", "models/wpenginelinux.json" },
-		      { "name", "hdrbloomimagewpenginelinux" },
-		      { "visible", true },
-		      { "scale", "1.0 1.0 1.0" },
-		      { "angles", "0.0 0.0 0.0" },
-		      { "origin",
-			std::to_string (bloomOrigin.x) + " " + std::to_string (bloomOrigin.y) + " "
-			    + std::to_string (bloomOrigin.z) },
-		      { "size", std::to_string (bloomSize.x) + " " + std::to_string (bloomSize.y) },
-		      { "id", -1 },
-		      { "effects",
-			JSON::array (
-			    { { { "file", "effects/wpenginelinux/hdrbloomeffect.json" },
-				{ "id", 15242001 },
-				{ "name", "" },
-				{ "passes", instancePasses } } }
-			) } };
-    }
-
-    if (!s_noBloom && prepareBloom) {
-	this->m_sharedCompositeIds.insert (-1);
-	this->m_bloomObjectData = ObjectParser::parse (hdrLadder ? hdrObject : bloom, scene->project);
-	this->m_bloomObject = this->createObject (*this->m_bloomObjectData);
-
-	if (this->m_bloomObject != nullptr) {
-	    this->m_objectsByRenderOrder.push_back (this->m_bloomObject);
-	} else {
-	    sLog.error ("Bloom object failed to set up - rendering scene WITHOUT bloom");
+	// One file for each length of the ladder, as loaded effects are kept
+	const std::string file = "effects/wpenginelinux/hdrbloomeffect_" + std::to_string (iterations) + ".json";
+	auto& files = this->getScene ().project.assetLocator->getVFS ();
+	if (!files.exists (file)) {
+	    files.add (
+		file,
+		{ { "name", "camerahdrbloom_wpengine_linux" },
+		  { "group", "wpengine_linux_camera" },
+		  { "dependencies", JSON::array () },
+		  { "passes", effectPasses } }
+	    );
 	}
+
+	hdrObject = {
+	    { "image", "models/wpenginelinux.json" },
+	    { "name", "hdrbloomimagewpenginelinux" },
+	    { "visible", true },
+	    { "scale", "1.0 1.0 1.0" },
+	    { "angles", "0.0 0.0 0.0" },
+	    { "origin",
+	      std::to_string (bloomOrigin.x) + " " + std::to_string (bloomOrigin.y) + " "
+		  + std::to_string (bloomOrigin.z) },
+	    { "size", std::to_string (bloomSize.x) + " " + std::to_string (bloomSize.y) },
+	    { "id", -1 },
+	    { "effects",
+	      JSON::array ({ { { "file", file }, { "id", 15242001 }, { "name", "" }, { "passes", instancePasses } } }) }
+	};
     }
 
-    // every layer is there for the scripts to find
-    this->m_scriptEngine->start ();
+    this->m_sharedCompositeIds.insert (-1);
+    this->m_bloomObjectData = ObjectParser::parse (hdr ? hdrObject : bloom, this->getScene ().project);
+    this->m_bloomObject = this->createObject (*this->m_bloomObjectData);
 
-    this->reportPoolHighWater ();
+    if (this->m_bloomObject != nullptr) {
+	this->m_objectsByRenderOrder.push_back (this->m_bloomObject);
+    } else {
+	sLog.error ("Bloom object failed to set up - rendering scene WITHOUT bloom");
+    }
 }
 
 CScene::~CScene () {
-    m_generalScripts.reset ();
+    // destroy() may look at any layer, so all of them run before the first one goes
+    this->m_scriptEngine->finish ();
     // bloom object is in the objects list, so no need to explicitly delete it
     this->m_bloomObject = nullptr;
 
@@ -449,31 +448,243 @@ CScene::~CScene () {
 
     this->m_objectsByRenderOrder.clear ();
     this->m_objects.clear ();
+    this->m_settings.reset ();
 }
 
-void CScene::queueAnimation (DynamicValue& value, CObject& object) {
-    const auto& animation = value.getAnimation ();
+void CScene::registerSettings () {
+    const auto& scene = this->getScene ();
+    this->m_settingsData = std::make_unique<Object> (ObjectData { .id = 0, .name = "Scene" });
+    auto settings = std::make_unique<PropertyOwner> (*this, *this->m_settingsData);
+    const std::pair<const char*, const UserSettingUniquePtr*> values[] = {
+	{ "clearcolor", &scene.colors.clear },
+	{ "ambientcolor", &scene.colors.ambient },
+	{ "skylightcolor", &scene.colors.skylight },
+	{ "bloom", &scene.camera.bloom.enabled },
+	{ "bloomstrength", &scene.camera.bloom.strength },
+	{ "bloomthreshold", &scene.camera.bloom.threshold },
+	{ "bloomtint", &scene.camera.bloom.tint },
+	{ "hdr", &scene.camera.bloom.hdr },
+	{ "bloomhdriterations", &scene.camera.bloom.hdrIterations },
+	{ "bloomhdrscatter", &scene.camera.bloom.hdrScatter },
+	{ "bloomhdrfeather", &scene.camera.bloom.hdrFeather },
+	{ "bloomhdrstrength", &scene.camera.bloom.hdrStrength },
+	{ "bloomhdrthreshold", &scene.camera.bloom.hdrThreshold },
+	{ "camerafade", &scene.camera.fade },
+	{ "cameraparallax", &scene.camera.parallax.enabled },
+	{ "cameraparallaxamount", &scene.camera.parallax.amount },
+	{ "cameraparallaxdelay", &scene.camera.parallax.delay },
+	{ "cameraparallaxmouseinfluence", &scene.camera.parallax.mouseInfluence },
+	{ "camerashake", &scene.camera.shake.enabled },
+	{ "camerashakeamplitude", &scene.camera.shake.amplitude },
+	{ "camerashakeroughness", &scene.camera.shake.roughness },
+	{ "camerashakespeed", &scene.camera.shake.speed },
+	{ "nearz", &scene.camera.projection.nearz },
+	{ "farz", &scene.camera.projection.farz },
+	{ "fov", &scene.camera.projection.fov },
+	{ "perspectiveoverridefov", &scene.camera.projection.overrideFov },
+	{ "zoom", &scene.camera.projection.zoom },
+	{ "fogdistance", &scene.fog.distance.enabled },
+	{ "fogdistancecolor", &scene.fog.distance.color },
+	{ "fogdistancestart", &scene.fog.distance.start },
+	{ "fogdistanceend", &scene.fog.distance.end },
+	{ "fogdistancestartdensity", &scene.fog.distance.startDensity },
+	{ "fogdistanceenddensity", &scene.fog.distance.endDensity },
+	{ "fogheight", &scene.fog.height.enabled },
+	{ "fogheightcolor", &scene.fog.height.color },
+	{ "fogheightstart", &scene.fog.height.start },
+	{ "fogheightend", &scene.fog.height.end },
+	{ "fogheightstartdensity", &scene.fog.height.startDensity },
+	{ "fogheightenddensity", &scene.fog.height.endDensity },
+    };
+    for (const auto& [name, setting] : values) {
+	settings->registerProperty (name, *(*setting)->value);
+    }
+    this->m_settings = std::move (settings);
+}
 
-    if (!animation.has_value () || animation->mode == AnimationMode::Unknown) {
-	return;
+bool CScene::setActiveCamera (const std::optional<int> id) {
+    if (id.has_value () && dynamic_cast<Objects::CCamera*> (this->getLayer (*id)) == nullptr) {
+	return false;
+    }
+    this->m_pickedCamera = id;
+    return true;
+}
+
+Scripting::ScriptableObject* CScene::getLayer (const int id) const {
+    if (id == 0) {
+	return this->m_settings.get ();
+    }
+    const auto found = this->m_objects.find (id);
+    return found == this->m_objects.end () || found->second == this->m_bloomObject || this->m_destroyed.contains (id)
+	? nullptr
+	: dynamic_cast<Scripting::ScriptableObject*> (found->second);
+}
+
+std::vector<int> CScene::getLayers () const {
+    std::vector<int> result;
+    for (const auto* object : this->m_objectsByRenderOrder) {
+	if (object != this->m_bloomObject && !this->m_destroyed.contains (object->getId ())) {
+	    result.push_back (object->getId ());
+	}
+    }
+    return result;
+}
+
+std::optional<int> CScene::createLayer (Data::JSON::JSON entry, const size_t place) {
+    if (this->m_lastId == 0) {
+	for (const auto& object : this->getScene ().objects) {
+	    this->m_lastId = std::max (this->m_lastId, object->id);
+	}
+    }
+    const int id = ++this->m_lastId;
+    entry["id"] = id;
+    if (!entry.contains ("name")) {
+	entry["name"] = "";
     }
 
-    // An object registers its own properties, and createObject queues the same ones again.
-    // Twice the entry would run its events twice.
-    if (std::ranges::any_of (this->m_animatedProperties, [&value] (const auto& entry) {
-	    return entry.value == &value;
-	})) {
+    CObject* layer = nullptr;
+    try {
+	this->m_createdObjects.push_back (ObjectParser::parse (entry, this->getScene ().project));
+	layer = this->createObject (*this->m_createdObjects.back ());
+    } catch (const std::exception& e) {
+	sLog.error ("A script's layer cannot be made: ", e.what ());
+    }
+    if (layer == nullptr) {
+	return std::nullopt;
+    }
+    this->m_objectsByRenderOrder.push_back (layer);
+    this->sortLayer (id, static_cast<int> (std::min (place, this->m_objectsByRenderOrder.size ())));
+    this->m_scriptEngine->start ();
+    return id;
+}
+
+bool CScene::destroyLayer (const int id) {
+    if (id == 0 || this->getLayer (id) == nullptr) {
+	return false;
+    }
+    this->m_destroyed.insert (id);
+    return true;
+}
+
+void CScene::removeDestroyed () {
+    // A layer's destroy() may take others with it
+    while (!this->m_destroyed.empty ()) {
+	const int id = *this->m_destroyed.begin ();
+	const auto found = this->m_objects.find (id);
+	if (found != this->m_objects.end ()) {
+	    auto* object = found->second;
+	    std::erase (this->m_objectsByRenderOrder, object);
+	    if (object == this->m_activeCamera) {
+		this->m_activeCamera = nullptr;
+	    }
+	    std::erase_if (this->m_lights, [id] (const auto* light) { return light->id == id; });
+	    std::erase_if (this->m_cameras, [object] (const CObject* camera) { return camera == object; });
+	    this->m_objects.erase (found);
+	    delete object;
+	    this->m_scriptEngine->forgetLayer (id);
+	    std::erase_if (this->m_createdObjects, [id] (const auto& data) { return data->id == id; });
+	}
+	this->m_destroyed.erase (id);
+    }
+}
+
+bool CScene::sortLayer (const int id, const int place) {
+    auto& order = this->m_objectsByRenderOrder;
+    const auto from = std::ranges::find (order, id, &CObject::getId);
+    if (from == order.end () || this->getLayer (id) == nullptr) {
+	return false;
+    }
+    auto* layer = *from;
+    order.erase (from);
+    // The bloom goes over every layer
+    const auto last = static_cast<int> (order.size ()) - (this->m_bloomObject != nullptr ? 1 : 0);
+    order.insert (order.begin () + std::clamp (place, 0, std::max (last, 0)), layer);
+    return true;
+}
+
+bool CScene::setParent (
+    const int id, const std::optional<int> parent, const std::string& attachment, const bool keepPlace
+) {
+    auto* layer = this->getLayer (id);
+    if (layer == nullptr || id == 0) {
+	return false;
+    }
+    // Nothing goes into itself, or into what is in it
+    for (auto above = parent; above.has_value ();) {
+	const auto* object = this->getObject (*above);
+	if (*above == id || object == nullptr) {
+	    return false;
+	}
+	above = object->getObject ().parent;
+    }
+    const auto before = layer->getTransform ();
+    layer->getObject ().parent = parent;
+    layer->getObject ().attachment = attachment;
+    if (!keepPlace) {
+	return true;
+    }
+    const auto* carrier = parent.has_value () ? this->getObject (*parent) : nullptr;
+    const auto place = carrier != nullptr ? carrier->getAnchor (attachment)
+					  : CObject::ResolvedTransform { {}, glm::vec3 (1.0f), glm::mat3 (1.0f) };
+    const auto divide = [] (const glm::vec3& value, const glm::vec3& by) {
+	return glm::vec3 (
+	    by.x != 0.0f ? value.x / by.x : 0.0f, by.y != 0.0f ? value.y / by.y : 0.0f,
+	    by.z != 0.0f ? value.z / by.z : 0.0f
+	);
+    };
+    const auto set = [layer] (const char* name, const glm::vec3& value) {
+	if (auto* property = layer->findProperty (name)) {
+	    property->update (value, DynamicValue::UpdateSource::Script);
+	}
+    };
+    const glm::mat3 inverse = glm::transpose (place.rotation);
+    set ("origin", divide (inverse * (before.origin - place.origin), place.scale));
+    set ("scale", divide (before.scale, place.scale));
+    glm::vec3 angles;
+    glm::extractEulerAngleZYX (glm::mat4 (inverse * before.rotation), angles.z, angles.y, angles.x);
+    set ("angles", angles);
+    return true;
+}
+
+void CScene::sortByOrder () {
+    if (!this->getScene ().customSortOrder) {
 	return;
     }
+    const auto before = [this] (const CObject* a, const CObject* b) {
+	const auto order = [this] (const CObject* object) {
+	    const auto& setting = object->getObject ().sortOrder;
+	    return object == this->m_bloomObject ? std::numeric_limits<float>::infinity ()
+		: setting != nullptr             ? setting->value->getFloat ()
+						 : 0.0f;
+	};
+	return order (a) < order (b);
+    };
+    if (!std::ranges::is_sorted (this->m_objectsByRenderOrder, before)) {
+	std::ranges::stable_sort (this->m_objectsByRenderOrder, before);
+    }
+}
 
-    this->m_animatedProperties.push_back (
-	AnimatedPropertyEntry { .value = &value, .object = &object, .paused = animation->startPaused }
-    );
-    sLog.out (
-	"LWE-TIMELINE registered obj=", object.getId (), " mode=", static_cast<int> (animation->mode),
-	" channels=", animation->channels.size (), " len=", animation->length, "f fps=", animation->fps,
-	" relative=", animation->relative ? 1 : 0
-    );
+glm::ivec2 CScene::getScreenSize () const {
+    return this->m_viewport.x > 0 ? this->m_viewport : this->largestOutputSize ();
+}
+
+glm::vec3 CScene::getCursorScenePosition () const {
+    const glm::vec2 half (this->m_camera->getWidth () / 2.0f, this->m_camera->getHeight () / 2.0f);
+    const glm::vec2 fromMiddle = this->m_mousePositionNormalized * 2.0f - 1.0f;
+    if (this->m_camera->isOrthogonal ()) {
+	const glm::vec2 middle (this->m_canvasWidth / 2.0f, this->m_canvasHeight / 2.0f);
+	const glm::vec3 pan = this->m_camera->getPan ();
+	return glm::vec3 (middle + fromMiddle * half + glm::vec2 (pan), 0.0f);
+    }
+    const glm::vec3& eye = this->m_camera->getEye ();
+    const glm::vec3 forward = glm::normalize (this->m_camera->getCenter () - eye);
+    const glm::vec3 right = glm::normalize (glm::cross (forward, this->m_camera->getUp ()));
+    const float reach = std::tan (glm::radians (this->m_camera->getFov ()) / 2.0f);
+    return eye
+	+ glm::normalize (
+	       forward + right * (fromMiddle.x * reach * half.x / half.y)
+	       + glm::cross (right, forward) * (fromMiddle.y * reach)
+	);
 }
 
 void CScene::simulateParticles () {
@@ -525,87 +736,10 @@ void CScene::simulateParticles () {
 
 void CScene::tickAnimations () {
     ZoneScopedN ("animations");
-    if (this->m_animatedProperties.empty ()) {
-	return;
-    }
-
-    const auto delta = static_cast<double> (g_Time - g_TimeLast);
-    // Run after every property has its value for this frame. A script may also remove an
-    // object here, so nothing may point into the list, only at the objects still in it.
-    std::vector<std::pair<const CObject*, AnimationEvent>> events;
-
-    for (auto& entry : this->m_animatedProperties) {
-	if (entry.completed || entry.paused) {
-	    continue;
-	}
-
-	const double previousTime = entry.started ? entry.elapsedTime : -1.0;
-	entry.started = true;
-	entry.elapsedTime = std::max (0.0, entry.elapsedTime + delta * entry.rate);
-
-	const auto& animation = entry.value->getAnimation ();
-
-	if (!animation.has_value ()) {
-	    entry.completed = true;
-	    continue;
-	}
-
-	for (const auto* event : animation->eventsBetween (previousTime, entry.elapsedTime)) {
-	    events.emplace_back (entry.object, *event);
-	}
-
-	applyAnimation (entry);
-
-	if (animation->mode == AnimationMode::Single && entry.elapsedTime >= animation->durationSeconds ()) {
-	    entry.completed = true;
-	}
-    }
-
-    for (const auto& [object, event] : events) {
+    // The events run after every property has its value for this frame, as their scripts may read any of them
+    for (const auto& [object, event] : this->m_animations.tick (this->getDeltaTime (), g_Daytime)) {
 	this->getScriptEngine ().notifyAnimationEvent (object, event);
     }
-}
-
-CScene::AnimatedPropertyEntry* CScene::findAnimation (const DynamicValue& value) {
-    const auto it = std::ranges::find (this->m_animatedProperties, &value, &AnimatedPropertyEntry::value);
-    return it != this->m_animatedProperties.end () ? &*it : nullptr;
-}
-
-void CScene::applyAnimation (const AnimatedPropertyEntry& entry) {
-    const auto& animation = entry.value->getAnimation ();
-    double sampleTime = entry.elapsedTime;
-    const double duration = animation->durationSeconds ();
-    if (duration > 0.0) {
-	if (animation->mode == AnimationMode::Loop) {
-	    sampleTime = std::fmod (sampleTime, duration);
-	} else if (animation->mode == AnimationMode::Mirror) {
-	    const double folded = std::fmod (sampleTime, duration * 2.0);
-	    sampleTime = folded <= duration ? folded : duration * 2.0 - folded;
-	}
-    }
-
-    const glm::vec4 result = animation->evaluate (sampleTime);
-
-    switch (animation->channels.size ()) {
-	case 1:
-	    entry.value->update (result.x, DynamicValue::UpdateSource::Animation);
-	    break;
-	case 2:
-	    entry.value->update (glm::vec2 (result), DynamicValue::UpdateSource::Animation);
-	    break;
-	case 3:
-	    entry.value->update (glm::vec3 (result), DynamicValue::UpdateSource::Animation);
-	    break;
-	default:
-	    entry.value->update (result, DynamicValue::UpdateSource::Animation);
-	    break;
-    }
-}
-
-void CScene::forgetObjectAnimations (const CObject& object) {
-    std::erase_if (this->m_animatedProperties, [&object] (const AnimatedPropertyEntry& entry) {
-	return entry.object == &object;
-    });
 }
 
 std::shared_ptr<const CFBO> CScene::getActiveRenderTarget () const {
@@ -622,9 +756,9 @@ std::shared_ptr<const CFBO> CScene::resolveRenderTarget (const std::shared_ptr<c
 bool CScene::isRenderingToComposition () const { return this->m_compositionRenderTarget != nullptr; }
 
 bool CScene::hasAuthoredChildren (const int parentId) const {
-    return std::ranges::any_of (this->getScene ().objects, [parentId] (const auto& object) {
-	return object != nullptr && object->parent.has_value () && *object->parent == parentId;
-    });
+    const auto isChild = [parentId] (const auto& object) { return object != nullptr && object->parent == parentId; };
+    return std::ranges::any_of (this->getScene ().objects, isChild)
+	|| std::ranges::any_of (this->m_createdObjects, isChild);
 }
 
 Render::CObject* CScene::createObject (const Object& object) {
@@ -639,33 +773,6 @@ Render::CObject* CScene::createObject (const Object& object) {
 
     if (renderObject != nullptr) {
 	this->m_objects.emplace (renderObject->getId (), renderObject);
-
-	const auto queueIfAnimated = [this, renderObject] (const UserSettingUniquePtr& setting) {
-	    if (setting != nullptr && setting->value != nullptr && setting->value->getAnimation ().has_value ()) {
-		this->queueAnimation (*setting->value, *renderObject);
-	    }
-	};
-	queueIfAnimated (object.origin);
-	queueIfAnimated (object.groupScale);
-	queueIfAnimated (object.groupAngles);
-	if (object.is<Image> ()) {
-	    const auto* image = object.as<Image> ();
-	    queueIfAnimated (image->scale);
-	    queueIfAnimated (image->angles);
-	    queueIfAnimated (image->alpha);
-	    queueIfAnimated (image->brightness);
-	}
-
-	// effect properties animate on the same timeline as the layer's own
-	if (const auto* image = effectImage (object)) {
-	    for (const auto& effect : image->effects) {
-		for (const auto& pass : effect->passOverrides) {
-		    for (const auto& constant : pass->constants | std::views::values) {
-			queueIfAnimated (constant);
-		    }
-		}
-	    }
-	}
     }
 
     return renderObject;
@@ -1176,29 +1283,48 @@ size_t CScene::randomIndex (const size_t count) {
 }
 
 void CScene::updateCameras () {
-    // the last visible one, as the editor lists them
     const auto visible = [this] (const Objects::CCamera* camera) {
 	return camera->isVisible () && this->groupAncestorsVisible (camera->getObject ());
     };
-    const auto active = [&] () -> Objects::CCamera* {
-	const auto found = std::find_if (this->m_cameras.rbegin (), this->m_cameras.rend (), visible);
-	return found == this->m_cameras.rend () ? nullptr : *found;
+    // the one a script picked, or else the topmost visible one
+    const auto choose = [&] () -> Objects::CCamera* {
+	if (this->m_pickedCamera.has_value ()) {
+	    const auto picked = std::ranges::find (this->m_cameras, *this->m_pickedCamera, &Objects::CCamera::getId);
+	    if (picked != this->m_cameras.end () && visible (*picked)) {
+		return *picked;
+	    }
+	}
+	for (auto* object : this->m_objectsByRenderOrder | std::views::reverse) {
+	    const auto camera = std::ranges::find (this->m_cameras, static_cast<const CObject*> (object));
+	    if (camera != this->m_cameras.end () && visible (*camera)) {
+		return *camera;
+	    }
+	}
+	return nullptr;
     };
-
-    const double seconds = g_Time - g_TimeLast;
-    const auto* before = active ();
-    for (auto* camera : this->m_cameras) {
-	if (visible (camera)) {
-	    camera->advance (seconds, camera == before);
+    if (!this->m_cameras.empty () || this->m_activeCamera != nullptr) {
+	const double seconds = this->getDeltaTime ();
+	const auto* watched = choose ();
+	for (auto* camera : this->m_cameras) {
+	    if (visible (camera)) {
+		camera->advance (seconds, camera == watched);
+	    }
+	}
+	// one that switched itself off after its last path hands over at once
+	auto* now = choose ();
+	const auto* before = std::exchange (this->m_activeCamera, now);
+	if (before != now && before != nullptr) {
+	    this->m_scriptEngine->notifyCameraEvent (*before, "cameradeactivated");
+	}
+	if (before != now && now != nullptr) {
+	    this->m_scriptEngine->notifyCameraEvent (*now, "cameraactivated");
 	}
     }
-    // one that switched itself off after its last path hands over at once
-    this->m_activeCamera = active ();
 
     if (this->m_activeCamera != nullptr) {
 	this->m_camera->setLayerView (this->m_activeCamera->pose ());
     } else if (this->m_scenePaths != nullptr) {
-	this->m_scenePaths->advance (seconds);
+	this->m_scenePaths->advance (this->getDeltaTime ());
 	this->m_camera->setLayerView (this->m_scenePaths->pose (this->m_camera->getScenePose ()));
     } else {
 	this->m_camera->setLayerView (std::nullopt);
@@ -1431,33 +1557,13 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
     // run a tick in the javascript logic
     this->getScriptEngine ().tick ();
 
-    const auto& camera = getScene ().camera;
-    if (m_bloomObject && m_generalScripts) {
-	// Bloom uses generated passes with copies of the scene constants.
-	const auto& bloom = camera.bloom;
-	for (const auto& effect : m_bloomObjectData->as<Image> ()->effects) {
-	    for (const auto& pass : effect->passOverrides) {
-		for (const auto& [name, setting] : pass->constants) {
-		    auto& value = *setting->value;
-		    if (name == "bloomstrength" && m_hdrBloom) {
-			const int iterations = std::clamp (bloom.hdrIterations, 1, 12);
-			value.update (
-			    bloom.hdrStrength->value->getFloat ()
-				/ (1.0f + std::pow (bloom.hdrScatter, static_cast<float> (iterations - 2))),
-			    DynamicValue::UpdateSource::Script
-			);
-		    } else if (name == "bloomstrength") {
-			value.update (*bloom.strength->value, DynamicValue::UpdateSource::Script);
-		    } else if (name == "bloomthreshold") {
-			value.update (*bloom.threshold->value, DynamicValue::UpdateSource::Script);
-		    } else if (name == "bloomtint") {
-			value.update (*bloom.tint->value, DynamicValue::UpdateSource::Script);
-		    }
-		}
-	    }
-	}
-    }
+    this->removeDestroyed ();
     this->tickAnimations ();
+    this->removeDestroyed ();
+    this->sortByOrder ();
+    this->updateCameras ();
+    // particles, which aim at it, and everything after see this frame's view
+    this->m_camera->update (g_Time);
 
     // Works the curves out here, as particle systems that use the same one may run side by side
     for (const auto* object : this->m_objectsByRenderOrder) {
@@ -1467,9 +1573,7 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
     }
     this->simulateParticles ();
 
-    this->updateCameras ();
-    // camera shake pans the view before anything reads it this frame
-    this->m_camera->update (g_Time);
+    this->updateBloom ();
 
     for (const auto& texture : this->getContext ().getTextureCache ().userTextures (this->getScene ().project)) {
 	texture->update ();
@@ -1585,15 +1689,9 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	}
 	return std::ranges::find (debug.skipObjects, object->getId ()) == debug.skipObjects.end ();
     };
-    const auto findAuthored = [this] (const int id) -> const Object* {
-	const auto it = std::ranges::find_if (this->getScene ().objects, [id] (const auto& object) {
-	    return object != nullptr && object->id == id;
-	});
-	return it == this->getScene ().objects.end () ? nullptr : it->get ();
-    };
-    const auto compositionAncestor = [this, &findAuthored] (const CObject* object) -> Objects::CImage* {
-	const Object* current = findAuthored (object->getId ());
-	for (int depth = 0; current != nullptr && current->parent.has_value () && depth < 32; depth++) {
+    const auto compositionAncestor = [this] (const CObject* object) -> Objects::CImage* {
+	const Object* current = &object->getObject ();
+	for (int depth = 0; current->parent.has_value () && depth < 32; depth++) {
 	    const auto parentIt = this->m_objects.find (*current->parent);
 	    if (parentIt == this->m_objects.end ()) {
 		break;
@@ -1602,7 +1700,7 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 		image != nullptr && image->isCompositionLayer () && image->getCompositionFBO () != nullptr) {
 		return image;
 	    }
-	    current = findAuthored (parentIt->second->getId ());
+	    current = &parentIt->second->getObject ();
 	}
 	return nullptr;
     };
@@ -1680,7 +1778,7 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	if (cur == m_bloomObject) {
 	    beams ();
 	}
-	if (cur == m_bloomObject && !camera.bloom.enabled->value->getBool ()) {
+	if (cur == m_bloomObject && !this->getScene ().camera.bloom.enabled->value->getBool ()) {
 	    continue;
 	}
 	if (compositionSubmitted.contains (cur->getId ())) {
@@ -1849,6 +1947,9 @@ void CScene::updateMouse (const glm::ivec4& viewport) {
     // LWE_MOUSE_POS pins the pointer for off-screen tests, as a driver would report it: y down
     static const std::optional<glm::dvec2> s_mousePin = parseMousePin (getenv ("LWE_MOUSE_POS"));
     const glm::dvec2 n = s_mousePin.value_or (this->getContext ().getInputContext ().getMouseInput ().normalized ());
+
+    this->m_viewport = glm::ivec2 (viewport.z, viewport.w);
+    this->m_cursorScreen = glm::vec2 (n) * glm::vec2 (this->m_viewport);
 
     // rollover the position to the last
     this->m_mousePositionLast = this->m_mousePosition;
@@ -2058,6 +2159,21 @@ std::shared_ptr<CFBO> CScene::getRefractFBO () {
 	    = this->create ("_rt_refractCopy", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0f, size, size);
     }
     return this->m_refractFBO;
+}
+
+void CScene::releaseComposites (const std::shared_ptr<const CFBO>& first, const std::shared_ptr<const CFBO>& second) {
+    const auto pair = std::ranges::find_if (this->m_compositePool, [&first] (const auto& entry) {
+	return entry.second.first == first;
+    });
+    if (pair != this->m_compositePool.end ()) {
+	if (--this->m_poolLeaseCount[pair->first] > 0) {
+	    return;
+	}
+	this->m_poolLeaseCount.erase (pair->first);
+	this->m_compositePool.erase (pair);
+    }
+    this->remove (first);
+    this->remove (second);
 }
 
 void CScene::reportPoolHighWater () const {

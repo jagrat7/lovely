@@ -20,33 +20,37 @@ public:
 
     [[nodiscard]] double getAnimationTime () const;
 
-    /** How a script plays the texture's frames; until one does they follow the scene's clock */
+    /** Where the layer's animated texture is. It keeps to the scene's time, as every use of the texture does,
+     *  until a script changes it. */
     struct TextureAnimationPlayback {
-	bool controlled = false;
+	bool own = false;
 	bool playing = true;
 	double rate = 1.0;
-	/** Where in the animation it was at `since`, both in seconds */
+	/** Seconds into the animation when the scene was at `since` */
 	double position = 0.0;
 	double since = 0.0;
+
+	[[nodiscard]] double at (double time) const {
+	    return own ? position + (playing ? (time - since) * rate : 0.0) : time;
+	}
+	/** Goes on from here on a clock of its own */
+	void take (double time) {
+	    position = this->at (time);
+	    since = time;
+	    own = true;
+	}
     };
 
     [[nodiscard]] bool hasTextureAnimation () const;
     [[nodiscard]] size_t getTextureAnimationFrameCount () const;
-    void pauseTextureAnimation ();
-    void playTextureAnimation ();
-    [[nodiscard]] bool isTextureAnimationPlaying () const;
-    void setTextureAnimationFrame (size_t frame);
+    [[nodiscard]] double getTextureAnimationDuration () const;
     [[nodiscard]] size_t getTextureAnimationFrame () const;
-    /** Pauses on the first frame */
-    void stopTextureAnimation ();
-    void setTextureAnimationRate (double rate);
-    /** Follows the scene's clock again */
-    void joinTextureAnimation ();
-    /** Seconds into the texture's animation, not folded into one round */
-    [[nodiscard]] double getTextureAnimationClock () const;
+    void setTextureAnimationFrame (size_t frame);
     [[nodiscard]] const TextureAnimationPlayback& getTextureAnimationPlayback () const {
 	return m_textureAnimationPlayback;
     }
+    /** Scripts change it through this */
+    [[nodiscard]] TextureAnimationPlayback& getTextureAnimationPlayback () { return m_textureAnimationPlayback; }
 
     void setup () override;
 
@@ -70,8 +74,6 @@ public:
 
 protected:
     void detectTexture ();
-    /** Holds the clock where it is now, for a change of how it goes on */
-    void rebaseTextureAnimation ();
 
     double m_animationTime = 0.0;
 

@@ -30,8 +30,6 @@ public:
     [[nodiscard]] const AssetLocator& getAssetLocator () const;
     [[nodiscard]] int getId () const;
     [[nodiscard]] const Object& getObject () const;
-    /** Where the object is with its parents counted in, in scene.json's y-up space */
-    [[nodiscard]] glm::mat4 getTransformMatrix () const;
 
     /** The object's place in the space models and lights are drawn in: the world of a 3D scene, or a 2D canvas. */
     [[nodiscard]] glm::mat4 worldMatrix () const;
@@ -53,6 +51,9 @@ public:
 
     /** The object's place in the scene, with its parents and the path it follows, y up */
     [[nodiscard]] ResolvedTransform getTransform () const { return this->resolveTransform (m_object); }
+
+    /** The place of what this object carries: its own, or that of a named point on its bones when it has it */
+    [[nodiscard]] ResolvedTransform getAnchor (const std::string& attachment) const;
 
     /** The path the object bends along, when it does and the path is there */
     [[nodiscard]] const Objects::CPath* bendsAlong (const WallpaperEngine::Data::Model::Object& object) const;

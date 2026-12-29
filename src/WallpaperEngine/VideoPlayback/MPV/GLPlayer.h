@@ -68,6 +68,18 @@ public:
     /** Lets the decoder shrink the video, which it can only do when the size is known before it starts */
     virtual void setKnownSourceSize (int64_t width, int64_t height);
 
+    /** Whether the video starts over at its end, as it does unless told otherwise */
+    virtual void setLoop (bool loop);
+    [[nodiscard]] virtual bool isLooping () const { return m_loop; }
+    [[nodiscard]] virtual double getSpeed () const { return m_speed; }
+    [[nodiscard]] virtual double getDuration () const;
+    [[nodiscard]] virtual double getTime () const;
+    virtual void setTime (double seconds);
+    /** Whether it plays now: it is not paused and has not stopped at its end */
+    [[nodiscard]] virtual bool isPlaying () const;
+    /** Whether it reached its end since the last call */
+    virtual bool takeEnded ();
+
     virtual void render () const;
 
     /** None until the video opened */
@@ -110,6 +122,9 @@ protected:
     bool m_muted = false;
     bool m_untimed = false;
     bool m_paused = false;
+    bool m_loop = true;
+    double m_lastTime = 0.0;
+    bool m_wasAtEnd = false;
     std::optional<float> m_aspect;
     std::optional<std::filesystem::path> m_file;
     std::optional<MemoryStreamProtocolUniquePtr> m_stream;

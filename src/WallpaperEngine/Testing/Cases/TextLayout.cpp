@@ -15,9 +15,8 @@ using Rows = std::vector<std::u32string>;
 // Every glyph is 10 pixels wide
 Rows layout (const char* text, const TextLimits& limits = {}) {
     Rows rows;
-    for (const auto& row : layoutTextRows (decodeUtf8 (text), limits, [] (char32_t) {
-	     return GlyphExtent { 10.0f, 10.0f };
-	 })) {
+    for (const auto& row :
+	 layoutTextRows (decodeUtf8 (text), limits, [] (char32_t, char32_t) { return GlyphExtent { 10.0f, 10.0f }; })) {
 	rows.push_back (row.text);
     }
     return rows;
@@ -54,7 +53,7 @@ TEST_CASE ("an ellipsis stays inside the width limit", "[text]") {
 }
 
 TEST_CASE ("justifying widens the blanks of wrapped rows only", "[text]") {
-    const auto rows = layoutTextRows (decodeUtf8 ("a b c ddd\nend of"), { .maxWidth = 60 }, [] (char32_t) {
+    const auto rows = layoutTextRows (decodeUtf8 ("a b c ddd\nend of"), { .maxWidth = 60 }, [] (char32_t, char32_t) {
 	return GlyphExtent { 10.0f, 10.0f };
     });
     REQUIRE (rows == std::vector<TextRow> { { U"a b c", true }, { U"ddd" }, { U"end of" } });
@@ -111,4 +110,14 @@ TEST_CASE ("only text with effects or a blend mode gets a layer to draw into", "
     REQUIRE (layer != nullptr);
     CHECK (layer->id == 7);
     CHECK (layer->colorBlendMode->value->getInt () == 4);
+}
+
+TEST_CASE ("Kerning lets a row hold more before it wraps") {
+    const auto rows = [] (const float kern) {
+	return layoutTextRows (U"AVAV b", { .maxWidth = 38 }, [kern] (char32_t, const char32_t before) {
+	    return GlyphExtent { 10.0f, 10.0f, before != 0 ? kern : 0.0f };
+	});
+    };
+    CHECK (rows (0.0f).front ().text == U"AVA");
+    CHECK (rows (-1.0f).front ().text == U"AVAV");
 }

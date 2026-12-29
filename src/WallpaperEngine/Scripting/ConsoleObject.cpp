@@ -102,12 +102,12 @@ ConsoleObject::ConsoleObject (ScriptEngine& engine, Render::Wallpapers::CScene& 
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "log",
 	JS_NewCFunctionMagic (this->m_engine.getContext (), console_write, "log", 1, JS_CFUNC_generic_magic, 0),
-	JS_PROP_ENUMERABLE
+	JS_PROP_C_W_E
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "error",
 	JS_NewCFunctionMagic (this->m_engine.getContext (), console_write, "error", 1, JS_CFUNC_generic_magic, 1),
-	JS_PROP_ENUMERABLE
+	JS_PROP_C_W_E
     );
 }
 

@@ -76,6 +76,10 @@ ObjectUniquePtr ObjectParser::parse (const JSON& it, const Project& project) {
     }
 
     basedata.pathFollow = parsePathFollow (it, project);
+    basedata.solid = it.user ("solid", project.properties, true);
+    basedata.disablePropagation = it.user ("disablepropagation", project.properties, false);
+    basedata.sortOrder = it.user ("sortorder", project.properties, 0.0f);
+    basedata.config = it.dump ();
     // The path has to be there before what uses it is set up
     for (const char* key : { "pathsource", "pathdeformsource" }) {
 	if (const int source = it.optional (key, 0); source != 0) {
@@ -184,6 +188,12 @@ namespace {
 int pathSource (const JSON& it, const char* key) {
     const int source = it.optional (key, 0);
     return source != 0 ? source : it.optional ("parent", 0);
+}
+
+/** Older scenes call the horizontal alignment just "alignment" */
+UserSettingUniquePtr parseAlignment (const JSON& it, const Project& project) {
+    const char* key = it.contains ("horizontalalign") ? "horizontalalign" : "alignment";
+    return it.user (key, project.properties, std::string ("center"));
 }
 } // namespace
 
@@ -317,7 +327,7 @@ std::unique_ptr<Image> ObjectParser::parseTextLayer (const JSON& it, const Proje
 	    .visible = UserSettingBuilder::fromValue (true),
 	    .alpha = UserSettingBuilder::fromValue (1.0f),
 	    .color = UserSettingBuilder::fromValue (glm::vec3 (1.0f)),
-	    .alignment = "center",
+	    .alignment = UserSettingBuilder::fromValue (std::string ("center")),
 	    .size = glm::vec2 (1.0f),
 	    // text doesn't move with the camera parallax
 	    .parallaxDepth = UserSettingBuilder::fromValue (glm::vec2 (0.0f)),
@@ -347,30 +357,32 @@ TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, O
 	std::move (base),
 	TextData {
 	    .text = std::move (text),
-	    .font = it.optional ("font", std::string ()),
+	    .font = it.user ("font", project.properties, std::string ()),
 	    .pointSize = it.user ("pointsize", project.properties, 32.0f),
 	    .size = it.optional ("size", glm::vec2 (0.0f)),
 	    .scale = it.user ("scale", project.properties, glm::vec3 (1.0f)),
 	    .color = it.color ("color", project.properties, Builders::ColorBuilder::White),
 	    .alpha = it.user ("alpha", project.properties, 1.0f),
 	    .visible = it.user ("visible", project.properties, true),
-	    .alignment = it.optional ("horizontalalign", it.optional ("alignment", std::string ("center"))),
-	    .verticalalign = it.optional ("verticalalign", std::string ("center")),
-	    .anchor = it.optional ("anchor", std::string ("none")),
-	    .opaquebackground = it.optional ("opaquebackground", false),
+	    .alignment = parseAlignment (it, project),
+	    .verticalalign = it.user ("verticalalign", project.properties, std::string ("center")),
+	    .anchor = it.user ("anchor", project.properties, std::string ("none")),
+	    .opaquebackground = it.user ("opaquebackground", project.properties, false),
 	    .backgroundcolor = it.color ("backgroundcolor", project.properties, Builders::ColorBuilder::Black),
+	    .backgroundBrightness = it.user ("backgroundbrightness", project.properties, 1.0f),
 	    // a number, or the "x y" pair newer editors write
-	    .padding = it.user ("padding", project.properties, glm::vec2 (32.0f))->value->getVec2 (),
-	    .limitwidth = it.optional ("limitwidth", false),
-	    .maxwidth = it.user ("maxwidth", project.properties, 500.0f)->value->getFloat (),
-	    .limitrows = it.optional ("limitrows", false),
-	    .maxrows = it.optional ("maxrows", 1),
-	    .limituseellipsis = it.optional ("limituseellipsis", false),
+	    .padding = it.user ("padding", project.properties, glm::vec2 (32.0f)),
+	    .limitwidth = it.user ("limitwidth", project.properties, false),
+	    .maxwidth = it.user ("maxwidth", project.properties, 500.0f),
+	    .limitrows = it.user ("limitrows", project.properties, false),
+	    .maxrows = it.user ("maxrows", project.properties, 1),
+	    .limituseellipsis = it.user ("limituseellipsis", project.properties, false),
 	    .perspective = it.optional ("perspective", false),
-	    .spacing = it.user ("spacing", project.properties, glm::vec2 (0.0f))->value->getVec2 (),
-	    .blockalign = it.optional ("blockalign", false),
-	    // font effect defaults come from the constructor of its text objects (wallpaper64.exe 2.8.52, FUN_140252bc0)
-	    .msdf = it.optional ("msdf", false),
+	    .spacing = it.user ("spacing", project.properties, glm::vec2 (0.0f)),
+	    .blockalign = it.user ("blockalign", project.properties, false),
+	    // font effect defaults come from the constructor of its text objects (wallpaper64.exe 2.8.52,
+	    // FUN_140252bc0)
+	    .msdf = it.user ("msdf", project.properties, false),
 	    .outline = it.user ("outline", project.properties, false),
 	    .outlineThickness = it.user ("outlinethickness", project.properties, 4.0f),
 	    .outlineColor = it.color ("outlinecolor", project.properties, Builders::ColorBuilder::Black),
@@ -484,7 +496,7 @@ ObjectParser::parseImage (const JSON& it, const Project& project, ObjectData bas
 	    .visible = it.user ("visible", properties, true),
 	    .alpha = it.user ("alpha", properties, 1.0f),
 	    .color = it.color ("color", properties, Builders::ColorBuilder::White),
-	    .alignment = it.optional ("horizontalalign", it.optional ("alignment", std::string ("center"))),
+	    .alignment = parseAlignment (it, project),
 	    .size = size,
 	    .empty = it.contains ("size") && size == glm::vec2 (0.0f),
 	    .parallaxDepth = it.user ("parallaxDepth", properties, glm::vec2 (1.0f)),
@@ -552,7 +564,7 @@ std::vector<ImageEffectUniquePtr> ObjectParser::parseEffects (const JSON& it, co
 ImageEffectUniquePtr ObjectParser::parseEffect (const JSON& it, const Project& project) {
     const auto& passsOverrides = it.optional ("passes");
     const auto& combos = it.optional ("combos");
-    return std::make_unique<ImageEffect> (ImageEffect {
+    auto effect = std::make_unique<ImageEffect> (ImageEffect {
 	.id = it.optional<int> ("id", -1),
 	.name = it.optional<std::string> ("name", "Effect without name"),
 	.visible = it.user ("visible", project.properties, true),
@@ -560,6 +572,13 @@ ImageEffectUniquePtr ObjectParser::parseEffect (const JSON& it, const Project& p
 	.passOverrides = passsOverrides.has_value () ? parseEffectPassOverrides (passsOverrides.value (), project)
 						     : std::vector<ImageEffectPassOverrideUniquePtr> {},
 	.effect = EffectParser::load (project, it.require ("file", "Image effect must have an effect")) });
+    // Scripts can set values on passes the scene says nothing about
+    while (effect->passOverrides.size () < effect->effect->passes.size ()) {
+	effect->passOverrides.push_back (
+	    std::make_unique<ImageEffectPassOverride> (ImageEffectPassOverride { .id = -1 })
+	);
+    }
+    return effect;
 }
 
 std::vector<ImageEffectPassOverrideUniquePtr>

@@ -173,6 +173,8 @@ public:
 	/** The bone whose way moves the whole model instead, so it stays put here; -1 for none. */
 	int rootBone = -1;
 	bool rootPosition = false, rootRotation = false;
+	/** Seconds into the clip at its own speed, for a layer that keeps its own time */
+	std::optional<double> position = std::nullopt;
 
 	float sampleFrame (double time) const;
 	/** Strength at `time`, with the fades at the clip's ends. */

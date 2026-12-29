@@ -13,6 +13,7 @@
 
 #include "WallpaperEngine/Render/CObject.h"
 #include "WallpaperEngine/Render/Fonts/FontSet.h"
+#include "WallpaperEngine/Render/Objects/Kerning.h"
 #include "WallpaperEngine/Scripting/ScriptEngine.h"
 #include "WallpaperEngine/Scripting/ScriptableObject.h"
 
@@ -41,6 +42,10 @@ public:
 
     void setup () override;
     void render () override;
+
+    [[nodiscard]] std::optional<glm::vec3> cursorLocalPosition (const glm::vec3& position) const override;
+    [[nodiscard]] glm::vec2 getLayerSize () const override { return m_quadSize; }
+    void effectsChanged () override;
 
 private:
     /** A glyph and where its pen starts, in pixels right and down from the corner of the text's box */
@@ -74,6 +79,7 @@ private:
     // Adds the glyphs' distance fields to the atlas; they fit every point size, so they are kept
     void loadFields (const std::vector<PlacedGlyph>& glyphs);
     std::vector<Vertex> fieldVertices (const std::vector<PlacedGlyph>& glyphs);
+    [[nodiscard]] glm::vec3 backgroundColor () const;
     // Whether every character or word finds its own place on the path the text bends along
     [[nodiscard]] bool goesAlongPath () const;
     // Whether the text is drawn into a layer: for its effects, its blend mode, or to bend as a whole
@@ -92,12 +98,18 @@ private:
     // setup() helpers (kept small to keep the setup flow linear).
     // Sets the font to the layer's point size; true when that changed it
     bool applyPointSize ();
+    // Opens the font it asks for; false when there is none to use
+    bool openFonts ();
+    // Pixels the pen moves between two characters of one font
+    [[nodiscard]] float kerning (char32_t before, char32_t after);
 
     const Text& m_text;
     std::string m_lastRenderedText;
     float m_pointSize = 0.0f;
 
     std::unique_ptr<Fonts::FontSet> m_fonts;
+    // By their face. After the fonts, to let go of them first
+    std::map<FT_Face, std::unique_ptr<Kerning>> m_kernings;
 
     GLuint m_texture = 0;
     GLuint m_program = 0;
@@ -133,5 +145,9 @@ private:
     glm::vec2 m_alignOffset = { 0.0f, 0.0f };
 
     bool m_valid = false;
+    /** A setting that decides where glyphs go has changed since the last layout */
+    bool m_moved = false;
+    bool m_fontChanged = false;
+    std::vector<std::function<void ()>> m_listeners;
 };
 } // namespace WallpaperEngine::Render::Objects

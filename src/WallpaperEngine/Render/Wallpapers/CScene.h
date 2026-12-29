@@ -6,6 +6,8 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#include "WallpaperEngine/Data/JSON.h"
+#include "WallpaperEngine/Render/AnimationPlayer.h"
 #include "WallpaperEngine/Render/Camera.h"
 
 #include "WallpaperEngine/Render/CWallpaper.h"
@@ -87,23 +89,31 @@ public:
     [[nodiscard]] bool isRenderingToComposition () const;
     [[nodiscard]] bool hasAuthoredChildren (int parentId) const;
 
-    void queueAnimation (Data::Model::DynamicValue& value, CObject& object);
-    void forgetObjectAnimations (const CObject& object);
+    [[nodiscard]] AnimationPlayer& getAnimations () { return m_animations; }
 
-    /** A property's timeline, as scripts play it */
-    struct AnimatedPropertyEntry {
-	Data::Model::DynamicValue* value = nullptr;
-	CObject* object = nullptr;
-	double elapsedTime = 0.0;
-	double rate = 1.0;
-	bool started = false;
-	bool completed = false;
-	bool paused = false;
-    };
-    /** The timeline that moves a value, or nullptr. Good until the next object is created or removed. */
-    [[nodiscard]] AnimatedPropertyEntry* findAnimation (const Data::Model::DynamicValue& value);
-    /** Gives the value what its timeline has at its current time */
-    static void applyAnimation (const AnimatedPropertyEntry& entry);
+    // What scripts do with layers. A layer's id stays the same for as long as the layer is there
+
+    /** A layer by its id, or with 0 the scene's own settings. Null once a script has destroyed it */
+    [[nodiscard]] Scripting::ScriptableObject* getLayer (int id) const;
+    /** The ids of the layers, from the one drawn first to the last */
+    [[nodiscard]] std::vector<int> getLayers () const;
+    /**
+     * Adds a layer from an entry as scene.json has them.
+     *
+     * @param place Where among the layers, or past the end for on top of them all
+     * @return The new layer's id, or nothing when it can't be drawn
+     */
+    std::optional<int> createLayer (Data::JSON::JSON entry, size_t place);
+    /** The layer is gone at once for scripts, and for good after this frame's scripts have run */
+    bool destroyLayer (int id);
+    bool sortLayer (int id, int place);
+    /**
+     * @param attachment A named point on the bones of the parent to go with, or empty for the parent itself
+     * @param keepPlace Changes the layer's own place so that it stays where it is on the screen
+     */
+    bool setParent (int id, std::optional<int> parent, const std::string& attachment, bool keepPlace);
+    /** Shows the scene from a camera layer while that is visible; nothing goes back to choosing by itself */
+    bool setActiveCamera (std::optional<int> id);
 
     [[nodiscard]] int getWidth () const override;
     [[nodiscard]] int getHeight () const override;
@@ -129,6 +139,8 @@ public:
     leaseCompositePair (int id, glm::vec2 size, uint32_t flags, TextureFormat format);
     /** The scene copy all REFRACT particle systems sample; each one must fill it right before it draws */
     [[nodiscard]] std::shared_ptr<CFBO> getRefractFBO ();
+    /** Gives back the framebuffers of a layer that goes away, leased or its own */
+    void releaseComposites (const std::shared_ptr<const CFBO>& first, const std::shared_ptr<const CFBO>& second);
     /** true when this scene runs the HDR bloom ladder (bloom && hdr): layer
      *  composites must be FLOAT so pre-clamp >1 brightness reaches the prefilter */
     [[nodiscard]] bool isHdrBloom () const { return m_hdrBloom; }
@@ -141,6 +153,14 @@ public:
     [[nodiscard]] float getFps () const;
     /** What pulls on ropes in this scene right now */
     [[nodiscard]] Objects::PuppetModel::Weather getWeather () const;
+
+    /** Pixels of the area the wallpaper shows in */
+    [[nodiscard]] glm::ivec2 getScreenSize () const;
+    /** The cursor in that area, from its top left */
+    [[nodiscard]] glm::vec2 getCursorScreenPosition () const { return m_cursorScreen; }
+    /** The cursor in the scene, y up as layers are placed. In 3D a point under it, one unit from the camera */
+    [[nodiscard]] glm::vec3 getCursorScenePosition () const;
+    [[nodiscard]] bool isCursorDown () const { return m_pointerDown; }
 
     const glm::vec2* getMousePosition () const;
     const glm::vec2* getMousePositionLast () const;
@@ -253,7 +273,7 @@ private:
     /** Whether the picture a light projects is there */
     bool loadCookie (const std::string& name);
     void updateLights ();
-    /** Plays the camera layers' paths, and picks the one the scene is seen through */
+    /** Plays the camera layers' paths, and picks the one the scene is seen through: a script's, or the topmost visible */
     void updateCameras ();
     void collectSharedComposites (const Scene& scene);
     void reportPoolHighWater () const;
@@ -261,7 +281,6 @@ private:
 
     std::unique_ptr<Scripting::ScriptEngine> m_scriptEngine;
     std::unique_ptr<Camera> m_camera;
-    /** Bottom layer first */
     std::vector<Objects::CCamera*> m_cameras = {};
     Objects::CCamera* m_activeCamera = nullptr;
     /** The paths a scene lists beside its view, from before camera layers */
@@ -280,14 +299,30 @@ private:
     float m_clampComposites = 1.0f;
     std::map<int, CObject*> m_objects = {};
     std::shared_ptr<const CFBO> m_compositionRenderTarget = nullptr;
+    /** Makes the scene's settings properties that scripts and timelines reach */
+    void registerSettings ();
+    /** Follows the bloom settings, setting its passes up again when they need others */
+    void updateBloom ();
+    void buildBloom (bool hdr, int iterations);
+    void removeDestroyed ();
+    /** For scenes that sort layers by a setting of theirs */
+    void sortByOrder ();
     void tickAnimations ();
     void simulateParticles ();
     double m_particleSimCostUs { 0.0 };
-    std::vector<AnimatedPropertyEntry> m_animatedProperties = {};
+    AnimationPlayer m_animations;
+    /** Behind the layers scripts made. They outlive the layers, whose values other layers may listen to */
+    ObjectList m_createdObjects = {};
+    std::set<int> m_destroyed = {};
+    int m_lastId = 0;
+    /** How many the bloom's ladder has: 0 for plain bloom, -1 before there is any */
+    int m_bloomLevels = -1;
+    glm::ivec2 m_viewport = {};
+    glm::vec2 m_cursorScreen = {};
+    std::optional<int> m_pickedCamera = std::nullopt;
     std::vector<CObject*> m_objectsByRenderOrder = {};
-    std::vector<DynamicValue*> m_scriptedValues = {};
-    ObjectUniquePtr m_generalData;
-    std::unique_ptr<CObject> m_generalScripts;
+    ObjectUniquePtr m_settingsData;
+    std::unique_ptr<Scripting::ScriptableObject> m_settings;
     glm::vec2 m_mousePosition = {};
     glm::vec2 m_mousePositionLast = {};
     glm::vec2 m_mousePositionNormalized = {};

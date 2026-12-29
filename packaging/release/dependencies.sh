@@ -9,7 +9,7 @@ apt-get install -y -qq --no-install-recommends \
     build-essential g++-14 curl git pkg-config ca-certificates python3 patchelf file binutils ispc \
     libgl-dev libegl-dev libglu1-mesa-dev libglew-dev libglfw3-dev \
     libx11-dev libxext-dev libxrandr-dev libxi-dev libxmu-dev libsm-dev libice-dev libxxf86vm-dev \
-    libwayland-dev wayland-protocols libdbus-1-dev zlib1g-dev liblz4-dev libfreetype-dev \
+    libwayland-dev wayland-protocols libdbus-1-dev zlib1g-dev liblz4-dev libfreetype-dev libharfbuzz-dev \
     libsdl2-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
     libmpv-dev libpulse-dev librsvg2-2 \
     libnss3 libatk1.0-0t64 libatk-bridge2.0-0t64 libcups2t64 libxcomposite1 libxdamage1 \

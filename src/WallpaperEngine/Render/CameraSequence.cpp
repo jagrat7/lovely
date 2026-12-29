@@ -7,9 +7,13 @@ using namespace WallpaperEngine::Data::Model;
 using namespace WallpaperEngine::Render;
 
 namespace {
+double lengthOf (const AnimationTimeline& clock) {
+    return clock.fps > 0.0f ? static_cast<double> (clock.length) / static_cast<double> (clock.fps) : 0.0;
+}
+
 /** Seconds into the path's own keys after it played for `elapsed`. */
 double sampleTime (const AnimationTimeline& clock, const double elapsed) {
-    const double length = clock.durationSeconds ();
+    const double length = lengthOf (clock);
     if (length <= 0.0) {
 	return 0.0;
     }
@@ -83,7 +87,7 @@ void CameraSequence::advance (const double seconds) {
     // a slow frame can pass several short shots, but never spins on paths without a length
     for (size_t shots = 0; shots <= this->m_paths.size () && !this->m_finished; shots++) {
 	const auto& path = this->m_paths[this->m_current];
-	const double length = path.clock.durationSeconds ();
+	const double length = lengthOf (path.clock);
 	if (!ends (path) || this->m_elapsed < length) {
 	    return;
 	}
@@ -103,12 +107,12 @@ CameraPose CameraSequence::pose (const CameraPose& rest) const {
     const double time = sampleTime (path->clock, this->m_elapsed);
     const auto vector = [time] (const AnimationTimeline& channel, glm::vec3& value) {
 	if (!channel.channels.empty ()) {
-	    value = glm::vec3 (channel.evaluate (time));
+	    value = glm::vec3 (channel.evaluate (static_cast<float> (time * channel.fps)));
 	}
     };
     const auto number = [time] (const AnimationTimeline& channel, float& value) {
 	if (!channel.channels.empty ()) {
-	    value = channel.evaluate (time).x;
+	    value = channel.evaluate (static_cast<float> (time * channel.fps)).x;
 	}
     };
     vector (path->eye, pose.eye);

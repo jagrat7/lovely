@@ -62,8 +62,35 @@ float evaluateChannel (const std::vector<AnimationKeyframe>& keyframes, const fl
 }
 } // namespace
 
-glm::vec4 AnimationTimeline::evaluate (const double elapsedSeconds) const {
-    const float currentFrame = static_cast<float> (elapsedSeconds) * this->fps;
+void AnimationTimeline::follow (const AnimationTimeline& shared) {
+    mode = shared.mode;
+    fps = shared.fps;
+    length = shared.length;
+    name = shared.name;
+    wrapLoop = shared.wrapLoop;
+    this->closeLoop ();
+}
+
+void AnimationTimeline::closeLoop () {
+    if (!wrapLoop || (mode != AnimationMode::Loop && mode != AnimationMode::TimeOfDay) || length <= 0.0f) {
+	return;
+    }
+    for (auto& keys : channels) {
+	std::erase_if (keys, [this] (const auto& key) { return key.frame >= length; });
+	// Extend both ends so the ordinary segment evaluator also uses the seam's
+	// outgoing/incoming tangents when the first key is later than frame zero.
+	if (keys.size () > 1) {
+	    auto before = keys.back ();
+	    auto after = keys.front ();
+	    before.frame -= length;
+	    after.frame += length;
+	    keys.insert (keys.begin (), before);
+	    keys.push_back (after);
+	}
+    }
+}
+
+glm::vec4 AnimationTimeline::evaluate (const float currentFrame) const {
     glm::vec4 result (0.0f);
 
     for (size_t i = 0; i < this->channels.size () && i < 4; ++i) {
@@ -91,7 +118,7 @@ std::vector<const AnimationEvent*> AnimationTimeline::eventsBetween (const doubl
 
 	// the latest time at or before `last` that playback stands on this frame
 	const auto latest = [&] (const double frame) {
-	    if (this->mode == AnimationMode::Single || last < frame) {
+	    if (this->mode == AnimationMode::Single || this->mode == AnimationMode::TimeOfDay || last < frame) {
 		return frame;
 	    }
 	    return frame + std::floor ((last - frame) / cycle) * cycle;

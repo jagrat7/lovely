@@ -64,9 +64,10 @@ struct ObjectData {
     int id;
     std::string name;
     std::vector<int> dependencies;
-    std::optional<int> parent;
+    /** Scripts can move a layer to another parent */
+    mutable std::optional<int> parent;
     /** A named point on the parent's bones it moves with, instead of the parent itself. */
-    std::string attachment;
+    mutable std::string attachment;
     /** The point of origin of the object */
     UserSettingUniquePtr origin;
     /** Transform fields for generic scene/group objects. Typed objects keep their own transform fields. */
@@ -74,6 +75,13 @@ struct ObjectData {
     UserSettingUniquePtr groupAngles;
     UserSettingUniquePtr groupVisible;
     std::unique_ptr<PathFollow> pathFollow = nullptr;
+    /** Whether the cursor meets the layer, and whether it goes on to the ones below */
+    UserSettingUniquePtr solid = nullptr;
+    UserSettingUniquePtr disablePropagation = nullptr;
+    /** Its place in scenes that sort layers themselves, low to high */
+    UserSettingUniquePtr sortOrder = nullptr;
+    /** The layer's entry in scene.json, which scripts can read and copy. Empty for the engine's own layers */
+    std::string config = {};
 };
 
 /**
@@ -169,7 +177,7 @@ struct ImageData {
     UserSettingUniquePtr color;
     // TODO: WRITE A COUPLE OF ENUMS FOR THIS
     /** The alignment of the image */
-    std::string alignment;
+    UserSettingUniquePtr alignment;
     /** The size of the image in pixels */
     glm::vec2 size;
     /** Whether the scene gives it a size of zero, unlike one it doesn't give a size */
@@ -635,7 +643,7 @@ struct TextData {
     /** Initial text content to render (for scripted text, this is the `value` placeholder) */
     UserSettingUniquePtr text;
     /** Font reference from scene (e.g. "fonts/VCR_OSD_MONO.ttf" or "systemfont_arial") */
-    std::string font;
+    UserSettingUniquePtr font;
     /** Font size in points, optionally bound to a user setting or script */
     UserSettingUniquePtr pointSize;
     /** Bounding box size */
@@ -649,29 +657,31 @@ struct TextData {
     /** Whether the text is visible */
     UserSettingUniquePtr visible;
     /** Horizontal alignment: "left", "center", "right" */
-    std::string alignment;
+    UserSettingUniquePtr alignment;
     /** Vertical alignment: "top", "center", "bottom" */
-    std::string verticalalign;
+    UserSettingUniquePtr verticalalign;
     /** Screen edge the text keeps its distance to: "none", "center", "top", "topright", ... */
-    std::string anchor;
+    UserSettingUniquePtr anchor;
     /** Draws backgroundcolor behind the text, padding pixels past it on every side */
-    bool opaquebackground;
+    UserSettingUniquePtr opaquebackground;
     UserSettingUniquePtr backgroundcolor;
-    glm::vec2 padding;
+    /** How bright the background is in an HDR scene */
+    UserSettingUniquePtr backgroundBrightness;
+    UserSettingUniquePtr padding;
     /** Wrap rows at maxwidth pixels, before the object's scale */
-    bool limitwidth;
-    float maxwidth;
+    UserSettingUniquePtr limitwidth;
+    UserSettingUniquePtr maxwidth;
     /** Draw at most maxrows rows, ending cut text with an ellipsis if limituseellipsis is set */
-    bool limitrows;
-    int maxrows;
-    bool limituseellipsis;
+    UserSettingUniquePtr limitrows;
+    UserSettingUniquePtr maxrows;
+    UserSettingUniquePtr limituseellipsis;
     bool perspective = false;
     /** Pixels added after every glyph and between rows */
-    glm::vec2 spacing;
+    UserSettingUniquePtr spacing;
     /** Widens the blanks of wrapped rows until they fill maxwidth */
-    bool blockalign;
+    UserSettingUniquePtr blockalign;
     /** Draws glyphs from a distance field, which stays sharp at any scale and is what the font effects below use */
-    bool msdf;
+    UserSettingUniquePtr msdf;
     UserSettingUniquePtr outline;
     UserSettingUniquePtr outlineThickness;
     UserSettingUniquePtr outlineColor;

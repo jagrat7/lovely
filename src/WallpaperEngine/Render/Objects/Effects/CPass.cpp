@@ -460,8 +460,11 @@ CPass::resolveTextureAnimationState (const std::shared_ptr<const TextureProvider
 	return state;
     }
 
-    double currentRenderTime = fmod (this->m_renderable.getTextureAnimationClock (), animationTime);
-    currentRenderTime += currentRenderTime < 0.0 ? animationTime : 0.0;
+    const auto& playback = this->m_renderable.getTextureAnimationPlayback ();
+    double currentRenderTime = fmod (playback.at (g_Time), animationTime);
+    if (currentRenderTime < 0.0) {
+	currentRenderTime += animationTime;
+    }
     const double animPos = currentRenderTime;
 
     for (const auto& frameCur : texture->getFrames ()) {

@@ -120,20 +120,22 @@ CParticle::CParticle (
     this->registerProperty ("angles", *particle.angles->value);
     this->registerProperty ("visible", *particle.visible->value);
     this->registerProperty ("parallaxDepth", *particle.parallaxDepth->value);
-    this->registerProperty ("alpha", *particle.instanceOverride.alpha->value);
-    this->registerProperty ("size", *particle.instanceOverride.size->value);
-    this->registerProperty ("lifetime", *particle.instanceOverride.lifetime->value);
-    this->registerProperty ("rate", *particle.instanceOverride.rate->value);
-    this->registerProperty ("speed", *particle.instanceOverride.speed->value);
-    this->registerProperty ("count", *particle.instanceOverride.count->value);
-    this->registerProperty ("color", *particle.instanceOverride.color->value);
-    this->registerProperty ("colorn", *particle.instanceOverride.colorn->value);
+    this->registerProperty ("alpha", *particle.instanceOverride.alpha->value, "instance:alpha");
+    this->registerProperty ("size", *particle.instanceOverride.size->value, "instance:size");
+    this->registerProperty ("lifetime", *particle.instanceOverride.lifetime->value, "instance:lifetime");
+    this->registerProperty ("rate", *particle.instanceOverride.rate->value, "instance:rate");
+    this->registerProperty ("speed", *particle.instanceOverride.speed->value, "instance:speed");
+    this->registerProperty ("count", *particle.instanceOverride.count->value, "instance:count");
+    this->registerProperty ("color", *particle.instanceOverride.color->value, "instance:color");
+    this->registerProperty ("colorn", *particle.instanceOverride.colorn->value, "instance:colorn");
     for (size_t i = 0; i < particle.instanceOverride.controlPoints.size (); i++) {
 	if (const auto& point = particle.instanceOverride.controlPoints[i]; point != nullptr) {
-	    this->registerProperty ("controlpoint" + std::to_string (i), *point->value);
+	    const std::string name = "controlpoint" + std::to_string (i);
+	    this->registerProperty (name, *point->value, "instance:" + name);
 	}
 	if (const auto& angle = particle.instanceOverride.controlPointAngles[i]; angle != nullptr) {
-	    this->registerProperty ("controlpointangle" + std::to_string (i), *angle->value);
+	    const std::string name = "controlpointangle" + std::to_string (i);
+	    this->registerProperty (name, *angle->value, "instance:" + name);
 	}
     }
 
@@ -445,12 +447,14 @@ void CParticle::update (float dt) {
 
     // Emit particles
     if (isChildSystem ()) {
-	emitAsChild (dt);
+	if (m_emitting) {
+	    emitAsChild (dt);
+	}
     } else {
 	const uint32_t emitStart = m_particleCount;
 	static const EmitContext rootCtx {};
-	for (auto& emitter : m_emitters) {
-	    emitter (m_particles, m_particleCount, dt, rootCtx);
+	for (size_t i = 0; m_emitting && i < m_emitters.size (); i++) {
+	    m_emitters[i](m_particles, m_particleCount, dt, rootCtx);
 	}
 	recordSpawnRange (emitStart);
     }
@@ -1001,6 +1005,53 @@ float CParticle::worldSizeDivisor () const {
 	return m;
     }
     return m > 1.0f ? m : 1.0f;
+}
+
+void CParticle::play () {
+    if (m_particleCount == 0 && !isChildSystem ()) {
+	// Emitters count how much they have made, so new ones start over
+	m_emitters = m_freshEmitters;
+    }
+    m_emitting = true;
+    for (const auto& child : m_children) {
+	child->play ();
+    }
+}
+
+void CParticle::pause () {
+    m_emitting = false;
+    for (const auto& child : m_children) {
+	child->pause ();
+    }
+}
+
+void CParticle::stop () {
+    pause ();
+    resetPopulation ();
+}
+
+bool CParticle::isPlaying () const {
+    const auto lasts = [] (const ParticleFields& emitter) {
+	return emitter.name != "instant" && emitter.number ("rate", 10.0f) > 0.0f && emitter.number ("duration", 0.0f) <= 0.0f;
+    };
+    return m_particleCount > 0 || (m_emitting && std::ranges::any_of (m_particle.emitters, lasts))
+	|| std::ranges::any_of (m_children, [] (const auto& child) { return child->m_particleCount > 0; });
+}
+
+void CParticle::resetPopulation () {
+    // clear the live pool + histories; recurses into children (their pools are
+    // event-driven and regenerate during the prewarm fast-forward)
+    for (uint32_t i = 0; i < m_particleCount; i++) {
+	m_particles[i].alive = false;
+	m_particles[i].trail.clear ();
+    }
+    m_particleCount = 0;
+    m_frameSpawns.clear ();
+    m_frameDeaths.clear ();
+    m_eventInstances.clear ();
+    for (const auto& child : m_children) {
+	child->resetPopulation ();
+    }
 }
 
 const CParticle* CParticle::rootSystem () const {

@@ -1,6 +1,5 @@
 #include "ScriptPropertiesObject.h"
 
-#include "Adapters/ScriptableObjectAdapter.h"
 #include "EngineObject.h"
 #include "ScriptEngine.h"
 #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
@@ -39,22 +38,6 @@ JSValue scriptproperties_property_get (JSContext* ctx, JSValueConst obj_val, JSA
 	auto& properties = container->value.getProperties ();
 	const auto it = properties.find (name);
 
-	static const bool s_propTrace = getenv ("LWE_LIGHTDUMP") != nullptr;
-	static int s_propTraceCount = 0;
-	if (s_propTrace && s_propTraceCount < 24) {
-	    s_propTraceCount++;
-	    if (it == properties.end ()) {
-		sLog.out (
-		    "LWE-PROPTRACE value=", &container->value, " ", name, " -> UNDEFINED (map size ",
-		    properties.size (), ")"
-		);
-	    } else {
-		sLog.out (
-		    "LWE-PROPTRACE value=", &container->value, " ", name, " -> float=", it->second->value->getFloat ()
-		);
-	    }
-	}
-
 	if (it == properties.end ()) {
 	    return JS_GetProperty (ctx, container->defaults, atom);
 	}
@@ -68,10 +51,20 @@ JSValue scriptproperties_property_get (JSContext* ctx, JSValueConst obj_val, JSA
 int scriptproperties_property_set (
     JSContext* ctx, JSValueConst obj_val, JSAtom atom, JSValueConst val, JSValueConst receiver, int flags
 ) {
-    // setting is unsupported; -1 signals an exception, so one must actually be
-    // pending or the failure prints as "[uninitialized]"
-    JS_ThrowTypeError (ctx, "scriptProperties is read-only");
-    return -1;
+    // A script's own copy to change: it lasts until the wallpaper starts again
+    JSClassID classId = 0;
+    auto* container = static_cast<OpaqueScriptPropertiesInstance*> (JS_GetAnyOpaque (obj_val, &classId));
+    const char* name = JS_AtomToCString (ctx, atom);
+    if (name == nullptr) {
+	return -1;
+    }
+    ScopeGuard guard ([=] { JS_FreeCString (ctx, name); });
+
+    auto& properties = container->value.getProperties ();
+    if (const auto it = properties.find (name); it != properties.end ()) {
+	return ScriptEngine::jsToDynamic (ctx, val, *it->second->value) ? 1 : 0;
+    }
+    return JS_SetProperty (ctx, container->defaults, atom, JS_DupValue (ctx, val));
 }
 
 enum Control { SliderControl, CheckboxControl, TextControl, ComboControl, ColorControl };

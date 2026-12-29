@@ -797,11 +797,11 @@ float PuppetModel::ActiveLayer::sampleFrame (double time) const {
 	return std::min (frame, static_cast<float> (clip->frameCount));
     }
     const double start = rate < 0 && clip->mode == PlaybackMode::Single ? clip->frameCount : 0;
-    return clipFrame (*clip, start + time * clip->fps * rate);
+    return clipFrame (*clip, start + position.value_or (time * rate) * clip->fps);
 }
 
 float PuppetModel::ActiveLayer::weight (double time) const {
-    if (!clip || !std::isfinite (blend) || !std::isfinite (time * clip->fps * rate)) {
+    if (!clip || !std::isfinite (blend) || !std::isfinite (position.value_or (time * rate) * clip->fps)) {
 	return 0;
     }
     // As wallpaper64.exe FUN_140268950: linear, over at most half the clip
@@ -814,7 +814,7 @@ float PuppetModel::ActiveLayer::weight (double time) const {
     const float elapsed = sampleFrame (time) / clip->fps;
     float fade = 1;
     // A clip that repeats fades in the first time only, but out at every end
-    if (blendIn && (clip->mode == PlaybackMode::Single || std::abs (time * rate) < span)) {
+    if (blendIn && (clip->mode == PlaybackMode::Single || std::abs (position.value_or (time * rate)) < span)) {
 	fade = std::min (fade, elapsed / span);
     }
     if (blendOut) {

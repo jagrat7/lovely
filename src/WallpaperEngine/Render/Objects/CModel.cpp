@@ -20,7 +20,7 @@ using namespace WallpaperEngine::Render::Objects;
 
 CModel::CModel (Wallpapers::CScene& scene, const ModelObject& model) :
     CObject (scene, model), CRenderable (scene, model, *model.material), ScriptableObject (scene, model),
-    m_model (model) {
+    m_model (model), m_clips (*model.geometry) {
     this->registerProperty ("origin", *model.origin->value);
     this->registerProperty ("scale", *model.scale->value);
     this->registerProperty ("angles", *model.angles->value);
@@ -39,26 +39,31 @@ CModel::CModel (Wallpapers::CScene& scene, const ModelObject& model) :
 	return std::uniform_real_distribution<float> (0.0f, 1.0f) (generator);
     };
     for (const auto& layer : model.animationLayers) {
-	std::unique_ptr<MotionPlayer> player;
-	if (model.motion != nullptr && layer->stateMachine.has_value ()) {
-	    const auto& machines = model.motion->machines;
-	    const auto found = std::ranges::find (machines, *layer->stateMachine, &ModelMotion::Machine::id);
-	    if (found != machines.end ()) {
+	const auto play = [&] (auto&&... motion) {
+	    m_clips.add (
+		*layer,
+		std::make_unique<ClipPlayer::Motion> (
+		    MotionPlayer (*model.motion, std::forward<decltype (motion)> (motion)...),
+		    layer->target->value->getInt ()
+		)
+	    );
+	};
+	if (layer->stateMachine.has_value () || layer->blendAnimation.has_value ()) {
+	    if (model.motion == nullptr) {
+		continue;
+	    }
+	    const auto& [machines, blends] = std::tie (model.motion->machines, model.motion->blends);
+	    const auto machine = std::ranges::find (machines, layer->stateMachine, &ModelMotion::Machine::id);
+	    const auto blend = std::ranges::find (blends, layer->blendAnimation, &ModelMotion::Blend::id);
+	    if (machine != machines.end ()) {
 		const int target = layer->target->value->getInt ();
-		player = std::make_unique<MotionPlayer> (
-		    *model.motion, *found, target > 0 ? std::optional (target) : std::nullopt, random
-		);
+		play (*machine, target > 0 ? std::optional (target) : std::nullopt, random);
+	    } else if (blend != blends.end ()) {
+		play (*blend, random);
 	    }
-	} else if (model.motion != nullptr && layer->blendAnimation.has_value ()) {
-	    const auto& blends = model.motion->blends;
-	    const auto found = std::ranges::find (blends, *layer->blendAnimation, &ModelMotion::Blend::id);
-	    if (found != blends.end ()) {
-		player = std::make_unique<MotionPlayer> (*model.motion, *found, random);
-	    }
+	} else {
+	    m_clips.add (*layer);
 	}
-	m_players.push_back (std::move (player));
-	m_lastTargets.push_back (layer->target->value->getInt ());
-	m_lastParameters.emplace_back ();
     }
 
     this->detectTexture ();
@@ -302,19 +307,6 @@ void CModel::setupPass (Submesh& submesh) {
 
 extern float g_Time;
 
-MotionPlayer* CModel::getMotion (const size_t layer) const {
-    return layer < m_players.size () ? m_players[layer].get () : nullptr;
-}
-
-std::optional<size_t> CModel::findAnimationLayer (const std::string& name) const {
-    for (size_t i = 0; i < m_model.animationLayers.size (); i++) {
-	if (m_model.animationLayers[i]->name == name) {
-	    return i;
-	}
-    }
-    return std::nullopt;
-}
-
 void CModel::moveRoot (const PuppetModel::Clip& clip, const float from, const float to, const float weight, const Wrap wrap) {
     const auto& root = *m_model.motion->root;
     const auto step = [&] (const float start, const float end) {
@@ -356,8 +348,19 @@ std::vector<PuppetModel::ActiveLayer> CModel::playLayers (const float seconds) {
     m_rootDelta.update (glm::vec3 (0.0f), DynamicValue::UpdateSource::Animation);
     m_rootDeltaYaw.update (0.0f, DynamicValue::UpdateSource::Animation);
 
-    for (size_t index = 0; index < m_model.animationLayers.size (); index++) {
-	const auto& layer = m_model.animationLayers[index];
+    std::map<int, float> before;
+    for (const auto& layer : m_clips.getLayers ()) {
+	before.emplace (layer.handle, layer.getFrame ());
+    }
+    for (const int ended : m_clips.advance (g_Time)) {
+	this->getScene ().getScriptEngine ().notifyEnded (this->getId (), ended);
+	if (const auto* layer = m_clips.find (ended); layer != nullptr && layer->once) {
+	    m_clips.remove (ended);
+	}
+    }
+
+    for (const auto& played : m_clips.getLayers ()) {
+	const auto* layer = played.settings;
 	if (!layer->visible->value->getBool ()) {
 	    continue;
 	}
@@ -371,17 +374,12 @@ std::vector<PuppetModel::ActiveLayer> CModel::playLayers (const float seconds) {
 	    layers.push_back (active);
 	};
 
-	auto* player = m_players[index].get ();
-	if (player == nullptr) {
-	    const auto* clip = model.findClip (static_cast<uint32_t> (layer->animation->value->getInt ()));
-	    if (clip == nullptr || layer->blendAnimation.has_value () || layer->stateMachine.has_value ()) {
-		continue;
-	    }
-	    add ({ clip, layer->rate->value->getFloat (), strength, layer->additive, layer->blendIn, layer->blendOut,
-		   layer->blendTime, layer->frame->value->getFloat () });
+	if (played.motion == nullptr) {
+	    const auto* clip = played.clip;
+	    add (played.active ());
 	    if (rooted && seconds > 0.0f) {
 		this->moveRoot (
-		    *clip, layers.back ().sampleFrame (g_Time - seconds), layers.back ().sampleFrame (g_Time), strength,
+		    *clip, before[played.handle], played.getFrame (), strength,
 		    // one that plays there and back, or once, only ever goes on
 		    clip->mode != PuppetModel::PlaybackMode::Loop ? Wrap::Never
 			: layer->rate->value->getFloat () < 0.0f ? Wrap::AtStart
@@ -390,28 +388,29 @@ std::vector<PuppetModel::ActiveLayer> CModel::playLayers (const float seconds) {
 	    }
 	    continue;
 	}
+	auto& [player, lastTarget, lastParameters] = *played.motion;
 
-	if (const int target = layer->target->value->getInt (); target != m_lastTargets[index]) {
-	    m_lastTargets[index] = target;
+	if (const int target = layer->target->value->getInt (); target != lastTarget) {
+	    lastTarget = target;
 	    for (const auto& machine : m_model.motion->machines) {
 		for (const auto& candidate : machine.targets) {
 		    if (machine.id == layer->stateMachine && candidate.id == target) {
-			player->requestTarget (candidate.name);
+			player.requestTarget (candidate.name);
 		    }
 		}
 	    }
 	}
 	for (const auto& [id, value] : layer->parameters) {
 	    const float now = value->value->getFloat ();
-	    const auto [last, first] = m_lastParameters[index].try_emplace (id, now);
+	    const auto [last, first] = lastParameters.try_emplace (id, now);
 	    if (first || last->second != now) {
 		last->second = now;
-		player->setBlendParameter (id, now);
+		player.setBlendParameter (id, now);
 	    }
 	}
 
-	player->advance (seconds * layer->rate->value->getFloat ());
-	for (const auto& event : player->takeEvents ()) {
+	player.advance (seconds * layer->rate->value->getFloat ());
+	for (const auto& event : player.takeEvents ()) {
 	    this->getScene ().getScriptEngine ().notifyAnimationEvent (
 		this,
 		{ .name = event.name,
@@ -423,7 +422,7 @@ std::vector<PuppetModel::ActiveLayer> CModel::playLayers (const float seconds) {
 
 	// Each clip takes its share of what the ones before it left, so together they are the layer's strength
 	float covered = layer->additive ? 0.0f : 1.0f - strength;
-	for (const auto& part : player->parts ()) {
+	for (const auto& part : player.parts ()) {
 	    const auto* clip = model.findClip (static_cast<uint64_t> (part.clip));
 	    if (clip == nullptr) {
 		continue;
@@ -450,7 +449,7 @@ std::vector<PuppetModel::ActiveLayer> CModel::playLayers (const float seconds) {
 // Shadows and color share the same deformed vertex buffer, even with several cascades.
 void CModel::updatePose () {
     const auto& model = *m_model.geometry;
-    if ((!model.simulated && (!model.hasAnimation () || m_model.animationLayers.empty ())) || m_poseTime == g_Time) {
+    if ((!model.simulated && (!model.hasAnimation () || m_clips.getLayers ().empty ())) || m_poseTime == g_Time) {
 	return;
     }
     const float seconds = m_poseTime.has_value () ? std::clamp (g_Time - *m_poseTime, 0.0f, 1.0f) : 0.0f;

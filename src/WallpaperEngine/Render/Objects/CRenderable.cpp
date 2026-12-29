@@ -6,6 +6,9 @@
 #include "WallpaperEngine/Data/Model/Object.h"
 #include "WallpaperEngine/Data/Parsers/MaterialParser.h"
 
+#include <algorithm>
+#include <cmath>
+
 using namespace WallpaperEngine;
 using namespace WallpaperEngine::Render::Objects;
 using namespace WallpaperEngine::Render::Objects::Effects;
@@ -57,91 +60,45 @@ size_t CRenderable::getTextureAnimationFrameCount () const {
     return this->m_texture != nullptr ? this->m_texture->getFrames ().size () : 0;
 }
 
-double CRenderable::getTextureAnimationClock () const {
-    const auto& playback = this->m_textureAnimationPlayback;
-
-    if (!playback.controlled) {
-	return static_cast<double> (g_Time);
-    }
-
-    return playback.position
-	+ (playback.playing ? (static_cast<double> (g_Time) - playback.since) * playback.rate : 0.0);
-}
-
-void CRenderable::rebaseTextureAnimation () {
-    this->m_textureAnimationPlayback.position = this->getTextureAnimationClock ();
-    this->m_textureAnimationPlayback.since = static_cast<double> (g_Time);
-    this->m_textureAnimationPlayback.controlled = true;
-}
-
-void CRenderable::pauseTextureAnimation () {
-    this->rebaseTextureAnimation ();
-    this->m_textureAnimationPlayback.playing = false;
-}
-
-void CRenderable::playTextureAnimation () {
-    this->rebaseTextureAnimation ();
-    this->m_textureAnimationPlayback.playing = true;
-}
-
-void CRenderable::stopTextureAnimation () {
-    this->pauseTextureAnimation ();
-    this->m_textureAnimationPlayback.position = 0.0;
-}
-
-void CRenderable::setTextureAnimationRate (const double rate) {
-    this->rebaseTextureAnimation ();
-    this->m_textureAnimationPlayback.rate = rate;
-}
-
-void CRenderable::joinTextureAnimation () { this->m_textureAnimationPlayback = {}; }
-
-bool CRenderable::isTextureAnimationPlaying () const { return this->m_textureAnimationPlayback.playing; }
-
-void CRenderable::setTextureAnimationFrame (const size_t frame) {
-    if (this->m_texture == nullptr) {
-	return;
-    }
-
-    this->rebaseTextureAnimation ();
-    double start = 0.0;
-    size_t index = 0;
-
-    for (const auto& cur : this->m_texture->getFrames ()) {
-	if (index++ == frame) {
-	    // the middle of the frame, clear of rounding on either side
-	    this->m_textureAnimationPlayback.position = start + cur->frametime / 2.0;
-	    return;
+double CRenderable::getTextureAnimationDuration () const {
+    double duration = 0.0;
+    if (this->m_texture != nullptr) {
+	for (const auto& frame : this->m_texture->getFrames ()) {
+	    duration += frame->frametime;
 	}
-	start += cur->frametime;
     }
+    return duration;
 }
 
 size_t CRenderable::getTextureAnimationFrame () const {
-    if (this->m_texture == nullptr) {
+    const double duration = this->getTextureAnimationDuration ();
+    if (duration <= 0.0) {
 	return 0;
     }
-
-    double length = 0.0;
-    for (const auto& cur : this->m_texture->getFrames ()) {
-	length += cur->frametime;
-    }
-
-    if (length <= 0.0) {
-	return 0;
-    }
-
-    double left = std::fmod (this->getTextureAnimationClock (), length);
-    left += left < 0.0 ? length : 0.0;
-    size_t index = 0;
-
-    for (const auto& cur : this->m_texture->getFrames ()) {
-	left -= cur->frametime;
+    double left = std::fmod (this->m_textureAnimationPlayback.at (g_Time), duration);
+    left += left < 0.0 ? duration : 0.0;
+    const auto& frames = this->m_texture->getFrames ();
+    for (size_t i = 0; i < frames.size (); i++) {
+	left -= frames[i]->frametime;
 	if (left <= 0.0) {
-	    return index;
+	    return i;
 	}
-	index++;
     }
+    return frames.size () - 1;
+}
 
-    return index - 1;
+void CRenderable::setTextureAnimationFrame (const size_t frame) {
+    if (this->m_texture == nullptr || this->m_texture->getFrames ().empty ()) {
+	return;
+    }
+    const auto& frames = this->m_texture->getFrames ();
+    const size_t wanted = std::min (frame, frames.size () - 1);
+    double start = 0.0;
+    for (size_t i = 0; i < wanted; i++) {
+	start += frames[i]->frametime;
+    }
+    auto& playback = this->m_textureAnimationPlayback;
+    playback.take (g_Time);
+    // Just inside the frame, as one ends where the next begins
+    playback.position = start + std::min (frames[wanted]->frametime * 0.01, 1e-3);
 }

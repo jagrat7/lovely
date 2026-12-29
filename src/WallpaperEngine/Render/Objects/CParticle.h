@@ -176,6 +176,15 @@ public:
 
     [[nodiscard]] bool isChildSystem () const { return m_parentSystem != nullptr; }
 
+    /** Makes particles again, from the start when it had run out of them */
+    void play ();
+    /** Makes no more particles, and leaves the ones there are to go on */
+    void pause ();
+    /** Takes all particles away, and makes no more until played */
+    void stop ();
+    /** Whether it makes particles or has any */
+    [[nodiscard]] bool isPlaying () const;
+
     [[nodiscard]] const Particle& getParticle () const;
 
     [[nodiscard]] const float& getBrightness () const override;
@@ -354,6 +363,9 @@ private:
     ParticlePath m_path;
     /** When it was last measured; an animated path moves every frame */
     double m_pathTime { -1.0 };
+    bool m_emitting = true;
+    /** Lets every particle go, its children's too */
+    void resetPopulation ();
     std::vector<InitializerFunc> m_initializers;
     std::vector<OperatorFunc> m_operators;
 

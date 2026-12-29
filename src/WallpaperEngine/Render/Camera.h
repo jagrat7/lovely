@@ -40,7 +40,7 @@ public:
      *  projection + the authored eye/center/up view. width/height only set aspect
      *  and the layout dims. */
     void setPerspectiveProjection (const float width, const float height);
-    void setScriptedView (const glm::vec3& eye, const glm::vec3& center);
+    void setScriptedView (const glm::vec3& eye, const glm::vec3& center, const glm::vec3& up);
     /** The view a camera layer has this frame; none leaves the scene's own. */
     void setLayerView (const std::optional<CameraPose>& pose);
     /** The scene's own view, which a camera without the view, or a path without some keys, falls back to. */
@@ -61,6 +61,8 @@ public:
     [[nodiscard]] glm::vec3 getLayerEye () const;
     /** The camera shake added to eye and center this frame; getEye/getCenter leave it out. */
     [[nodiscard]] const glm::vec3& getShakeOffset () const;
+    /** How far the view of a 2D scene is moved off the middle of the canvas, y up */
+    [[nodiscard]] glm::vec3 getPan () const;
     [[nodiscard]] const glm::mat4& getProjection () const;
     [[nodiscard]] const glm::mat4& getScreenProjection () const;
     [[nodiscard]] const glm::mat4& getLookAt () const;
@@ -87,6 +89,7 @@ private:
     bool m_hasScriptedView = false;
     glm::vec3 m_scriptedEye = {};
     glm::vec3 m_scriptedCenter = {};
+    glm::vec3 m_scriptedUp = {};
     glm::mat4 m_screenProjection = glm::mat4 (1.0f);
     glm::mat4 m_lookat = {};
     glm::vec3 m_shakeOffset = {};
