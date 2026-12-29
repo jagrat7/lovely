@@ -26,10 +26,10 @@ test("a failed switch leaves the wallpaper on screen alone and frees what it loa
   const app = await Engine.open();
   try {
     const library = await showVideo(app);
-    // the second layer is wider than any texture can be, so the scene fails with 16 MiB already loaded
+    // the second layer has a parent that is not there, so the scene fails with 16 MiB already loaded
     addScene(library, "bad", (layer) => [
       { ...layer, effects: [], size: "2048 2048" },
-      { ...layer, id: 2, effects: [], size: "99999 1" },
+      { ...layer, id: 2, effects: [], parent: 999 },
     ]);
     // an engine that opened the video again would report this title
     const project = join(library, "mp4/project.json");
@@ -40,7 +40,7 @@ test("a failed switch leaves the wallpaper on screen alone and frees what it loa
     const fail = async () => {
       const reply = await app.send("show", { id: "bad", speed: 0 });
       expect(reply.ok).toBe(false);
-      expect(reply.error).toContain("Framebuffers are not properly set");
+      expect(reply.error).toContain("Cannot find parent 999");
     };
     await fail(); // the first one also loads the shader compiler, which stays
     const before = memory();
@@ -109,7 +109,7 @@ test("a failed switch leaves the settings of a show as they were", async () => {
     writeFileSync(join(library, "good/project.json"),
       JSON.stringify({ ...project, general: { properties: { tint: { type: "color", value: "0 0 1", text: "", order: 0 } } } }));
     fragment(library, "good", "void main() { gl_FragColor = vec4(g_Color4.rgb, 1.0); }\n");
-    addScene(library, "bad", (layer) => [{ ...layer, effects: [], size: "99999 1" }]);
+    addScene(library, "bad", (layer) => [{ ...layer, effects: [], parent: 999 }]);
 
     const show = { id: "good", speed: 2, volume: 3, properties: { tint: "1 0 0" }, skip_objects: [2], cc: [1, 1, 1, 0] };
     expect(await app.send("show", show)).toMatchObject({ ok: true });
@@ -145,7 +145,7 @@ test("a wallpaper gets its own files when another one has files with the same na
     expect(await app.send("release-outputs")).toMatchObject({ ok: true });
     const file = join(library, "red/scene.json");
     const scene = JSON.parse(readFileSync(file, "utf8"));
-    writeFileSync(file, JSON.stringify({ ...scene, objects: [...scene.objects, { ...scene.objects[0], id: 2, size: "99999 1" }] }));
+    writeFileSync(file, JSON.stringify({ ...scene, objects: [...scene.objects, { ...scene.objects[0], id: 2, parent: 999 }] }));
     expect(await app.send("acquire-outputs")).toMatchObject({ ok: false });
     await turns(app, TWO, [0, 255, 0]);
   } finally {
@@ -169,7 +169,7 @@ void main() {
     expect(await app.send("show", { id: "listener" })).toMatchObject({ ok: true });
     await turns(app, ONE, [0, 255, 0]);
 
-    addScene(library, "bad", (layer) => [{ ...layer, effects: [], size: "2048 2048" }, { ...layer, id: 2, effects: [], size: "99999 1" }]);
+    addScene(library, "bad", (layer) => [{ ...layer, effects: [], size: "2048 2048" }, { ...layer, id: 2, effects: [], parent: 999 }]);
     writeFileSync(join(library, "bad/project.json"),
       JSON.stringify({ title: "bad", type: "scene", file: "scene.json", general: { supportsaudioprocessing: true } }));
     for (let i = 0; i < 3; i++) {
@@ -184,7 +184,7 @@ void main() {
 }, 60_000);
 
 test("a failed switch from a photo gives OpenGL back", async () => {
-  const app = await Engine.open((dir) => addScene(join(dir, "data/lwe/wallpapers"), "bad", (layer) => [{ ...layer, size: "99999 1" }]));
+  const app = await Engine.open((dir) => addScene(join(dir, "data/lwe/wallpapers"), "bad", (layer) => [{ ...layer, parent: 999 }]));
   try {
     const gone = () => until("OpenGL to go", async () => ((await app.status()).graphics === null && !app.usesOpenGL()) || undefined);
     expect(await app.send("show", { path: app.file("photo.jpg") })).toMatchObject({ ok: true });
@@ -217,7 +217,7 @@ test("a wallpaper that fails when the screens come back leaves nothing of it in 
     expect(await app.send("release-outputs")).toMatchObject({ ok: true });
     const file = join(library, "heavy/scene.json");
     const scene = JSON.parse(readFileSync(file, "utf8"));
-    writeFileSync(file, JSON.stringify({ ...scene, objects: [...scene.objects, { ...scene.objects[0], id: 2, size: "99999 1" }] }));
+    writeFileSync(file, JSON.stringify({ ...scene, objects: [...scene.objects, { ...scene.objects[0], id: 2, parent: 999 }] }));
     expect(await app.send("acquire-outputs")).toMatchObject({ ok: false });
     await turns(app, TWO, [0, 255, 0]);
     expect(memory()).toBeLessThan(loaded - 90);

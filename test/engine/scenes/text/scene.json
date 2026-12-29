@@ -1,0 +1,92 @@
+{
+  "camera": {
+    "center": "0 0 -1",
+    "eye": "0 0 0",
+    "up": "0 1 0"
+  },
+  "general": {
+    "clearcolor": "0.1 0.1 0.2",
+    "orthogonalprojection": {
+      "width": 320,
+      "height": 180
+    }
+  },
+  "objects": [
+    {
+      "id": 1,
+      "name": "12:34",
+      "text": {
+        "value": "12:34"
+      },
+      "font": "systemfont_consolas",
+      "pointsize": 6,
+      "origin": "160 150 0",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 1 1",
+      "alpha": 1,
+      "visible": true,
+      "horizontalalign": "center",
+      "verticalalign": "center",
+      "size": "100 20",
+      "padding": 0
+    },
+    {
+      "id": 2,
+      "name": "no such file",
+      "text": {
+        "value": "no such file"
+      },
+      "font": "fonts/gone.ttf",
+      "pointsize": 6,
+      "origin": "160 115 0",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 0.7 0.3",
+      "alpha": 1,
+      "visible": true,
+      "horizontalalign": "center",
+      "verticalalign": "center",
+      "size": "100 20",
+      "padding": 0
+    },
+    {
+      "id": 3,
+      "name": "broken file",
+      "text": {
+        "value": "broken file"
+      },
+      "font": "fonts/broken.ttf",
+      "pointsize": 6,
+      "origin": "160 80 0",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "0.5 0.9 1",
+      "alpha": 1,
+      "visible": true,
+      "horizontalalign": "center",
+      "verticalalign": "center",
+      "size": "100 20",
+      "padding": 0
+    },
+    {
+      "id": 4,
+      "name": "AAЖz",
+      "text": {
+        "value": "AAЖz"
+      },
+      "font": "fonts/OneLetter.ttf",
+      "pointsize": 6,
+      "origin": "160 40 0",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "0.6 1 0.6",
+      "alpha": 1,
+      "visible": true,
+      "horizontalalign": "center",
+      "verticalalign": "center",
+      "size": "100 20",
+      "padding": 0
+    }
+  ]
+}

@@ -61,6 +61,23 @@ JSValue engine_get_canvassize (JSContext* ctx, JSValueConst this_val, int argc, 
     return out;
 }
 
+/** Where the wallpaper runs: magic is the answer, as it is the same for every one of ours */
+JSValue engine_runs_as (JSContext* ctx, JSValueConst, int, JSValueConst*, const int magic) {
+    return JS_NewBool (ctx, magic != 0);
+}
+
+JSValue engine_is_portrait (JSContext* ctx, JSValueConst this_val, int, JSValueConst*, const int magic) {
+    JSClassID classId;
+    const auto* container = static_cast<EngineObject*> (JS_GetAnyOpaque (this_val, &classId));
+
+    if (container == nullptr) {
+	return JS_UNDEFINED;
+    }
+
+    const auto& output = container->getScene ().getContext ().getOutput ();
+    return JS_NewBool (ctx, (output.getFullHeight () > output.getFullWidth ()) == (magic != 0));
+}
+
 JSValue engine_get_user_properties (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
     JSClassID classId;
     const auto* container = static_cast<EngineObject*> (JS_GetAnyOpaque (this_val, &classId));
@@ -264,6 +281,20 @@ EngineObject::EngineObject (ScriptEngine& engine, Render::Wallpapers::CScene& sc
 	JS_NewCFunction (this->m_engine.getContext (), engine_open_user_shortcut, "openUserShortcut", 0),
 	JS_PROP_ENUMERABLE
     );
+    const auto question = [this] (const char* name, JSCFunctionMagic* function, const int magic) {
+	JS_DefinePropertyValueStr (
+	    this->m_engine.getContext (), this->m_instance, name,
+	    JS_NewCFunctionMagic (this->m_engine.getContext (), function, name, 0, JS_CFUNC_generic_magic, magic),
+	    JS_PROP_ENUMERABLE
+	);
+    };
+    question ("isWallpaper", engine_runs_as, 1);
+    question ("isDesktopDevice", engine_runs_as, 1);
+    question ("isScreensaver", engine_runs_as, 0);
+    question ("isMobileDevice", engine_runs_as, 0);
+    question ("isRunningInEditor", engine_runs_as, 0);
+    question ("isPortrait", engine_is_portrait, 1);
+    question ("isLandscape", engine_is_portrait, 0);
     // TODO: ADD THE REST OF THE DEFINITION!
 }
 

@@ -6,6 +6,7 @@
 #include <string>
 
 #include "TextureProvider.h"
+#include "WallpaperEngine/Media/Cover.h"
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
 #include "WallpaperEngine/Render/RenderContext.h"
 
@@ -41,6 +42,7 @@ public:
 
 private:
     /** The previous album thumbnail texture */
+    std::shared_ptr<const Media::Cover> m_cover = nullptr;
     std::shared_ptr<const AlbumTexture> m_previousThumbnail = nullptr;
     /** The current album thumbnail texture */
     std::shared_ptr<const AlbumTexture> m_currentThumbnail = nullptr;

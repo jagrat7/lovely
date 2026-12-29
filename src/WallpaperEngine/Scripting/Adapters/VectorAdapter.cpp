@@ -4,6 +4,7 @@
 #include "WallpaperEngine/Data/Utils/SFINAE.h"
 #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
 
+#include <cmath>
 #include <optional>
 #include <sstream>
 #include <variant>
@@ -254,9 +255,10 @@ int vector_property_set (
 
     VEC_MAGIC_CHECK_ERROR (container, components);
 
-    int tag = JS_VALUE_GET_TAG (val);
+    // a number written as text is one too, as anywhere in JavaScript
+    double value = 0;
 
-    if (tag != JS_TAG_INT && !JS_TAG_IS_FLOAT64 (tag)) {
+    if (JS_IsObject (val) || JS_ToFloat64 (ctx, &value, val) != 0 || std::isnan (value) || JS_IsUndefined (val)) {
 	JS_ThrowTypeError (ctx, "vector components accept numbers only");
 	return -1;
     }
@@ -311,10 +313,6 @@ int vector_property_set (
 	JS_ThrowTypeError (ctx, "vector has no component '%s'", name);
 	return -1;
     }
-
-    double value = 0;
-
-    JS_ToFloat64 (ctx, &value, val);
 
     *static_cast<float*> (into) = static_cast<float> (value);
 

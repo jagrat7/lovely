@@ -1,0 +1,111 @@
+{
+  "camera": {
+    "center": "0 0 -1",
+    "eye": "0 0 0",
+    "up": "0 1 0"
+  },
+  "general": {
+    "clearcolor": "0.1 0.1 0.2",
+    "orthogonalprojection": {
+      "width": 320,
+      "height": 180
+    }
+  },
+  "objects": [
+    {
+      "id": 1,
+      "name": "sleeve",
+      "image": "models/plain.json",
+      "origin": "70 110 0",
+      "size": "80 80",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "0.5 0.5 0.5",
+      "alpha": 1,
+      "visible": true,
+      "effects": [
+        {
+          "id": 10,
+          "file": "effects/cover/effect.json",
+          "visible": {
+            "value": false,
+            "script": "'use strict';\nexport function mediaThumbnailChanged(event) {\n\tthisObject.visible = event.hasThumbnail;\n}"
+          },
+          "passes": [
+            {
+              "id": 11,
+              "usertextures": [
+                null,
+                {
+                  "name": "$mediaThumbnail",
+                  "type": "system"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "state",
+      "image": "models/plain.json",
+      "origin": "170 110 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": {
+        "value": "0.2 0.2 0.8",
+        "script": "'use strict';\nconst colors = [new Vec3(0.2, 0.2, 0.8), new Vec3(0.2, 0.8, 0.2), new Vec3(0.8, 0.8, 0.2)];\nexport function mediaPlaybackChanged(event) {\n\tthisLayer.color = colors[event.state];\n}"
+      },
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 3,
+      "name": "title",
+      "image": "models/plain.json",
+      "origin": "20 30 0",
+      "size": "10 20",
+      "scale": {
+        "value": "1 1 1",
+        "script": "'use strict';\nexport function mediaPropertiesChanged(event) {\n\tthisLayer.scale = new Vec3(event.title.length, 1, 1);\n}"
+      },
+      "angles": "0 0 0",
+      "color": {
+        "value": "1 1 1",
+        "script": "'use strict';\nexport function mediaThumbnailChanged(event) {\n\tthisLayer.color = event.hasThumbnail ? event.primaryColor : new Vec3(1, 1, 1);\n}"
+      },
+      "alpha": 1,
+      "visible": true,
+      "alignment": "left"
+    },
+    {
+      "id": 4,
+      "name": "finds the others",
+      "image": "models/plain.json",
+      "origin": "250 110 0",
+      "size": "30 30",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": {
+        "value": "1 0 0",
+        "script": "'use strict';\nexport function init(value) {\n\tconst names = thisScene.enumerateLayers().map((layer) => layer.name);\n\tif (thisScene.getLayer('nobody') !== null || names.length !== 5 || names[4] !== 'last') return value;\n\tconst last = thisScene.getLayer('last');\n\tlast.origin = new Vec3(290, 110, 0);\n\tlast.visible = true;\n\treturn last === thisScene.getLayer('last') && last.origin.x === 290 ? new Vec3(0.2, 0.8, 0.2) : value;\n}"
+      },
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 5,
+      "name": "last",
+      "image": "models/plain.json",
+      "origin": "0 0 0",
+      "size": "30 30",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "0.9 0.6 0.2",
+      "alpha": 1,
+      "visible": false
+    }
+  ]
+}

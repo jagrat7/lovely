@@ -4,10 +4,6 @@
 
 #include <cstdint>
 
-namespace WallpaperEngine::Media {
-class MediaSource;
-}
-
 namespace WallpaperEngine::Assets {
 using namespace WallpaperEngine::FileSystem;
 using namespace WallpaperEngine::Data::Model;
@@ -37,8 +33,7 @@ private:
 
 using AssetLocatorUniquePtr = std::unique_ptr<AssetLocator>;
 
-AssetLocatorUniquePtr
-setupAssetLocator (const std::string& bg, const std::filesystem::path& assetsPath, Media::MediaSource& mediaSource);
+AssetLocatorUniquePtr setupAssetLocator (const std::string& bg, const std::filesystem::path& assetsPath);
 /** For a file shown by its path: the files beside it, and no Wallpaper Engine assets */
 AssetLocatorUniquePtr setupFileAssetLocator (const std::filesystem::path& file);
 AssetLocatorUniquePtr setupWebAssetLocator (const std::string& bg, const std::filesystem::path& assetsPath);

@@ -3,9 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun run pictures && bun run frames && bun run scaling && bun run screens && bun run switch && bun run web && bun run settings",
+    "test": "bun run pictures && bun run media && bun run frames && bun run scaling && bun run screens && bun run switch && bun run web && bun run settings",
     "pictures": "bun test pictures.test.ts",
     "frames": "bun test frames.test.ts --timeout 60000",
+    "media": "bun test media.test.ts --timeout 60000",
     "scaling": "bun test scaling.test.ts --timeout 60000",
     "screens": "bun test screens.test.ts routing.test.ts video.test.ts graphics-memory.test.ts --timeout 60000",
     "switch": "bun test switch.test.ts --timeout 60000",

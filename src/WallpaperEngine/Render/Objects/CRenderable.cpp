@@ -1,5 +1,7 @@
 #include "CRenderable.h"
 
+#include <cmath>
+
 #include "WallpaperEngine/Data/Model/Material.h"
 #include "WallpaperEngine/Data/Model/Object.h"
 #include "WallpaperEngine/Data/Parsers/MaterialParser.h"
@@ -52,29 +54,91 @@ size_t CRenderable::getTextureAnimationFrameCount () const {
     return this->m_texture != nullptr ? this->m_texture->getFrames ().size () : 0;
 }
 
-void CRenderable::pauseTextureAnimation () {
-    if (!this->m_textureAnimationPlayback.controlled || this->m_textureAnimationPlayback.playing) {
-	// freeze the clock where it is (frame stays wherever the free-run left it)
-	this->m_textureAnimationPlayback.baseTime = static_cast<double> (g_Time);
+double CRenderable::getTextureAnimationClock () const {
+    const auto& playback = this->m_textureAnimationPlayback;
+
+    if (!playback.controlled) {
+	return static_cast<double> (g_Time);
     }
+
+    return playback.position
+	+ (playback.playing ? (static_cast<double> (g_Time) - playback.since) * playback.rate : 0.0);
+}
+
+void CRenderable::rebaseTextureAnimation () {
+    this->m_textureAnimationPlayback.position = this->getTextureAnimationClock ();
+    this->m_textureAnimationPlayback.since = static_cast<double> (g_Time);
     this->m_textureAnimationPlayback.controlled = true;
+}
+
+void CRenderable::pauseTextureAnimation () {
+    this->rebaseTextureAnimation ();
     this->m_textureAnimationPlayback.playing = false;
 }
 
-void CRenderable::playTextureAnimation () { this->m_textureAnimationPlayback = {}; }
-
-bool CRenderable::isTextureAnimationPlaying () const {
-    return !this->m_textureAnimationPlayback.controlled || this->m_textureAnimationPlayback.playing;
+void CRenderable::playTextureAnimation () {
+    this->rebaseTextureAnimation ();
+    this->m_textureAnimationPlayback.playing = true;
 }
+
+void CRenderable::stopTextureAnimation () {
+    this->pauseTextureAnimation ();
+    this->m_textureAnimationPlayback.position = 0.0;
+}
+
+void CRenderable::setTextureAnimationRate (const double rate) {
+    this->rebaseTextureAnimation ();
+    this->m_textureAnimationPlayback.rate = rate;
+}
+
+void CRenderable::joinTextureAnimation () { this->m_textureAnimationPlayback = {}; }
+
+bool CRenderable::isTextureAnimationPlaying () const { return this->m_textureAnimationPlayback.playing; }
 
 void CRenderable::setTextureAnimationFrame (const size_t frame) {
-    this->m_textureAnimationPlayback.controlled = true;
-    this->m_textureAnimationPlayback.playing = false;
-    this->m_textureAnimationPlayback.frameOverride = static_cast<int> (frame);
+    if (this->m_texture == nullptr) {
+	return;
+    }
+
+    this->rebaseTextureAnimation ();
+    double start = 0.0;
+    size_t index = 0;
+
+    for (const auto& cur : this->m_texture->getFrames ()) {
+	if (index++ == frame) {
+	    // the middle of the frame, clear of rounding on either side
+	    this->m_textureAnimationPlayback.position = start + cur->frametime / 2.0;
+	    return;
+	}
+	start += cur->frametime;
+    }
 }
 
 size_t CRenderable::getTextureAnimationFrame () const {
-    return this->m_textureAnimationPlayback.frameOverride >= 0
-	? static_cast<size_t> (this->m_textureAnimationPlayback.frameOverride)
-	: 0;
+    if (this->m_texture == nullptr) {
+	return 0;
+    }
+
+    double length = 0.0;
+    for (const auto& cur : this->m_texture->getFrames ()) {
+	length += cur->frametime;
+    }
+
+    if (length <= 0.0) {
+	return 0;
+    }
+
+    double left = std::fmod (this->getTextureAnimationClock (), length);
+    left += left < 0.0 ? length : 0.0;
+    size_t index = 0;
+
+    for (const auto& cur : this->m_texture->getFrames ()) {
+	left -= cur->frametime;
+	if (left <= 0.0) {
+	    return index;
+	}
+	index++;
+    }
+
+    return index - 1;
 }

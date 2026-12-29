@@ -1,5 +1,7 @@
 #include "OverlayLabel.h"
+
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Render/Fonts/FontFinder.h"
 
 #include <GL/glew.h>
 
@@ -14,13 +16,6 @@
 using namespace WallpaperEngine::Render::OverlayLabel;
 
 namespace {
-const char* kFonts[] = {
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/TTF/DejaVuSans.ttf",
-    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-};
-
 // heading size for a 2160 px tall viewport, smaller viewports scale it down; lines after the
 // first draw at kBodyScale of it. LWE_OVERLAY_SIZE overrides the size, LWE_OVERLAY_FONT the face.
 constexpr unsigned int kDefaultPixelSize = 40;
@@ -110,17 +105,21 @@ bool loadFont () {
 	g_state.pixelSize
 	    = std::clamp (static_cast<unsigned int> (std::strtoul (size, nullptr, 10)), kMinPixelSize, kMaxPixelSize);
     }
-    std::vector<const char*> candidates;
-    if (const char* font = getenv ("LWE_OVERLAY_FONT"); font != nullptr && font[0] != '\0') {
-	candidates.push_back (font);
+    const char* font = getenv ("LWE_OVERLAY_FONT");
+    if (font != nullptr && font[0] != '\0' && FT_New_Face (g_state.library, font, 0, &g_state.face) == 0) {
+	return true;
     }
-    candidates.insert (candidates.end (), std::begin (kFonts), std::end (kFonts));
-    for (const auto* candidate : candidates) {
-	if (std::filesystem::exists (candidate) && FT_New_Face (g_state.library, candidate, 0, &g_state.face) == 0) {
-	    return true;
-	}
-	g_state.face = nullptr;
+    if (const auto found
+	= WallpaperEngine::Render::Fonts::findFont ({ .families = { "DejaVu Sans", "Liberation Sans" }, .style = {} });
+	found.has_value () && FT_New_Face (g_state.library, found->path.c_str (), found->index, &g_state.face) == 0) {
+	return true;
     }
+    const auto bytes = WallpaperEngine::Render::Fonts::builtInFont ();
+    if (FT_New_Memory_Face (g_state.library, bytes.data (), static_cast<FT_Long> (bytes.size ()), 0, &g_state.face)
+	== 0) {
+	return true;
+    }
+    g_state.face = nullptr;
     return false;
 }
 

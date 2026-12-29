@@ -408,6 +408,9 @@ CScene::CScene (
 	}
     }
 
+    // every layer is there for the scripts to find
+    this->m_scriptEngine->start ();
+
     this->reportPoolHighWater ();
 }
 
@@ -438,7 +441,9 @@ void CScene::queueAnimation (DynamicValue& value, CObject& object) {
 	return;
     }
 
-    this->m_animatedProperties.push_back (AnimatedPropertyEntry { .value = &value, .object = &object });
+    this->m_animatedProperties.push_back (
+	AnimatedPropertyEntry { .value = &value, .object = &object, .paused = animation->startPaused }
+    );
     sLog.out (
 	"LWE-TIMELINE registered obj=", object.getId (), " mode=", static_cast<int> (animation->mode),
 	" channels=", animation->channels.size (), " len=", animation->length, "f fps=", animation->fps,
@@ -505,13 +510,13 @@ void CScene::tickAnimations () {
     std::vector<std::pair<const CObject*, AnimationEvent>> events;
 
     for (auto& entry : this->m_animatedProperties) {
-	if (entry.completed) {
+	if (entry.completed || entry.paused) {
 	    continue;
 	}
 
 	const double previousTime = entry.started ? entry.elapsedTime : -1.0;
 	entry.started = true;
-	entry.elapsedTime += delta;
+	entry.elapsedTime = std::max (0.0, entry.elapsedTime + delta * entry.rate);
 
 	const auto& animation = entry.value->getAnimation ();
 
@@ -524,44 +529,7 @@ void CScene::tickAnimations () {
 	    events.emplace_back (entry.object, *event);
 	}
 
-	double sampleTime = entry.elapsedTime;
-	const double duration = animation->durationSeconds ();
-	if (duration > 0.0) {
-	    if (animation->mode == AnimationMode::Loop) {
-		sampleTime = std::fmod (sampleTime, duration);
-	    } else if (animation->mode == AnimationMode::Mirror) {
-		const double folded = std::fmod (sampleTime, duration * 2.0);
-		sampleTime = folded <= duration ? folded : duration * 2.0 - folded;
-	    }
-	}
-
-	const glm::vec4 result = animation->evaluate (sampleTime);
-
-	static const bool s_tickTrace = getenv ("LWE_LIGHTDUMP") != nullptr;
-	if (s_tickTrace && &entry == &this->m_animatedProperties.front ()) {
-	    static int s_tickCount = 0;
-	    if (++s_tickCount % 60 == 0) {
-		sLog.out (
-		    "LWE-TIMELINE tick obj=", entry.object->getId (), " elapsed=", entry.elapsedTime,
-		    " sample=", sampleTime, " result=(", result.x, ",", result.y, ",", result.z, ")"
-		);
-	    }
-	}
-
-	switch (animation->channels.size ()) {
-	    case 1:
-		entry.value->update (result.x, DynamicValue::UpdateSource::Animation);
-		break;
-	    case 2:
-		entry.value->update (glm::vec2 (result), DynamicValue::UpdateSource::Animation);
-		break;
-	    case 3:
-		entry.value->update (glm::vec3 (result), DynamicValue::UpdateSource::Animation);
-		break;
-	    default:
-		entry.value->update (result, DynamicValue::UpdateSource::Animation);
-		break;
-	}
+	applyAnimation (entry);
 
 	if (animation->mode == AnimationMode::Single && entry.elapsedTime >= animation->durationSeconds ()) {
 	    entry.completed = true;
@@ -570,6 +538,42 @@ void CScene::tickAnimations () {
 
     for (const auto& [object, event] : events) {
 	this->getScriptEngine ().notifyAnimationEvent (object, event);
+    }
+}
+
+CScene::AnimatedPropertyEntry* CScene::findAnimation (const DynamicValue& value) {
+    const auto it = std::ranges::find (this->m_animatedProperties, &value, &AnimatedPropertyEntry::value);
+    return it != this->m_animatedProperties.end () ? &*it : nullptr;
+}
+
+void CScene::applyAnimation (const AnimatedPropertyEntry& entry) {
+    const auto& animation = entry.value->getAnimation ();
+    double sampleTime = entry.elapsedTime;
+    const double duration = animation->durationSeconds ();
+    if (duration > 0.0) {
+	if (animation->mode == AnimationMode::Loop) {
+	    sampleTime = std::fmod (sampleTime, duration);
+	} else if (animation->mode == AnimationMode::Mirror) {
+	    const double folded = std::fmod (sampleTime, duration * 2.0);
+	    sampleTime = folded <= duration ? folded : duration * 2.0 - folded;
+	}
+    }
+
+    const glm::vec4 result = animation->evaluate (sampleTime);
+
+    switch (animation->channels.size ()) {
+	case 1:
+	    entry.value->update (result.x, DynamicValue::UpdateSource::Animation);
+	    break;
+	case 2:
+	    entry.value->update (glm::vec2 (result), DynamicValue::UpdateSource::Animation);
+	    break;
+	case 3:
+	    entry.value->update (glm::vec3 (result), DynamicValue::UpdateSource::Animation);
+	    break;
+	default:
+	    entry.value->update (result, DynamicValue::UpdateSource::Animation);
+	    break;
     }
 }
 

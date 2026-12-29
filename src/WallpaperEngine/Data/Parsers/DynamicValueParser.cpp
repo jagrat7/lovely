@@ -163,6 +163,8 @@ AnimationTimeline DynamicValueParser::parseAnimation (const json& data, const gl
 		timeline.mode = AnimationMode::Mirror;
 	    }
 	}
+	timeline.name = optionsIt->optional ("name", std::string ());
+	timeline.startPaused = optionsIt->optional ("startpaused", false);
 	const auto eventsIt = optionsIt->optional ("events");
 	if (eventsIt.has_value () && eventsIt->is_array ()) {
 	    for (const auto& cur : *eventsIt) {
