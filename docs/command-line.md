@@ -111,7 +111,7 @@ Good to know:
 - The variables keep their old forms: `LWE_CC` takes the hue in radians,
   `LWE_DEADMAN` plain seconds, `LWE_TIMESCALE` any speed up to 20, and
   `LWE_HWDEC` any of mpv's hardware decoding modes. `auto` is Lovely's own: VA-API or, with
-  NVIDIA's driver, NVDEC.
+  NVIDIA's driver, NVDEC (`cuda,nvdec` in mpv's words).
 - With `--daemon`, a saved state brings back light dimming, light falloff and
   sound strength right after launch and shows the wallpaper that was on screen,
   with its own speed and color or else these flags' values. A wallpaper on the

@@ -347,15 +347,30 @@ void GLPlayer::init () {
     std::string hwdec = Application::Config::get ().hwdec.value;
 
     if (hwdec == "auto") {
+	// Both of FFmpeg's ways into NVDEC decode the same pictures. For "cuda" mpv doesn't allocate a set of them that
+	// it never uses, 100 MB for a 4K video, but mpv 0.42 can't open it and goes on to "nvdec".
 	// mpv's own auto also tries decoders that copy every frame back, which costs more than the CPU decoding it
 	const auto* vendor = reinterpret_cast<const char*> (glGetString (GL_VENDOR));
 	const bool nvidia = vendor != nullptr && std::string_view (vendor).starts_with ("NVIDIA");
-	hwdec = this->getContext ().softwareGL () ? "no" : nvidia ? "nvdec" : "vaapi";
+	hwdec = this->getContext ().softwareGL () ? "no" : nvidia ? "cuda,nvdec" : "vaapi";
     }
 
-    // mpv would start CUDA on any computer that has it, even to decode on the CPU
-    if (hwdec == "no" || hwdec == "vaapi") {
-	mpv_set_option_string (this->m_handle, "gpu-hwdec-interop", hwdec.c_str ());
+    // By default mpv prepares for every decoder there is. That starts CUDA on any computer that has it, even to decode
+    // on the CPU, and for NVDEC it starts it twice: NVIDIA's VA-API driver uses it too. Each time takes 160 MB.
+    const bool nvdec = hwdec == "cuda,nvdec" || hwdec == "cuda" || hwdec == "nvdec";
+    if (hwdec == "no" || hwdec == "vaapi" || nvdec) {
+	mpv_set_option_string (this->m_handle, "gpu-hwdec-interop", nvdec ? "cuda" : hwdec.c_str ());
+    }
+
+    // every thread that feeds the graphics card's decoder keeps a frame of its own; mpv before 0.41 has one and no
+    // such option
+    mpv_set_option_string (this->m_handle, "hwdec-threads", "1");
+
+    if (nvdec) {
+	// mpv shows NVDEC's own output pictures, so there must be one for every frame that is decoded, and allocates
+	// yet another set that it doesn't use. Without this flag FFmpeg copies each picture to that set, and NVDEC
+	// needs a single output picture.
+	mpv_set_option_string (this->m_handle, "vd-lavc-o", "hwaccel_flags=-unsafe_output");
     }
 
     if (mpv_initialize (this->m_handle) < 0) {
@@ -364,11 +379,11 @@ void GLPlayer::init () {
     mpv_observe_property (this->m_handle, 1, "hwdec-current", MPV_FORMAT_STRING);
 
     mpv_set_property_string (this->m_handle, "hwdec", hwdec.c_str ());
-    // each spare frame costs graphics memory (mpv's default is 6). NVDEC can't grow its pool: with 2, some videos ran
-    // out of room, lost frames and fell back to the CPU; 3 was enough, and 4 leaves one to spare. Ignored under
-    // software decode. Override with LWE_MPV_EXTRA_FRAMES.
+    // each spare frame costs graphics memory (mpv's default is 6). NVDEC's pictures are copied as soon as they are
+    // decoded, so its pool only has to hold what decoding itself needs, and 1 gives it what FFmpeg would. Ignored
+    // under software decode. Override with LWE_MPV_EXTRA_FRAMES.
     const char* efMode = getenv ("LWE_MPV_EXTRA_FRAMES");
-    const char* spareFrames = efMode && *efMode ? efMode : hwdec == "nvdec" ? "4" : "2";
+    const char* spareFrames = efMode && *efMode ? efMode : nvdec ? "1" : "2";
     mpv_set_property_string (this->m_handle, "hwdec-extra-frames", spareFrames);
     mpv_set_property_string (this->m_handle, "loop", "inf");
     mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_volume);

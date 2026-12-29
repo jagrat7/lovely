@@ -41,8 +41,8 @@ export class Stage {
     });
   }
 
-  /** `web` lets it show web pages. */
-  static async open(wallpaper: string, { step, web = false }: { step?: number; web?: boolean } = {}): Promise<Stage> {
+  /** `web` lets it show web pages, and `env` is added to the environment. */
+  static async open(wallpaper: string, { step, web = false, env: extra = {} }: { step?: number; web?: boolean; env?: Record<string, string> } = {}): Promise<Stage> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
@@ -63,6 +63,7 @@ export class Stage {
       LWE_WEB_IDLE_EXIT_MS: "60000",
       ...(step ? { LWE_FIXEDSTEP: `${step}` } : {}),
       ...(existsSync(MESA) ? { __EGL_VENDOR_LIBRARY_FILENAMES: MESA } : {}),
+      ...extra,
     };
     handOver(dir, web);
 
@@ -82,6 +83,10 @@ export class Stage {
       throw error;
     }
     return self;
+  }
+
+  get pid(): number {
+    return this.engine.pid!;
   }
 
   /** Sends one command, which must work. */
