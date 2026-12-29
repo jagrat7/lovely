@@ -497,9 +497,8 @@ void WaylandOutputViewport::resize () {
     if (const glm::ivec4 layout { this->size, pixels }; layout != this->m_layout) {
 	this->m_layout = layout;
 	this->framePending = true;
+	this->callbackInitialized = false;
     }
-
-    this->callbackInitialized = false;
 
     if (this->eglWindow) {
 	wl_egl_window_resize (this->eglWindow, pixels.x, pixels.y, 0, 0);
