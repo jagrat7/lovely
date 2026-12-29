@@ -68,6 +68,11 @@ const replug = async (engine: Engine, on: boolean): Promise<Reply> => {
   return { ok: true };
 };
 
+/** Waits until every screen shows what it has: until then there is nothing to come from. */
+const covered = (engine: Engine) =>
+  until("every wallpaper to be shown", async () =>
+    Object.values((await engine.status()).screens).every((s) => !s.connected || (s.load === 0 && s.color === "") || s.covered) || undefined);
+
 const perform = (engine: Engine, a: Act): Promise<Reply> => {
   const send = (cmd: string, args: Record<string, unknown> = {}) =>
     engine.send(cmd, a.screens ? { ...args, screens: a.screens } : args);
@@ -149,6 +154,7 @@ const engine = host<Engine, Act, Outcome, Expected>({
   act: async (app, a) => {
     const before = await app.status();
     const { ok } = await perform(app, a);
+    await covered(app);
     const after = await app.status();
     const [one, two] = SCREENS.map((name) => after.screens[name]) as [ScreenStatus, ScreenStatus];
     const torn = one.load !== 0 && one.load === two.load
@@ -225,6 +231,7 @@ export default test<Act, Expected, { engine: typeof engine }>({
     ];
   },
   act(w, a) {
+    const before = Object.fromEntries(SCREENS.map((name) => [name, w.state.screens[name].shown === "" && w.state.screens[name].color === ""]));
     for (const name of a.screens ?? SCREENS) {
       const s = w.state.screens[name];
       if (a.op === "volume") s.volume = a.value;
@@ -242,6 +249,8 @@ export default test<Act, Expected, { engine: typeof engine }>({
       }
     }
     const { outputs } = w.state;
+    // a screen that showed nothing has nothing to come from, and one that is taken back shows nothing yet
+    const bare = SCREENS.filter((name) => !outputs.live || before[name]);
     const shows = a.op === "show" || a.op === "show-file" || a.op === "show-color";
     if (a.op === "restart" || shows) outputs.live = true;
     else if (a.op === "plug") outputs.plugged = a.on;
@@ -251,7 +260,7 @@ export default test<Act, Expected, { engine: typeof engine }>({
       const connected = outputs.live && (name !== LOOSE || outputs.plugged);
       outputs.connected[name] = connected;
       if (!connected || a.op === "restart" || (named && (shows || a.op === "clear"))) {
-        outputs.moving[name] = connected && shows && a.transition !== undefined;
+        outputs.moving[name] = connected && shows && a.transition !== undefined && !bare.includes(name);
       }
     }
     const { color: _, padding: __, ...first } = w.state.screens[SCREENS[0]];

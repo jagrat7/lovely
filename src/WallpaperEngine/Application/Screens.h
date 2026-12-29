@@ -73,13 +73,16 @@ struct Look {
 
     void setSpeed (float speed);
     void setColorCorrection (const glm::vec4& cc);
+    /** Whether there is nothing to show, not even a color */
+    [[nodiscard]] bool empty () const { return this->build.path.empty () && !this->color.has_value (); }
     /** What fills a screen without a wallpaper, as 0xFFRRGGBB */
     [[nodiscard]] uint32_t emptyPixel () const;
     /**
-     * The settings of this show on a screen that looks like this one; what the args leave out is as launched.
+     * The settings of this show; what the args leave out is as launched.
      * `path` is empty for a plain color, which the args name.
      */
-    [[nodiscard]] Look shown (const Look& launch, const std::filesystem::path& path, const nlohmann::json& args) const;
+    [[nodiscard]] static Look
+    shown (const Look& launch, const std::filesystem::path& path, const nlohmann::json& args);
 };
 
 /** A wallpaper in memory. Screens showing the same thing share one. */
@@ -155,6 +158,8 @@ public:
 	/** The outputs it covers: its own name, or every member of a span group */
 	std::vector<std::string> outputs;
 	bool span = false;
+	/** Whether a show named it, and not the command line or the compositor; the state file brings it back */
+	bool added = false;
 	/** As the command line set it up; what a show falls back to */
 	Look launch;
 	Look look;
@@ -183,8 +188,17 @@ public:
     [[nodiscard]] const All& all () const { return this->m_screens; }
     /** The screen the status fields that predate `screens` describe */
     [[nodiscard]] const Screen& first () const;
-    /** The screens the args name: all of them without `screens`, an error when one is unknown */
-    [[nodiscard]] std::expected<std::vector<std::string>, std::string> select (const nlohmann::json& args) const;
+    /** How many screens there can be, plugged in or not */
+    static constexpr size_t MAX_SCREENS = 64;
+
+    /** The screens the args name: all of them without `screens`, an error when one is unknown, unless that is fine */
+    [[nodiscard]] std::expected<std::vector<std::string>, std::string>
+    select (const nlohmann::json& args, bool unknown = false) const;
+    /** Makes a screen of an output, with nothing on it but what the command line set for all; false when it is known */
+    bool add (const std::string& name, bool byShow);
+    void remove (const std::string& name) { this->m_screens.erase (name); }
+    /** Whether one of its outputs is plugged in; all of them count as such until setOutputs */
+    [[nodiscard]] bool plugged (const Screen& screen) const;
     [[nodiscard]] Screen* onOutput (const std::string& output);
     [[nodiscard]] const Screen* onOutput (const std::string& output) const;
     /** Every wallpaper in memory, once */
@@ -193,7 +207,8 @@ public:
     /**
      * Gives the named screens a new look, all of them or, when one fails to load, none. A screen keeps its
      * wallpaper when the change can be made while it runs, unless `reload` asks for a new one. Other screens are
-     * never touched; a wallpaper one of them already shows is shared.
+     * never touched; a wallpaper one of them already shows is shared. A screen that isn't plugged in only gets the
+     * look, and has nothing loaded until a change with it once it is.
      */
     std::expected<void, std::string>
     change (const Looks& looks, bool reload, const Loader& load, const Waiting& waiting = nullptr);
@@ -217,19 +232,19 @@ public:
     [[nodiscard]] bool frozen () const { return this->m_frozen; }
     void setStills (Stills stills) { this->m_stills = std::move (stills); }
     [[nodiscard]] bool anyTransition () const;
-    /** Which outputs are plugged in; a shared wallpaper is drawn at the pace of one of them */
+    /** Which outputs are plugged in; a wallpaper for another one is loaded once it is, see change */
     void setOutputs (std::set<std::string> outputs);
 
     /** Moves every wallpaper's clock on */
     void tick (float renderTime);
-    /** Draws an output, black when it has nothing to show */
-    void draw (const Render::Drivers::Output::OutputViewport& output, bool vflip, GLuint framebuffer);
+    /** Draws an output, black when it has nothing to show; false if its wallpaper has no picture yet */
+    bool draw (const Render::Drivers::Output::OutputViewport& output, bool vflip, GLuint framebuffer);
     /** False once a paused screen's last frame is on it, which a transition finishes first */
     [[nodiscard]] bool needsFrame (const std::string& output) const;
     /** Whether drawing the output would run its scene, not only present it */
     [[nodiscard]] bool willRender (const std::string& output) const;
-    /** Whether no plugged-in output needs a frame */
-    [[nodiscard]] bool allHeld () const;
+    /** Whether none of these outputs needs a frame; never without any */
+    [[nodiscard]] bool allHeld (const std::map<std::string, Render::Drivers::Output::OutputViewport*>& outputs) const;
 
     [[nodiscard]] nlohmann::json status () const;
     /** The state file's `screens`, including those this run was not started with, and the first one's fields */
@@ -276,9 +291,11 @@ private:
     ApplicationContext& m_context;
     Stills m_stills;
     All m_screens;
+    /** What a screen starts from that the command line doesn't name */
+    Look m_launch;
     /** Saved screens this run was not started with, written back as they were */
     nlohmann::json m_absent = nlohmann::json::object ();
-    std::set<std::string> m_outputs;
+    std::optional<std::set<std::string>> m_outputs;
     Audio::Drivers::Recorders::PlaybackRecorder* m_recorder = nullptr;
     std::optional<float> m_lastTick;
     bool m_released = false;

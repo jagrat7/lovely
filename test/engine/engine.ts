@@ -35,6 +35,8 @@ export interface ScreenStatus {
   clamp: string;
   filter: string;
   connected: boolean;
+  /** Whether it hides what is behind it: not when it shows nothing, or nothing yet */
+  covered: boolean;
   /** What decodes the video it plays, null without one */
   video_decoding: { using: string; why: string } | null;
   /** Which loaded wallpaper it shows; 0 for none, equal on screens that share one, new after a rebuild */
@@ -187,6 +189,7 @@ const NO_CURSOR = Uint32Array.of(
 export class Engine {
   private engine?: ChildProcess;
   private client?: Client;
+  private other?: ChildProcess;
   private readonly unplugged = new Set<ScreenName>();
 
   private constructor(
@@ -393,6 +396,14 @@ export class Engine {
     return reply;
   }
 
+  /** Has another program show a plain color on every screen, on the layer below the engine's: a second engine. */
+  putBehind(color: string): void {
+    const log = openSync(join(this.dir, "other.log"), "a");
+    const screens = SCREENS.flatMap((name) => ["--screen-root", name, "--bg", color]);
+    this.other = spawn(ENGINE, ["--layer", "background", ...screens, "--assets-dir", join(this.dir, "assets")],
+      { env: this.env, stdio: ["ignore", log, log], ...userFor(this.web) });
+  }
+
   /** Asks the engine to stop as a service manager does, and says how it ended. */
   async terminate(): Promise<{ code: number | null; signal: string | null }> {
     this.engine!.kill("SIGTERM");
@@ -402,7 +413,7 @@ export class Engine {
 
   async close(): Promise<void> {
     this.client?.close();
-    for (const child of [this.engine, this.sway]) {
+    for (const child of [this.engine, this.other, this.sway]) {
       child?.kill("SIGKILL");
       if (child) await exited(child);
     }

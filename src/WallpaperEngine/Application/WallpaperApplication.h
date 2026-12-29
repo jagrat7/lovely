@@ -284,6 +284,10 @@ private:
     void driverServiced ();
     /** Makes OpenGL current if it is in use; false without any output */
     bool makeAnyViewportCurrent ();
+    /** Gives a surface to the outputs that show something, or are about to with these looks, and to no other */
+    void coverOutputs (const Screens::Looks& next = {});
+    /** Loads what waited for an output that is there now, and on a daemon without screens takes new outputs */
+    void connectScreens ();
     /** Loads the wallpapers again into a new context, after a driver reset or a suspend took the old one */
     void rebuildGL ();
     /** Starts OpenGL on one of the outputs, or makes it current when it is running */
@@ -347,6 +351,8 @@ private:
     std::vector<WebLibraryEntry> m_webLibrary {};
     std::unique_ptr<WallpaperEngine::Media::MediaSource> m_mediaSource = nullptr;
     bool m_isPaused = false;
+    /** outputs came or went since connectScreens */
+    bool m_outputsChanged = false;
     bool m_screenShotTaken = false;
     std::atomic<bool> m_reloadPropertiesRequested { false };
     std::atomic<uint32_t> m_pendingSignals { 0 };

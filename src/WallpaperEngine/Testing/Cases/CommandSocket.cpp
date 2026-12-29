@@ -7,6 +7,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
+#include <thread>
 #include <unistd.h>
 
 #include "WallpaperEngine/Api/CommandServer.h"
@@ -214,13 +215,15 @@ TEST_CASE ("CommandServer drops a client that never terminates its line", "[api]
     // no newline, ever: unbounded buffering would be a memory exhaustion path for any
     // same-uid process
     const std::string flood (CommandServer::MAX_LINE_BYTES + 4096, 'x');
-    writeAll (client, flood);
+    // more than the socket holds, so it is read while it is written
+    std::thread writer (writeAll, client, flood);
 
-    for (int attempt = 0; attempt < 200 && server.clientCount () > 0; attempt++) {
+    for (int attempt = 0; attempt < 2000 && server.clientCount () > 0; attempt++) {
 	server.drain ();
 	usleep (1000);
     }
 
+    writer.join ();
     REQUIRE (server.clientCount () == 0);
 
     close (client);

@@ -6,6 +6,7 @@
 #include <glm/vec2.hpp>
 #include <glm/vec4.hpp>
 #include <mpv/render.h>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <unistd.h>
@@ -69,6 +70,10 @@ public:
     virtual bool releaseOutputSurfaces () { return false; }
     /** Recreate the surfaces released above; the caller rebuilds wallpapers after. */
     virtual bool acquireOutputSurfaces () { return false; }
+    /** Leaves every output but these to whatever else draws there. Only where canReleaseOutputSurfaces. */
+    virtual void coverOutputs (std::set<std::string> outputs) { }
+    /** The outputs plugged in, covered or not; none while they are released */
+    [[nodiscard]] virtual std::set<std::string> connectedOutputs ();
     /** Whether the outputs can show a picture drawn on the CPU, without OpenGL */
     [[nodiscard]] virtual bool canShowPixels () const { return false; }
     /** Draws this output on the next pass, for drivers that only draw what changes */

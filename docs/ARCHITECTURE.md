@@ -35,7 +35,7 @@ This fork turns that into a small system of cooperating processes:
 │                                                                          │
 │  - daemon mode: boots with surfaces up, restores its own persisted       │
 │    state (wallpaper, settings), or waits idle for work                   │
-│  - command API: 25 verbs, strictly validated, id-correlated replies      │
+│  - command API: 26 verbs, strictly validated, id-correlated replies      │
 │  - renders scenes/video into offscreen FBOs, presents to layer surfaces  │
 │  - owns all GL, all wallpaper state, the fullscreen policy, the          │
 │    running-apps rule, and the VRAM residency machinery                   │
@@ -151,14 +151,14 @@ New directory `src/WallpaperEngine/Api/`, two classes:
   is hard-coded in three layers: the runtime directory is created 0700 (only when the
   server created it), the socket is 0600, and every accepted peer must pass a
   `SO_PEERCRED` same-uid check (CommandServer.cpp::authenticatePeer). A client that never terminates a line is
-  dropped at 64 KiB buffered; at most 8 clients. The listen path doubles as a
+  dropped at 1 MiB buffered; at most 8 clients. The listen path doubles as a
   single-instance guard with probe-before-unlink semantics (CommandServer.cpp::someoneIsListening).
 - **`CommandDispatcher`** - validation. One JSON object per line,
   `{"id": int, "cmd": verb, "args": {...}}`. Every verb and argument is validated
   before any handler runs (`Api/CommandDispatcher.cpp::parse`); nesting depth is pre-capped
   to stop parser stack exhaustion (Api/CommandDispatcher.cpp::parse); wallpaper ids must match
   `[A-Za-z0-9_-]{1,64}`, so no id can be path-shaped (Api/CommandDispatcher.cpp::validBackgroundId);
-  a `show` of a file names its absolute path in `path` instead. The 25 verbs
+  a `show` of a file names its absolute path in `path` instead. The 26 verbs
   and their argument contracts are tabulated in [`FORK-MAP.md`](FORK-MAP.md) chapters 1 and 8.
 
 Replies follow an **accepted-then-done** pattern: a long command (`show`) acks immediately and send `done`/`failure` with the same id when the

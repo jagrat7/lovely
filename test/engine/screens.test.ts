@@ -28,6 +28,10 @@ const plays = async (name: ScreenName, frames = 10) => {
   const from = (await screen(name)).frames;
   await until(`${name} to draw`, async () => ((await screen(name)).frames >= from + frames ? true : undefined));
 };
+/** Waits until a screen shows its wallpaper, which one with nothing on it only does with the first picture. */
+const covers = async (...names: ScreenName[]) => {
+  for (const name of names) await until(`${name} to show it`, async () => (await screen(name)).covered || undefined);
+};
 /** Waits until a transition is over. */
 const settles = (name: ScreenName) =>
   until(`${name} to finish its transition`, async () => ((await screen(name)).transition ? undefined : true));
@@ -185,11 +189,11 @@ for (const names of [[TWO], SCREENS] as const) {
 
     await ok("release-outputs");
     await hears(/Wayland output global removed/g, () => engine.plug(TWO, false));
-    // with no screen left there is nothing to bring back, and the next try does
-    if (names.length === 1) expect(await engine.send("acquire-outputs")).toMatchObject({ ok: false });
+    // with no screen left it is brought back as soon as it is there
+    if (names.length === 1) await ok("acquire-outputs");
     await hears(/ wl_output[@#]\d+\.done\(/g, () => engine.plug(TWO, true));
     await ok("ping");
-    await ok("acquire-outputs");
+    if (names.length === 2) await ok("acquire-outputs");
     for (const name of names) await plays(name);
   });
 }
@@ -324,6 +328,8 @@ const LONG = { type: "wipe", duration_ms: 60_000 };
 
 test("clearing a plain color cuts its transition and the last one gives OpenGL back", async () => {
   await open(undefined, COUNT_PICTURES);
+  await ok("show", { color: "#c04020" });
+  await covers(ONE, TWO);
   await ok("show", { color: "#1e2a3b", transition: LONG });
   expect((await screen(ONE)).transition).toBe(true);
   await ok("clear", { screens: [ONE] });
@@ -339,6 +345,7 @@ test("clearing a plain color cuts its transition and the last one gives OpenGL b
 test("a transition ends by itself, and a screen paused in the middle finishes it and then stands still", async () => {
   await open();
   await ok("show", { id: "gif" });
+  await covers(ONE);
   await ok("show", { id: "mp4", screens: [ONE], transition: { ...FADE, duration_ms: 1000 } });
   expect((await screen(ONE)).transition).toBe(true);
   expect((await screen(TWO)).transition).toBe(false);
@@ -368,6 +375,8 @@ test("a transition survives what does not concern it, and what ends it leaves no
     writeFileSync(join(broken, "project.json"), '{"title":"broken","type":"scene","file":"scene.json"}');
   });
   const begin = async () => {
+    await ok("show", { color: "#c04020" });
+    await covers(ONE, TWO);
     await ok("show", { id: "gif", transition: LONG });
     const [one, two] = [await screen(ONE), await screen(TWO)];
     expect([one.transition, two.transition]).toEqual([true, true]);
@@ -431,4 +440,153 @@ test("a show leaves a span group as it is and changes the screen beside it", asy
     await plays(beside);
   }
   expect(Object.keys((await engine.status()).screens)).toEqual([beside]);
+});
+
+/** Puts red behind the wallpaper and waits until that is all there is to see. */
+const behind = async () => {
+  engine.putBehind("#c81e28");
+  await until("the color behind", () => SCREENS.every(uncovered) || undefined);
+};
+const uncovered = (name: ScreenName) => {
+  const { data } = PNG.sync.read(engine.screenshot(name));
+  for (let i = 0; i < data.length; i += 4) if (data[i] !== 0xc8 || data[i + 1] !== 0x1e || data[i + 2] !== 0x28) return false;
+  return true;
+};
+const center = (shot: Buffer) => {
+  const { data, width, height } = PNG.sync.read(shot);
+  return [...data.subarray(4 * ((height >> 1) * width + (width >> 1))).subarray(0, 3)];
+};
+
+test("a screen with nothing to show is left to what is behind it", async () => {
+  await open();
+  await behind();
+  expect(await screen(ONE)).toMatchObject({ connected: true, covered: false, load: 0 });
+
+  // the first picture is the first thing to cover it, and never black
+  for (const [what, args] of [["a video", { id: "mp4" }], ["a photo", { path: engine.file("photo.jpg") }], ["a transition", { id: "gif", transition: FADE }]] as const) {
+    for (const shot of await engine.watch(ONE, ok("show", args).then(() => covers(ONE, TWO)))) {
+      expect(Math.max(...center(shot)), `${what} without black`).toBeGreaterThan(40);
+    }
+    expect(uncovered(ONE)).toBe(false);
+    // the other screen goes on without a flicker
+    const load = (await screen(TWO)).load;
+    for (const shot of await engine.watch(TWO, ok("clear", { screens: [ONE] }).then(() => until("the color behind", () => uncovered(ONE) || undefined)))) {
+      expect(center(shot)).not.toEqual([0xc8, 0x1e, 0x28]);
+    }
+    expect(await screen(ONE)).toMatchObject({ connected: true, covered: false, load: 0 });
+    expect(await screen(TWO)).toMatchObject({ covered: true, load });
+    await ok("clear");
+    await until("the color behind", () => SCREENS.every(uncovered) || undefined);
+  }
+  await until("OpenGL to go", async () => ((await engine.status()).graphics === null && !engine.usesOpenGL()) || undefined);
+
+  // a color is something to show
+  await ok("show", { color: "#1e2a3b", screens: [TWO] });
+  await covers(TWO);
+  expect(center(engine.screenshot(TWO))).toEqual([0x1e, 0x2a, 0x3b]);
+  expect(uncovered(ONE)).toBe(true);
+});
+
+test("a cleared screen stays uncovered through a release, a replug and a restart", async () => {
+  await open();
+  await behind();
+  await ok("show", { id: "gif" });
+  await covers(ONE, TWO);
+  await ok("clear", { screens: [TWO] });
+  await until("the color behind", () => uncovered(TWO) || undefined);
+
+  await ok("release-outputs");
+  await until("both", () => SCREENS.every(uncovered) || undefined);
+  await ok("acquire-outputs");
+  await covers(ONE);
+  expect(uncovered(TWO)).toBe(true);
+  await replug();
+  // no picture of it here: an older sway draws a screen that returned only once something on it changes
+  expect(await screen(TWO)).toMatchObject({ connected: true, covered: false });
+  await engine.restart();
+  await covers(ONE);
+  expect(await screen(TWO)).toMatchObject({ connected: true, covered: false });
+  await ok("show", { id: "mp4", screens: [TWO] });
+  await covers(TWO);
+
+  // with nothing left there is nothing to release, and it still can be
+  await ok("clear");
+  await ok("release-outputs");
+  await ok("acquire-outputs");
+  await ok("show", { id: "gif", screens: [ONE] });
+  await covers(ONE);
+  expect(uncovered(TWO)).toBe(true);
+});
+
+test("a daemon that names no screen takes every one, also one that comes later", async () => {
+  const third = "HEADLESS-3" as ScreenName;
+  await open(undefined, {}, () => ["--volume", "7"]);
+  expect(Object.keys((await engine.status()).screens)).toEqual([...SCREENS]);
+  expect(await screen(TWO)).toMatchObject({ connected: true, covered: false, volume: 7 });
+  await ok("show", { id: "gif" });
+  await covers(ONE, TWO);
+
+  await engine.compositor("create_output");
+  await until("the third screen", async () => ((await engine.status()).screens[third]?.connected ? true : undefined));
+  expect(await screen(third)).toMatchObject({ covered: false, load: 0 });
+  await ok("show", { id: "mp4", screens: [third] });
+  await covers(third);
+
+  await engine.restart();
+  await covers(ONE, TWO, third);
+  expect(await screen(third)).toMatchObject({ id: "mp4" });
+  expect(await screen(ONE)).toMatchObject({ id: "gif" });
+});
+
+for (const [how, flags] of [["without screens", []], ["with one screen", ["--screen-root", ONE]]] as const) {
+  test(`a show can name a screen that a daemon started ${how} doesn't know, before it is plugged in`, async () => {
+    const third = "HEADLESS-3" as ScreenName;
+    await open(undefined, {}, () => [...flags]);
+    expect(await engine.send("pause", { screens: [third] })).toMatchObject({ ok: false });
+    expect(await engine.send("show", { id: "missing", screens: [third] })).toMatchObject({ ok: false });
+    expect((await engine.status()).screens[third]).toBeUndefined();
+    const many = (from: number) => ({ color: "#000000", screens: Array.from({ length: 32 }, (_, i) => `DP-${from + i}`) });
+    await ok("show", many(0));
+    expect(await engine.send("show", many(32))).toMatchObject({ ok: false });
+
+    await ok("show", { id: "mp4", screens: [third], volume: 9 });
+    expect(await screen(third)).toMatchObject({ connected: false, covered: false, load: 0, volume: 9 });
+    await engine.restart();
+    expect(await screen(third)).toMatchObject({ connected: false, id: "mp4", volume: 9 });
+    await engine.compositor("create_output");
+    await covers(third);
+    await plays(third);
+    // TWO is there all the time, and only one of the two daemons takes it by itself
+    await ok("show", { id: "gif", screens: [TWO] });
+    await covers(TWO);
+  });
+}
+
+test("a show turns parallax and particles off, and one without them goes back to how it was started", async () => {
+  await open();
+  const both = async () => (await screen(ONE)) as unknown as { parallax: boolean; particles: boolean };
+  await ok("show", { id: "pixels", parallax: false, particles: false, screens: [ONE] });
+  expect(await both()).toMatchObject({ parallax: false, particles: false });
+  await ok("set-parallax", { enabled: false });
+  await ok("show", { id: "pixels" });
+  expect(await both()).toMatchObject({ parallax: true, particles: true });
+});
+
+test("set-automute is for good", async () => {
+  await open();
+  const automute = async () => ((await engine.status()) as unknown as { automute: boolean }).automute;
+  expect(await automute()).toBe(true);
+  await ok("set-automute", { enabled: false });
+  expect(await automute()).toBe(false);
+  await ok("show", { id: "gif" });
+  expect(await automute()).toBe(false);
+  await engine.restart();
+  expect(await automute()).toBe(false);
+  await ok("show", { id: "gif" });
+  expect(await automute()).toBe(false);
+  // one show can still ask for something else
+  await ok("show", { id: "gif", automute: true });
+  expect(await automute()).toBe(true);
+  await ok("show", { id: "gif" });
+  expect(await automute()).toBe(false);
 });

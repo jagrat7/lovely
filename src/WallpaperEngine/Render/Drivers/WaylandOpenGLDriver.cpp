@@ -328,7 +328,7 @@ WaylandOpenGLDriver::WaylandOpenGLDriver (ApplicationContext& context, Wallpaper
     VideoDriver (app, m_mouseInput), m_output (context, *this), m_requestedExit (false), m_frameCounter (0),
     m_context (context), m_mouseInput (*this) {
     initWaylandRegistry ();
-    setupOutputLayerSurfaces ();
+    checkRequestedOutputs ();
 }
 
 void WaylandOpenGLDriver::initWaylandRegistry () {
@@ -360,30 +360,62 @@ void WaylandOpenGLDriver::initWaylandRegistry () {
     }
 }
 
-bool WaylandOpenGLDriver::shouldSetupScreen (const std::string& name) const {
-    if (m_context.settings.general.screenBackgrounds.contains (name)) {
-	return true;
-    }
+bool WaylandOpenGLDriver::releaseOutputSurfaces () {
+    this->m_released = true;
+    this->updateSurfaces ();
+    return true;
+}
 
-    for (const auto& spanGroup : m_context.settings.general.spanGroups) {
-	for (const auto& screen : spanGroup.screens) {
-	    if (screen == name) {
-		return true;
-	    }
+bool WaylandOpenGLDriver::acquireOutputSurfaces () {
+    this->m_released = false;
+    this->updateSurfaces ();
+    return true;
+}
+
+void WaylandOpenGLDriver::coverOutputs (std::set<std::string> outputs) {
+    this->m_covered = std::move (outputs);
+    this->m_outputsInitialized = true;
+    this->updateSurfaces ();
+}
+
+std::set<std::string> WaylandOpenGLDriver::connectedOutputs () {
+    std::set<std::string> result;
+
+    for (const auto* viewport : this->m_screens) {
+	if (!this->m_released && !viewport->name.empty ()) {
+	    result.insert (viewport->name);
 	}
     }
 
-    return false;
+    return result;
 }
 
-bool WaylandOpenGLDriver::releaseOutputSurfaces () {
-    bool any = false;
+void WaylandOpenGLDriver::updateSurfaces () {
+    // by index: setting one up reads the compositor's events, which can add another
+    for (size_t i = 0; i < this->m_screens.size (); i++) {
+	auto* viewport = this->m_screens[i];
+	const bool wanted = !this->m_released && this->m_covered.contains (viewport->name);
 
-    for (const auto& viewport : this->m_screens) {
-	if (viewport->layerSurface) {
-	    sLog.out ("Releasing output '", viewport->name, "' (bench standdown)");
+	if (wanted == (viewport->layerSurface != nullptr)) {
+	    continue;
+	}
+
+	if (wanted) {
+	    sLog.out ("Covering output '", viewport->name, "'");
+
+	    if (m_waylandContext.xdgOutputManager != nullptr && viewport->xdgOutput == nullptr) {
+		viewport->setupXdgOutput (m_waylandContext.xdgOutputManager);
+	    }
+
+	    viewport->setupLS ();
+	} else {
+	    sLog.out ("Uncovering output '", viewport->name, "'");
+
+	    if (this->viewportInFocus == viewport) {
+		this->viewportInFocus = nullptr;
+	    }
+
 	    viewport->teardownSurfaces ();
-	    any = true;
 	}
     }
 
@@ -391,93 +423,50 @@ bool WaylandOpenGLDriver::releaseOutputSurfaces () {
     // the render loop and keepalive iterate that set, so nothing touches dead surfaces
     this->getOutput ().reset ();
     wl_display_flush (this->m_waylandContext.display);
-    this->m_released = any;
-    return any;
-}
-
-bool WaylandOpenGLDriver::acquireOutputSurfaces () {
-    bool any = false;
-
-    // by index: setting one up reads the compositor's events, which can add another
-    for (size_t i = 0; i < this->m_screens.size (); i++) {
-	auto* viewport = this->m_screens[i];
-
-	if (viewport->layerSurface || viewport->name.empty () || !this->shouldSetupScreen (viewport->name)) {
-	    continue;
-	}
-
-	sLog.out ("Re-acquiring output '", viewport->name, "'");
-
-	if (m_waylandContext.xdgOutputManager != nullptr && viewport->xdgOutput == nullptr) {
-	    viewport->setupXdgOutput (m_waylandContext.xdgOutputManager);
-	}
-
-	viewport->setupLS ();
-	any = true;
-    }
-
-    // without a screen there is nothing to bring back yet, and the next try finds what returned until then
-    this->m_released = this->m_released && !any;
-    this->getOutput ().reset ();
-    return any;
 }
 
 void WaylandOpenGLDriver::onOutputAnnounced (Output::WaylandOutputViewport* viewport) {
-    // startup announcements are handled by setupOutputLayerSurfaces; property-change
-    // bursts also end in `done` and are filtered by the layerSurface check; while the outputs are released
-    // every one is without a surface, and acquireOutputSurfaces sets up those that are there by then
-    if (!this->m_outputsInitialized || this->m_released || viewport->layerSurface || viewport->name.empty ()
-	|| !this->shouldSetupScreen (viewport->name)) {
+    if (!this->m_outputsInitialized || viewport->name.empty ()) {
 	return;
     }
 
-    sLog.out ("Output '", viewport->name, "' hotplugged, setting up its layer surface");
-
-    if (m_waylandContext.xdgOutputManager != nullptr && viewport->xdgOutput == nullptr) {
-	viewport->setupXdgOutput (m_waylandContext.xdgOutputManager);
-    }
-
-    viewport->setupLS ();
-    this->getOutput ().reset ();
+    this->updateSurfaces ();
     this->getApp ().screensChanged ();
 }
 
-void WaylandOpenGLDriver::setupOutputLayerSurfaces () {
-    bool any = false;
+void WaylandOpenGLDriver::checkRequestedOutputs () const {
+    const auto& general = m_context.settings.general;
+    std::set<std::string> requested;
+
+    for (const auto& name : general.screenBackgrounds | std::views::keys) {
+	requested.insert (name);
+    }
+
+    for (const auto& group : general.spanGroups) {
+	requested.insert (group.screens.begin (), group.screens.end ());
+    }
+
+    // a daemon without any takes what is there
+    if (general.everyScreen || std::ranges::any_of (this->m_screens, [&requested] (const auto* viewport) {
+	    return requested.contains (viewport->name);
+	})) {
+	return;
+    }
+
+    sLog.error ("No outputs could be initialized, please check the parameters and try again");
+    sLog.error ("Detected outputs:");
 
     for (const auto& o : this->m_screens) {
-	if (!this->shouldSetupScreen (o->name)) {
-	    continue;
-	}
-
-	o->setupLS ();
-	any = true;
+	sLog.error ("  ", o->name);
     }
 
-    this->m_outputsInitialized = true;
+    sLog.error ("Requested: ");
 
-    if (!any) {
-	sLog.error ("No outputs could be initialized, please check the parameters and try again");
-	sLog.error ("Detected outputs:");
-
-	for (const auto& o : this->m_screens) {
-	    sLog.error ("  ", o->name);
-	}
-
-	sLog.error ("Requested: ");
-
-	for (const auto& o : m_context.settings.general.screenBackgrounds | std::views::keys) {
-	    sLog.error ("  ", o);
-	}
-
-	for (const auto& spanGroup : m_context.settings.general.spanGroups) {
-	    for (const auto& screen : spanGroup.screens) {
-		sLog.error ("  ", screen, " (span group)");
-	    }
-	}
-
-	sLog.exception ("Cannot continue...");
+    for (const auto& name : requested) {
+	sLog.error ("  ", name);
     }
+
+    sLog.exception ("Cannot continue...");
 }
 
 mpv_render_param WaylandOpenGLDriver::mpvDisplay () const {

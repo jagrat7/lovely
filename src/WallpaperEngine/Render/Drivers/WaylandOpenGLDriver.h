@@ -90,6 +90,8 @@ public:
     [[nodiscard]] bool canReleaseOutputSurfaces () const override { return true; }
     bool releaseOutputSurfaces () override;
     bool acquireOutputSurfaces () override;
+    void coverOutputs (std::set<std::string> outputs) override;
+    [[nodiscard]] std::set<std::string> connectedOutputs () override;
     [[nodiscard]] bool canShowPixels () const override { return true; }
     void requestRedraw (const std::string& output) override;
     void releaseGL () override;
@@ -98,15 +100,11 @@ public:
     /** loads the OpenGL functions once a context is current */
     void loadGL ();
     /**
-     * Called from the wl_output `done` event. When outputs are already initialized and
-     * this viewport is a configured screen with no layer surface yet, it is a runtime
-     * hotplug (output re-enabled, DP link re-trained): give it its layer surface and a
-     * render kick. Idempotent for the property-change bursts `done` also terminates, and
-     * nothing while the outputs are released.
+     * Called from the wl_output `done` event, which also ends bursts of property changes.
+     * After startup it can be a hotplug (output re-enabled, DP link re-trained): one that
+     * is to be covered gets its layer surface back, and the app hears what is plugged in.
      */
     void onOutputAnnounced (Output::WaylandOutputViewport*);
-    /** true when this screen name is configured for a background or a span group */
-    [[nodiscard]] bool shouldSetupScreen (const std::string& name) const;
     Output::WaylandOutputViewport* surfaceToViewport (const wl_surface*) const;
 
     Output::WaylandOutputViewport* viewportInFocus = nullptr;
@@ -116,6 +114,8 @@ public:
 
     /** List of available screens */
     std::vector<Output::WaylandOutputViewport*> m_screens = {};
+    /** the outputs that have something to show; the others get no surface */
+    std::set<std::string> m_covered;
     /** set once startup layer surfaces exist; wl_output events after this are hotplug */
     bool m_outputsInitialized = false;
 
@@ -132,7 +132,9 @@ private:
     bool m_released = false;
 
     void initWaylandRegistry ();
-    void setupOutputLayerSurfaces ();
+    void checkRequestedOutputs () const;
+    /** Gives every output a surface or takes it away, as m_covered and m_released ask */
+    void updateSurfaces ();
     void initEGL ();
     void initGLEW ();
     void finishEGL () const;

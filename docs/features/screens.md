@@ -9,6 +9,8 @@ others playing. One wallpaper can also stretch across several screens.
 |---|---|
 | Changing, pausing or clearing one screen leaves the others alone | `screens.test.ts`, `engine.tear.ts` |
 | Screens that show the same wallpaper share it | `screens.test.ts` |
+| A screen with nothing to show is left to other programs, and never black in between | `screens.test.ts` |
+| A daemon without `--screen` takes every screen, and a `show` can name one that comes later | `screens.test.ts` |
 | A screen that was unplugged gets its wallpaper back | `screens.test.ts`, `engine.tear.ts` |
 | One that returns or changes size while paused gets the picture the pause kept, drawn once | `screens.test.ts` |
 | One wallpaper across several screens | `screens.test.ts`, only that other screens leave it alone |

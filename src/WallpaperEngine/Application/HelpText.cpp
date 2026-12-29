@@ -69,8 +69,9 @@ const char* engineHelpText () {
                                         engine; the engine will not start if another engine already
                                         holds the socket.
   --daemon                              Starts with no wallpaper and waits for a show command on the
-                                        socket (name each screen with --screen, no --wallpaper); it
-                                        also turns on --listen, releases the screens while an app is
+                                        socket, on the screens named with --screen, or on Wayland on
+                                        every one that is plugged in without any. It also turns on
+                                        --listen, releases the screens while an app is
                                         fullscreen (on the Wayland desktop; elsewhere it pauses),
                                         and saves its state to restore on the next start.
   --screenshot <file>                   Saves one screenshot of the wallpaper to this file once it

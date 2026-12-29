@@ -93,6 +93,8 @@ test("the pointer is where the wallpaper thinks it is", () =>
   showing("scale 1.25", async (engine) => {
     const pointer = await engine.pointer();
     try {
+      // a mouse that already rests where a wallpaper appears is known only once it moves
+      await until("the wallpaper", async () => (await engine.status()).screens[ONE].covered || undefined);
       pointer.move(100.5 / 360, 60.5 / 180);
       await arrives(engine, "pointer", 360, 180, [100, 60]);
       pointer.move(359.5 / 360, 179.5 / 180);
