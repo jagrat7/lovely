@@ -2,7 +2,7 @@
 
 namespace WallpaperEngine::Application {
 const char* engineHelpText () {
-    return R"(Usage: linux-wallpaperengine [options] [wallpaper]
+    return R"(Usage: lovely [options] [wallpaper]
 
   Scene animation features: wraploop, layer-keyframes, animation-events
 

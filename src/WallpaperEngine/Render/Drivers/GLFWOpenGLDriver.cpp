@@ -34,8 +34,8 @@ GLFWOpenGLDriver::GLFWOpenGLDriver (const char* windowTitle, ApplicationContext&
     glfwWindowHint (GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint (GLFW_VISIBLE, GLFW_FALSE);
     // set X11-specific hints
-    glfwWindowHintString (GLFW_X11_CLASS_NAME, "linux-wallpaperengine");
-    glfwWindowHintString (GLFW_X11_INSTANCE_NAME, "linux-wallpaperengine");
+    glfwWindowHintString (GLFW_X11_CLASS_NAME, "lovely");
+    glfwWindowHintString (GLFW_X11_INSTANCE_NAME, "lovely");
 
     // for forced window mode, we can set some hints that'll help position the window
     if (context.settings.render.mode == Application::ApplicationContext::EXPLICIT_WINDOW) {

@@ -10,7 +10,7 @@ import { Engine, SCREENS, type ScreenName, until } from "./engine.ts";
 // approved picture in pictures/. LOVELY_APPROVE=1 saves what the engine draws now as the approved pictures.
 
 const HERE = import.meta.dir;
-const ENGINE = resolve(process.env.LOVELY_ENGINE ?? join(HERE, "../../build/output/linux-wallpaperengine"));
+const ENGINE = resolve(process.env.LOVELY_ENGINE ?? join(HERE, "../../build/output/lovely"));
 const MESA = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
 const WIDTH = 320;
 const HEIGHT = 180;

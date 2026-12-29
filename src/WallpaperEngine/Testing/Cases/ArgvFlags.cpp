@@ -58,7 +58,7 @@ struct EnvGuard {
 
 void loadArgv (const std::vector<std::string>& extra) {
     std::vector<std::string> arguments
-	= { "linux-wallpaperengine", "--daemon", "--assets-dir", std::filesystem::temp_directory_path ().string () };
+	= { "lovely", "--daemon", "--assets-dir", std::filesystem::temp_directory_path ().string () };
     arguments.insert (arguments.end (), extra.begin (), extra.end ());
 
     std::vector<char*> argv;
@@ -102,7 +102,7 @@ template <typename T> void checkArgvRow (const ArgvRow<T>& row) {
 using Settings = decltype (ApplicationContext::settings);
 
 Settings parseArgv (const std::vector<std::string>& extra) {
-    std::vector<std::string> arguments = { "linux-wallpaperengine" };
+    std::vector<std::string> arguments = { "lovely" };
     arguments.insert (arguments.end (), extra.begin (), extra.end ());
 
     std::vector<char*> argv;
@@ -175,7 +175,7 @@ TEST_CASE ("a refused engine settings value stops the launch, naming the flag an
 	CAPTURE (flag, text);
 	const std::string message = refusal ({ flag, text });
 	CHECK_THAT (message, StartsWith (flag + " "));
-	CHECK_THAT (message, EndsWith (". Use linux-wallpaperengine --help for more information"));
+	CHECK_THAT (message, EndsWith (". Use lovely --help for more information"));
     }
 }
 
@@ -343,16 +343,16 @@ TEST_CASE (
 
     const std::string message = refusal ({ "--fullscreen", "stop", "--no-fullscreen-pause" });
     CHECK_THAT (message, StartsWith ("--fullscreen and --no-fullscreen-pause cannot be used together"));
-    CHECK_THAT (message, EndsWith (". Use linux-wallpaperengine --help for more information"));
+    CHECK_THAT (message, EndsWith (". Use lovely --help for more information"));
 
     CHECK (
 	refusal ({ "--fullscreen" })
-	== "--fullscreen takes keep, pause or stop; got an empty value. Use linux-wallpaperengine --help for more "
+	== "--fullscreen takes keep, pause or stop; got an empty value. Use lovely --help for more "
 	   "information"
     );
     CHECK (
 	refusal ({ "--no-fullscreen-pause", "--fullscreen" })
-	== "--fullscreen takes keep, pause or stop; got an empty value. Use linux-wallpaperengine --help for more "
+	== "--fullscreen takes keep, pause or stop; got an empty value. Use lovely --help for more "
 	   "information"
     );
 }
@@ -391,7 +391,7 @@ TEST_CASE ("--debug sets or clears a debugging variable while the arguments are 
 TEST_CASE ("--debug with an unknown switch stops the launch, pointing at --help-debug and --help", "[argv]") {
     CHECK (
 	refusal ({ "--debug", "nosuch=on" })
-	== "unknown debugging switch nosuch; --help-debug lists them. Use linux-wallpaperengine --help for more "
+	== "unknown debugging switch nosuch; --help-debug lists them. Use lovely --help for more "
 	   "information"
     );
 }

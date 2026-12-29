@@ -103,8 +103,8 @@ echo "== step 4/4: installing the engine to ~/.local =="
 # ($ORIGIN), so the install keeps working after the build directory is gone
 mkdir -p "$ENGINE_HOME" "$HOME/.local/bin"
 cmake --install build --prefix "$ENGINE_HOME" --component lwe
-ln -sf "$ENGINE_HOME/linux-wallpaperengine" "$HOME/.local/bin/linux-wallpaperengine"
-ln -sf "$ENGINE_HOME/linux-wallpaperengine" "$HOME/.local/bin/lwe"
+ln -sf "$ENGINE_HOME/lovely" "$HOME/.local/bin/lovely"
+ln -sf "$ENGINE_HOME/lovely" "$HOME/.local/bin/lwe"
 ln -sf "$ENGINE_HOME/lwe-web-service" "$HOME/.local/bin/lwe-web-service"
 
 if [ ! -f "$ENGINE_HOME/lwe_bc7enc" ]; then
@@ -120,6 +120,6 @@ case ":$PATH:" in
 esac
 
 echo
-echo "Done. Run the engine with: linux-wallpaperengine --help"
+echo "Done. Run the engine with: lovely --help"
 echo "Wallpapers need Wallpaper Engine's assets from a Steam install of"
 echo "Wallpaper Engine."

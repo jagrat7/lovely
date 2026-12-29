@@ -1,5 +1,5 @@
-pkgname=linux-wallpaperengine-git
-_pkgname=linux-wallpaperengine
+pkgname=lovely-git
+_pkgname=lovely
 pkgver=r1009.f5d93e8b
 pkgrel=1
 pkgdesc="Lovely, a Wallpaper Engine renderer for Linux"
