@@ -1,6 +1,7 @@
 #include "ScriptTimers.h"
 #include "ScriptEngine.h"
 
+#include <optional>
 #include <ranges>
 #include <vector>
 
@@ -97,6 +98,10 @@ bool ScriptTimers::runTimerCallback (JSValueConst callback, const bool report, c
 	}
 	context = owner.c_str ();
     }
+    std::optional<ScriptEngine::Run> run;
+    if (m_engine != nullptr) {
+	run.emplace (*m_engine);
+    }
     const JSValue result = JS_Call (this->m_context, callback, JS_NULL, 0, nullptr);
     const bool threw = JS_IsException (result);
 
@@ -110,6 +115,9 @@ bool ScriptTimers::runTimerCallback (JSValueConst callback, const bool report, c
     }
 
     JS_FreeValue (this->m_context, result);
+    if (m_engine != nullptr) {
+	m_engine->runJobs ();
+    }
 
     return threw;
 }

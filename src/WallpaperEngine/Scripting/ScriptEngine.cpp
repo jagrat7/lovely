@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 #include <iterator>
 #include <ranges>
 #include <string_view>
@@ -57,7 +58,41 @@ double numberField (JSContext* ctx, JSValueConst object, const char* name, const
     return number;
 }
 
+/** Not the time on the clock, which goes on while the computer sleeps or is busy with something else */
+std::chrono::nanoseconds processorTime () {
+    timespec time = {};
+    clock_gettime (CLOCK_THREAD_CPUTIME_ID, &time);
+    return std::chrono::seconds (time.tv_sec) + std::chrono::nanoseconds (time.tv_nsec);
+}
+
 } // namespace
+
+ScriptEngine::Run::~Run () {
+    this->m_engine.m_run = this->m_outer;
+    if (this->m_start.has_value () && this->m_outer != nullptr && this->m_outer->m_start.has_value ()) {
+	*this->m_outer->m_start += processorTime () - *this->m_start;
+    }
+}
+
+int ScriptEngine::interrupt (JSRuntime*, void* engine) {
+    auto& self = *static_cast<ScriptEngine*> (engine);
+    if (self.m_run == nullptr) {
+	return 0;
+    }
+    const auto now = processorTime ();
+    if (now - self.m_run->m_start.value_or (now) <= self.m_allowed) {
+	self.m_run->m_start = self.m_run->m_start.value_or (now);
+	return 0;
+    }
+    if (auto* script = self.m_runningModule; script != nullptr && !script->stopped) {
+	sLog.error ("Script '", script->key, "' ran for too long without ending, so it is off from now on");
+	script->stopped = true;
+	script->updates = false;
+	script->cursorEvents = false;
+	self.m_allowed = std::max<std::chrono::nanoseconds> (self.m_allowed / 2, std::chrono::milliseconds (125));
+    }
+    return 1;
+}
 
 void ScriptEngine::logException (JSContext* ctx, const char* context) {
     JSValue exc = JS_GetException (ctx);
@@ -201,6 +236,8 @@ ScriptEngine::ScriptEngine (Render::Wallpapers::CScene& scene, Media::MediaSourc
 	sLog.exception ("ScriptEngine: Failed to create JS runtime");
     }
 
+    JS_SetInterruptHandler (this->m_runtime, interrupt, this);
+
     // debug leaks on termination
     JS_SetDumpFlags (this->m_runtime, JS_DUMP_LEAKS);
 
@@ -301,7 +338,7 @@ void ScriptEngine::activate (LoadedModule& script) {
 
 bool ScriptEngine::activate (const std::string& key) {
     auto* script = this->find (key);
-    if (script == nullptr) {
+    if (script == nullptr || script->stopped) {
 	return false;
     }
     this->activate (*script);
@@ -309,8 +346,9 @@ bool ScriptEngine::activate (const std::string& key) {
 }
 
 JSValue ScriptEngine::call (LoadedModule& script, const char* name, std::vector<JSValue> arguments) {
+    const Run run (*this);
     JSValue result = JS_UNDEFINED;
-    if (!JS_IsUndefined (script.module)) {
+    if (!JS_IsUndefined (script.module) && !script.stopped) {
 	JSValue function = JS_GetPropertyStr (this->m_context, script.module, name);
 	if (JS_IsFunction (this->m_context, function)) {
 	    this->activate (script);
@@ -325,6 +363,10 @@ JSValue ScriptEngine::call (LoadedModule& script, const char* name, std::vector<
 		} else {
 		    JS_FreeValue (this->m_context, JS_GetException (this->m_context));
 		}
+	    }
+	    // Now, while it is known whose they are. Not in the middle of another script, though.
+	    if (run.m_outer == nullptr) {
+		this->runJobs ();
 	    }
 	}
 	JS_FreeValue (this->m_context, function);
@@ -353,6 +395,7 @@ void ScriptEngine::callWithValue (LoadedModule& script, const char* name, const 
     arguments.push_back (this->dynamicToJs (seen));
 
     JSValue result = this->call (script, name, std::move (arguments));
+    const Run run (*this); // reading what it returned may run the script too
     ScopeGuard guard ([this, result] { JS_FreeValue (this->m_context, result); });
     if (JS_IsException (result) || JS_IsUndefined (result) || JS_IsNull (result)) {
 	return;
@@ -372,6 +415,7 @@ void ScriptEngine::callWithValue (LoadedModule& script, const char* name, const 
 }
 
 void ScriptEngine::callApi (const char* name, std::vector<JSValue> arguments) {
+    const Run run (*this);
     if (JS_IsObject (this->m_api)) {
 	JSValue function = JS_GetPropertyStr (this->m_context, this->m_api, name);
 	JSValue result
@@ -388,6 +432,7 @@ void ScriptEngine::callApi (const char* name, std::vector<JSValue> arguments) {
 }
 
 void ScriptEngine::runJobs () {
+    const Run run (*this);
     // Bounded, as a script may queue a job from every job
     for (int pending = 0; pending < 64; pending++) {
 	JSContext* context = nullptr;
@@ -425,6 +470,7 @@ void ScriptEngine::queueScript (
 }
 
 void ScriptEngine::load (LoadedModule& script) {
+    const Run run (*this);
     const auto& source = *script.value.getScriptSource ();
     JSValue compiled = JS_Eval (
 	this->m_context, source.c_str (), source.size (), script.key.c_str (),
@@ -464,6 +510,9 @@ void ScriptEngine::load (LoadedModule& script) {
     if (JS_IsException (evaluated)) {
 	sLog.error ("Script module '", script.key, "' failed to evaluate:");
 	logException (this->m_context, script.key.c_str ());
+	return;
+    }
+    if (script.stopped) {
 	return;
     }
     if (JS_PromiseState (this->m_context, evaluated) == JS_PROMISE_REJECTED) {

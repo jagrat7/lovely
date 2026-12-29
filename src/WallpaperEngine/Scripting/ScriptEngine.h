@@ -5,11 +5,13 @@
 #include "InputObject.h"
 #include "LocalStorageObject.h"
 
+#include <chrono>
 #include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "WallpaperEngine/Data/Model/DynamicValue.h"
@@ -51,12 +53,33 @@ public:
 	bool degrees = false;
 	/** A start() has it, so one inside that leaves it alone */
 	bool started = false;
+	/** It ran for too long without ending, and isn't called any more */
+	bool stopped = false;
 	bool reportedTypeError = false;
 	int reportedErrors = 0;
 	bool updates = false;
 	bool cursorEvents = false;
 	bool cursorInside = false;
 	bool cursorPressedInside = false;
+    };
+
+    /**
+     * Something of a script runs while one of these is there. A script that doesn't end is stopped, as nothing is
+     * drawn meanwhile. A run inside another, such as the script of a layer that a script makes, has its own time.
+     */
+    class Run {
+    public:
+	explicit Run (ScriptEngine& engine) : m_engine (engine), m_outer (std::exchange (engine.m_run, this)) { }
+	~Run ();
+	Run (const Run&) = delete;
+	Run& operator= (const Run&) = delete;
+
+    private:
+	friend class ScriptEngine;
+	ScriptEngine& m_engine;
+	Run* m_outer;
+	/** This thread's processor time when QuickJS first asked, which it doesn't for short runs */
+	std::optional<std::chrono::nanoseconds> m_start;
     };
 
     ScriptEngine (Render::Wallpapers::CScene& scene, Media::MediaSource& mediaSource);
@@ -117,7 +140,10 @@ public:
     /** Whether a script may open a user's shortcut now: once per click, and only while handling it */
     bool takeShortcut ();
 
-    /** Makes a script the running one, with its layer as `thisLayer`. False when it is gone. */
+    /** Runs what scripts left for later, such as the rest of an async function. */
+    void runJobs ();
+
+    /** Makes a script the running one, with its layer as `thisLayer`. False when it is gone or was stopped. */
     bool activate (const std::string& key);
     [[nodiscard]] bool hasScript (const std::string& key) const { return this->find (key) != nullptr; }
 
@@ -137,7 +163,8 @@ private:
     /** Calls a function that gets the property's value and may return a new one */
     void callWithValue (LoadedModule& script, const char* name, std::optional<JSValue> event = std::nullopt);
     void callApi (const char* name, std::vector<JSValue> arguments);
-    void runJobs ();
+    /** QuickJS asks this now and then while a script runs. Whether to stop it. */
+    static int interrupt (JSRuntime* runtime, void* engine);
 
     /** Runs over the scripts by place, as one may add layers with scripts of their own */
     void eachScript (const std::function<void (LoadedModule&)>& run);
@@ -174,6 +201,9 @@ private:
 
     std::vector<std::unique_ptr<LoadedModule>> m_scripts = {};
     LoadedModule* m_runningModule = nullptr;
+    Run* m_run = nullptr;
+    /** Processor time a script gets for one run. Halved for each one stopped, as many layers may have the same. */
+    std::chrono::nanoseconds m_allowed = std::chrono::seconds (2);
     /** Animation layers that ended while the frame was drawn, when scripts can't change layers */
     std::vector<std::pair<int, int>> m_ended = {};
     std::vector<std::pair<int, AnimationEvent>> m_animationEvents = {};
