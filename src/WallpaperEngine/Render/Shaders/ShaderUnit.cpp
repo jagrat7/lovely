@@ -149,6 +149,33 @@ bool declaresInterface (const std::string& source, const std::string_view word) 
 
     return false;
 }
+
+// Wallpaper Engine passes over an #endif that closes nothing, which the popular Simple Audio Bars effect has. glslang
+// refuses the shader for it, so it becomes a comment.
+void commentStrayEndifs (std::string& source) {
+    size_t depth = 0;
+
+    for (size_t line = 0; line < source.size ();) {
+	const size_t hash = source.find_first_not_of (" \t", line);
+
+	if (hash != std::string::npos && source[hash] == '#') {
+	    const size_t word = source.find_first_not_of (" \t", hash + 1);
+
+	    if (word != std::string::npos && source.compare (word, 2, "if") == 0) {
+		depth++;
+	    } else if (word != std::string::npos && source.compare (word, 5, "endif") == 0) {
+		if (depth > 0) {
+		    depth--;
+		} else {
+		    source.insert (hash, "//");
+		}
+	    }
+	}
+
+	const size_t end = source.find ('\n', line);
+	line = end == std::string::npos ? source.size () : end + 1;
+    }
+}
 } // namespace
 
 ShaderUnit::ShaderUnit (
@@ -169,6 +196,7 @@ void ShaderUnit::preprocess () {
     this->m_preprocessed = this->m_content;
     this->m_includes = "";
 
+    commentStrayEndifs (this->m_preprocessed);
     this->preprocessIncludes ();
     this->preprocessRequires ();
     this->preprocessVariables ();
