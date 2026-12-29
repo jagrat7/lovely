@@ -1,6 +1,6 @@
 # Running Lovely from the command line
 
-`linux-wallpaperengine --help` lists every option with its values and default. This page
+`lovely --help` lists every option with its values and default. This page
 covers the common ones, and the rules that don't fit there.
 
 ## Show a wallpaper
@@ -9,7 +9,7 @@ A wallpaper is a Steam Workshop number, a folder, a picture or video file, or a 
 Name a screen, then its wallpaper:
 
 ```
-linux-wallpaperengine --screen DP-1 --wallpaper 2317494988
+lovely --screen DP-1 --wallpaper 2317494988
 ```
 
 Your desktop names the screens. `hyprctl monitors`, `swaymsg -t get_outputs` or, on X11,
@@ -17,15 +17,15 @@ Your desktop names the screens. `hyprctl monitors`, `swaymsg -t get_outputs` or,
 
 | To do this | Run |
 |---|---|
-| Try a wallpaper in a window | `linux-wallpaperengine 2317494988` |
-| Show a photo | `linux-wallpaperengine --screen DP-1 --wallpaper ~/Pictures/photo.jpg` |
-| Show a plain color | `linux-wallpaperengine --screen DP-1 --wallpaper "#1e2a3b"` |
+| Try a wallpaper in a window | `lovely 2317494988` |
+| Show a photo | `lovely --screen DP-1 --wallpaper ~/Pictures/photo.jpg` |
+| Show a plain color | `lovely --screen DP-1 --wallpaper "#1e2a3b"` |
 | Show all of a picture, with black around it | add `--scaling fit --padding-color "#000000"` after the wallpaper |
-| Use a different wallpaper on each screen | `linux-wallpaperengine --screen DP-1 --wallpaper 2317494988 --screen HDMI-A-1 --wallpaper 1108150151` |
-| Stretch one wallpaper across two screens | `linux-wallpaperengine --span DP-1,HDMI-A-1 --wallpaper 2317494988` |
-| Wait for commands from another program | `linux-wallpaperengine --daemon` |
-| See which settings a wallpaper has | `linux-wallpaperengine --list-properties 2317494988` |
-| Print the version alone and exit | `linux-wallpaperengine --version` |
+| Use a different wallpaper on each screen | `lovely --screen DP-1 --wallpaper 2317494988 --screen HDMI-A-1 --wallpaper 1108150151` |
+| Stretch one wallpaper across two screens | `lovely --span DP-1,HDMI-A-1 --wallpaper 2317494988` |
+| Wait for commands from another program | `lovely --daemon` |
+| See which settings a wallpaper has | `lovely --list-properties 2317494988` |
+| Print the version alone and exit | `lovely --version` |
 
 Files can be JPG, PNG, BMP, GIF, WebP, AVIF, JPEG XL, SVG or video. On a Wayland desktop a
 still picture or a color is drawn without the graphics card.
@@ -41,7 +41,7 @@ it showed. See [Controlling it while it runs](control-socket.md).
 Save one picture and exit:
 
 ```
-linux-wallpaperengine --headless --window 0x0x1280x720 --screenshot picture.png 2317494988
+lovely --headless --window 0x0x1280x720 --screenshot picture.png 2317494988
 ```
 
 `--frame-stream <file>` keeps drawing at the `--fps` rate and writes every frame to
@@ -73,7 +73,7 @@ code 3. The engine must have been started with `--daemon` or `--listen`.
 The release does not make this link. To add it:
 
 ```
-ln -s ~/.local/lib/linux-wallpaperengine/linux-wallpaperengine ~/.local/bin/lwe
+ln -s ~/.local/lib/lovely/lovely ~/.local/bin/lwe
 ```
 
 ## Settings
@@ -124,7 +124,7 @@ Good to know:
   such as -1; write a path that starts with a dash as `./-name`.
 
 ```
-linux-wallpaperengine --screen DP-1 --wallpaper 2317494988 --resclamp 0 --texturedetail full --speed 0.5 --color "1.1 1 1.2 15" --watchdog 10m
+lovely --screen DP-1 --wallpaper 2317494988 --resclamp 0 --texturedetail full --speed 0.5 --color "1.1 1 1.2 15" --watchdog 10m
 ```
 
 A wallpaper that looks soft is often the `--resclamp` limit; see
@@ -184,7 +184,7 @@ as it does with `--daemon`; `--no-automute` turns this off.
 
 The engine also has about eighty debugging switches for diagnosing problems.
 They are unsupported and can change or disappear in any release.
-`linux-wallpaperengine --help-debug` lists them, and `--debug switch=value` sets
+`lovely --help-debug` lists them, and `--debug switch=value` sets
 one, for example `--debug audit=on`. Each name is an alias for an engine
 variable, which still works.
 

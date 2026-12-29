@@ -1,8 +1,5 @@
 # Installing and removing Lovely
 
-Lovely's program is called `linux-wallpaperengine`, because that is the name
-[WallpaperX](https://github.com/jagrat7/linux-wallpaper-engine) looks for.
-
 ## What you need
 
 - A 64-bit Intel or AMD computer (x86-64). Nothing else is supported.
@@ -16,29 +13,29 @@ Lovely's program is called `linux-wallpaperengine`, because that is the name
 
 ## With WallpaperX
 
-WallpaperX installs Lovely for you. Open Settings → Providers and press Install next
-to Steam Wallpaper Engine, or apply a wallpaper and press Install in the dialog. It
-downloads the latest release into its own folder, with no password and no package
-manager. It then runs that copy ahead of any other `linux-wallpaperengine` on your
-PATH, so most people never install Lovely by hand.
+[WallpaperX](https://github.com/jagrat7/linux-wallpaper-engine) installs Lovely for
+you. Open Settings → Providers and press Install next to Steam Wallpaper Engine, or
+apply a wallpaper and press Install in the dialog. It downloads the latest release into
+its own folder, with no password and no package manager. It then runs that copy ahead of
+any other copy on your PATH, so most people never install Lovely by hand.
 
 ## From a release
 
-Download `linux-wallpaperengine-<version>-linux-x86_64.tar.gz` from the
+Download `lovely-<version>-linux-x86_64.tar.gz` from the
 [latest release](https://github.com/jagrat7/lovely/releases/latest). The `.sha256`
 file beside it lets you check the download:
 
 ```
-sha256sum -c linux-wallpaperengine-*-linux-x86_64.tar.gz.sha256
+sha256sum -c lovely-*-linux-x86_64.tar.gz.sha256
 ```
 
 Then unpack it and link it into your PATH:
 
 ```
-mkdir -p ~/.local/lib/linux-wallpaperengine ~/.local/bin
-tar -xzf linux-wallpaperengine-*-linux-x86_64.tar.gz -C ~/.local/lib/linux-wallpaperengine --strip-components=1
-ln -s ~/.local/lib/linux-wallpaperengine/linux-wallpaperengine ~/.local/bin/linux-wallpaperengine
-linux-wallpaperengine --help
+mkdir -p ~/.local/lib/lovely ~/.local/bin
+tar -xzf lovely-*-linux-x86_64.tar.gz -C ~/.local/lib/lovely --strip-components=1
+ln -s ~/.local/lib/lovely/lovely ~/.local/bin/lovely
+lovely --help
 ```
 
 You can unpack it anywhere. The libraries it needs are inside, apart from the
@@ -67,11 +64,11 @@ On other distributions, use the release or [build it by hand](building.md).
 **A release you unpacked** goes with its folder and link:
 
 ```
-rm -rf ~/.local/lib/linux-wallpaperengine ~/.local/bin/linux-wallpaperengine
+rm -rf ~/.local/lib/lovely ~/.local/bin/lovely
 ```
 
-**The copy WallpaperX downloaded** is in
-`~/.config/Linux Wallpaper Engine/backends/linux-wallpaperengine/`. Removing the app's
+**The copy WallpaperX downloaded** is in the `backends` folder of
+`~/.config/Linux Wallpaper Engine/`. Removing the app's
 data removes it.
 
 **A build from `install.sh`** is under your home folder. If you set the engine up as a
@@ -85,7 +82,7 @@ rm -f ~/.config/systemd/user/lwe-engine.service
 Then remove the program:
 
 ```
-rm -f ~/.local/bin/linux-wallpaperengine ~/.local/bin/lwe ~/.local/bin/lwe-web-service
+rm -f ~/.local/bin/lovely ~/.local/bin/lwe ~/.local/bin/lwe-web-service
 rm -f ~/.local/bin/lwe_bc7enc
 rm -rf ~/.local/lib/lwe-engine
 ```

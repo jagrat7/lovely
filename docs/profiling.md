@@ -12,7 +12,7 @@ export HOME=$LAB XDG_RUNTIME_DIR=$LAB/run XDG_DATA_HOME=$LAB/data XDG_SESSION_TY
 unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME DBUS_SESSION_BUS_ADDRESS DISPLAY WAYLAND_DISPLAY SWAYSOCK
 echo 'output HEADLESS-1 resolution 1920x1080' > $LAB/sway.conf
 WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 sway --unsupported-gpu -c $LAB/sway.conf 2>$LAB/sway.log &
-export WAYLAND_DISPLAY=wayland-1 ENGINE=$PWD/build/dev/output/linux-wallpaperengine
+export WAYLAND_DISPLAY=wayland-1 ENGINE=$PWD/build/dev/output/lovely
 run() { "$@" $ENGINE --daemon --screen-root HEADLESS-1 --assets-dir $LAB/assets --fps 30; }
 ask() { { echo "{\"id\":1,\"cmd\":\"$1\",\"args\":${2:-{\}}}"; sleep 3; } | socat - UNIX-CONNECT:$LAB/run/lwe/engine.sock; }
 ```
@@ -52,13 +52,13 @@ The zones are in the code but are empty unless the build asks for them. The clie
 engine and the tools that read it have to be the same version, v0.13.1:
 
 ```
-cmake --preset dev -B build/tracy -G Ninja -DLOVELY_TRACY=ON && ninja -C build/tracy linux-wallpaperengine
+cmake --preset dev -B build/tracy -G Ninja -DLOVELY_TRACY=ON && ninja -C build/tracy lovely
 git clone -b v0.13.1 --depth 1 https://github.com/wolfpld/tracy.git build/tracy-tools
 for tool in capture csvexport; do
     cmake -S build/tracy-tools/$tool -B build/tracy-tools/$tool/build -G Ninja -DCMAKE_BUILD_TYPE=Release
     ninja -C build/tracy-tools/$tool/build
 done
-ENGINE=$PWD/build/tracy/output/linux-wallpaperengine
+ENGINE=$PWD/build/tracy/output/lovely
 run env &
 ask show '{"id":"layers"}'
 build/tracy-tools/capture/build/tracy-capture -a 127.0.0.1 -s 8 -f -o $LAB/frames.tracy

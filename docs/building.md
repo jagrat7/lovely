@@ -28,7 +28,7 @@ cmake --preset release
 cmake --build --preset release -j$(nproc)
 ```
 
-The program lands in `build/output/linux-wallpaperengine`. The first command downloads
+The program lands in `build/output/lovely`. The first command downloads
 CEF, the browser that draws web wallpapers. It is a large download, once per build
 folder.
 
