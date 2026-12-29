@@ -4,12 +4,14 @@
 #include "WallpaperEngine/Data/Parsers/PictureParser.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
 #include <fstream>
 #include <span>
 #include <stdexcept>
+#include <stop_token>
 #include <string_view>
 
 extern "C" {
@@ -725,3 +727,40 @@ double FFmpegPicture::frameTime () const {
 }
 
 extern "C" PictureDecoder* lweCreatePictureDecoder () { return new FFmpegPicture (); }
+
+extern "C" void lweFetch (const std::string& url, const std::filesystem::path& to, const std::stop_token& stop) {
+    // more than any cover, less than what would fill a disk
+    constexpr size_t MOST = 16 * 1024 * 1024;
+    const AVIOInterruptCB interrupt {
+	.callback = [] (void* token) { return static_cast<const std::stop_token*> (token)->stop_requested () ? 1 : 0; },
+	.opaque = const_cast<std::stop_token*> (&stop)
+    };
+    AVDictionary* options = nullptr;
+    av_dict_set (&options, "rw_timeout", "10000000", 0);
+    av_dict_set (&options, "protocol_whitelist", "http,https,httpproxy,tls,tcp,crypto,data", 0);
+    AVIOContext* source = nullptr;
+    const int error = avio_open2 (&source, url.c_str (), AVIO_FLAG_READ, &interrupt, &options);
+    av_dict_free (&options);
+
+    if (error < 0) {
+	char reason[AV_ERROR_MAX_STRING_SIZE] = {};
+	av_strerror (error, reason, sizeof (reason));
+	throw std::runtime_error (reason);
+    }
+
+    std::ofstream file (to, std::ios::binary | std::ios::trunc);
+    std::array<unsigned char, 32768> part {};
+    size_t size = 0;
+    int length = 0;
+
+    while (size < MOST && (length = avio_read (source, part.data (), part.size ())) > 0) {
+	file.write (reinterpret_cast<const char*> (part.data ()), length);
+	size += static_cast<size_t> (length);
+    }
+
+    avio_closep (&source);
+
+    if (!file.flush () || size == 0 || length > 0) {
+	throw std::runtime_error ("it did not arrive whole");
+    }
+}

@@ -34,7 +34,6 @@
 #include "WallpaperEngine/WebBrowser/CEF/SchemeName.h"
 
 #include "WallpaperEngine/Debugging/CallStack.h"
-#include "WallpaperEngine/FileSystem/Adapters/MediaCover.h"
 #include "WallpaperEngine/Media/DBusMediaSource.h"
 #include <cerrno>
 #include <csignal>
@@ -161,9 +160,7 @@ void WallpaperApplication::initializeSubsystems () {
 }
 
 AssetLocatorUniquePtr WallpaperApplication::setupAssetLocator (const std::string& bg) const {
-    return WallpaperEngine::Assets::setupAssetLocator (
-	bg, this->m_context.settings.general.assets, *this->m_mediaSource
-    );
+    return WallpaperEngine::Assets::setupAssetLocator (bg, this->m_context.settings.general.assets);
 }
 
 Screens::Loader WallpaperApplication::loader () {

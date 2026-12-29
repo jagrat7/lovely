@@ -10,7 +10,7 @@ MediaSource::MediaSource (std::chrono::milliseconds updateInterval) :
 							 .playbackState = PlaybackState::Stopped,
 							 .title = "",
 							 .artist = "",
-							 .url = std::nullopt,
+							 .cover = nullptr,
 							 .duration = 0.0f,
 							 .position = 0.0f,
 							 .available = false,

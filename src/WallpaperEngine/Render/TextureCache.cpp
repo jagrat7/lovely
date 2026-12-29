@@ -37,7 +37,8 @@ TextureCache::TextureCache (RenderContext& context) : Helpers::ContextAware (con
 #endif
 
     // load the latest texture (if available)
-    this->m_currentThumbnail->load ();
+    this->m_cover = this->getContext ().getMediaSource ().getMediaInfo ().cover;
+    this->m_currentThumbnail->load (this->m_cover.get ());
 
     // add these to the cache and return the right one
     this->m_textureCache.insert_or_assign ({ nullptr, "$mediaThumbnail" }, this->m_currentThumbnail);
@@ -45,13 +46,12 @@ TextureCache::TextureCache (RenderContext& context) : Helpers::ContextAware (con
 
     this->m_mediaCallback = this->getContext ().getMediaSource ().addAlbumArtListener (
 	[this] (const Media::MediaSource::MediaInfo& data) {
-	    if (this->m_currentThumbnail->isReady ()) {
-		// copy over pixel data and setup the new texture with the new data
-		this->m_previousThumbnail->copyContents (*this->m_currentThumbnail);
+	    if (this->m_cover != nullptr) {
+		this->m_previousThumbnail->load (this->m_cover.get ());
 	    }
 
-	    // load the next image
-	    this->m_currentThumbnail->load ();
+	    this->m_cover = data.cover;
+	    this->m_currentThumbnail->load (this->m_cover.get ());
 	}
     );
 }

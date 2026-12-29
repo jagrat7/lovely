@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Cover.h"
+
 #include <chrono>
 #include <functional>
 #include <map>
@@ -19,7 +21,9 @@ public:
 	std::string title;
 	std::string artist;
 	std::string album;
-	std::optional<std::string> url;
+	/** The picture of the song, null without one */
+	std::shared_ptr<const Cover> cover;
+	/** Both in whole seconds */
 	double duration;
 	double position;
 	bool available;
@@ -37,7 +41,7 @@ public:
      */
     std::function<void ()> addMetadataListener (std::function<void (const MediaInfo&)> listener);
     /**
-     * @param listener The callback to call when media info changes
+     * @param listener The callback to call when the cover changes
      *
      * @return A function that can be called to remove the listener
      */

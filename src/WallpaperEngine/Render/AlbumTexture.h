@@ -2,7 +2,7 @@
 
 #include "Helpers/ContextAware.h"
 #include "TextureProvider.h"
-#include "WallpaperEngine/Media/MediaSource.h"
+#include "WallpaperEngine/Media/Cover.h"
 
 namespace WallpaperEngine::Render {
 class AlbumTexture : public TextureProvider, public Helpers::ContextAware {
@@ -29,8 +29,8 @@ public:
     void decrementUsageCount () const override;
     void update () const override;
 
-    void copyContents (const TextureProvider& other) const noexcept;
-    void load () const;
+    /** Shows a cover, or null for none */
+    void load (const Media::Cover* cover) const;
     bool isReady () const override;
 
 private:

@@ -52,10 +52,6 @@ public:
      */
     VirtualAdapter& getVFS () const;
 
-    /**
-     * @param factory The factory to register for this container
-     */
-    void registerAdapterFactory (FactoryUniquePtr factory);
 
 private:
     /**

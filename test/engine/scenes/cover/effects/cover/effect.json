@@ -1,0 +1,8 @@
+{
+  "name": "cover",
+  "passes": [
+    {
+      "material": "materials/cover.json"
+    }
+  ]
+}

@@ -421,8 +421,6 @@ set(COMMON_SOURCES
     src/WallpaperEngine/FileSystem/Adapters/Package.h
     src/WallpaperEngine/FileSystem/Adapters/Virtual.cpp
     src/WallpaperEngine/FileSystem/Adapters/Virtual.h
-    src/WallpaperEngine/FileSystem/Adapters/MediaCover.h
-    src/WallpaperEngine/FileSystem/Adapters/MediaCover.cpp
 
     src/WallpaperEngine/Audio/Drivers/Recorders/PulseAudioPlaybackRecorder.cpp
     src/WallpaperEngine/Audio/Drivers/Recorders/PulseAudioPlaybackRecorder.h
@@ -452,6 +450,10 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Input/Drivers/GLFWMouseInput.cpp
     src/WallpaperEngine/Input/Drivers/GLFWMouseInput.h
 
+    src/WallpaperEngine/Media/Cover.h
+    src/WallpaperEngine/Media/Cover.cpp
+    src/WallpaperEngine/Media/CoverColors.h
+    src/WallpaperEngine/Media/CoverColors.cpp
     src/WallpaperEngine/Media/MediaSource.h
     src/WallpaperEngine/Media/MediaSource.cpp
     src/WallpaperEngine/Media/DBusMediaSource.h
@@ -702,6 +704,8 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/WebHelperStartupCost.cpp
         src/WallpaperEngine/Testing/Cases/PropertyParser.cpp
         src/WallpaperEngine/Testing/Cases/AnimationEvents.cpp
+        src/WallpaperEngine/Testing/Cases/Cover.cpp
+        src/WallpaperEngine/Testing/Cases/CoverColors.cpp
         src/WallpaperEngine/Testing/Cases/CurlNoise.cpp
         src/WallpaperEngine/Testing/Cases/Fonts.cpp
         src/WallpaperEngine/Testing/Cases/CssHexColors.cpp

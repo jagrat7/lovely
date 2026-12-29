@@ -1,30 +1,8 @@
 #include "AlbumTexture.h"
 
 #include "RenderContext.h"
-#include "WallpaperEngine/Assets/AssetLoadException.h"
-#include "WallpaperEngine/Data/Utils/ScopeGuard.h"
-#include "WallpaperEngine/Media/MediaSource.h"
-#include "stb_image.h"
 
 using namespace WallpaperEngine::Render;
-
-int albumtexture_read (void* user, char* data, int size) {
-    auto* stream = static_cast<ReadStream*> (user);
-
-    stream->read (data, size);
-
-    return stream->gcount ();
-}
-
-void albumtexture_skip (void* user, int n) {
-    auto* stream = static_cast<ReadStream*> (user);
-    stream->seekg (n, std::ios::cur);
-}
-
-int albumtexture_eof (void* user) { return static_cast<ReadStream*> (user)->eof (); }
-
-stbi_io_callbacks album_texture_callbacks
-    = { .read = albumtexture_read, .skip = albumtexture_skip, .eof = albumtexture_eof };
 
 AlbumTexture::AlbumTexture (RenderContext& context) : Helpers::ContextAware (context) {
     // setup a basic texture with clamping and no mipmaps
@@ -66,72 +44,20 @@ void AlbumTexture::incrementUsageCount () const { }
 void AlbumTexture::decrementUsageCount () const { }
 void AlbumTexture::update () const { }
 
-void AlbumTexture::copyContents (const TextureProvider& other) const noexcept {
-    size_t bufferSize = other.getTextureWidth (0) * other.getTextureHeight (0) * 4;
+void AlbumTexture::load (const Media::Cover* cover) const {
+    // without one the pass shows the texture its author put there instead
+    this->m_width = cover != nullptr ? cover->width : 0;
+    this->m_height = cover != nullptr ? cover->height : 0;
 
-    uint8_t* buffer = new uint8_t[bufferSize];
+    if (cover == nullptr) {
+	return;
+    }
 
-    // Read the source texture with glGetTexImage (GL 1.0), NOT glGetnTexImage (GL 4.5): the
-    // engine's baseline is a 3.3 core context and the GLFW/--window driver does not set
-    // glewExperimental, so the 4.5 pointer is NULL there -> a null-jump SIGSEGV on every MPRIS
-    // album-art update. glGetTexImage always resolves and matches the GLFW driver's own
-    // glReadnPixels->glReadPixels baseline fallback. The album thumbnail is always uncompressed
-    // RGBA8 (getFormat() == ARGB8888; never routed through the BC7 texcache), so a plain
-    // readback is correct and format-agnostic.
-    glBindTexture (GL_TEXTURE_2D, other.getTextureID (0));
-    glGetTexImage (GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, buffer);
-
-    // Upload into another texture
+    this->m_resolution = glm::vec4 (this->m_width, this->m_height, this->m_width, this->m_height);
     glBindTexture (GL_TEXTURE_2D, this->m_textureID);
     glTexImage2D (
-	GL_TEXTURE_2D, 0, GL_RGBA8, other.getTextureWidth (0), other.getTextureHeight (0), 0, GL_RGBA, GL_UNSIGNED_BYTE,
-	buffer
+	GL_TEXTURE_2D, 0, GL_RGBA8, cover->width, cover->height, 0, GL_RGBA, GL_UNSIGNED_BYTE, cover->pixels.data ()
     );
-
-    delete[] buffer;
-
-    // copy over the important metadata
-    this->m_width = other.getTextureWidth (0);
-    this->m_height = other.getTextureHeight (0);
-    this->m_resolution = *other.getResolution ();
-}
-
-void AlbumTexture::load () const {
-    this->m_width = 0;
-    this->m_height = 0;
-
-    for (const auto* loaded : this->getContext ().getApp ().getScreens ().loaded ()) {
-	try {
-	    // try to open the file in any of the asset locators
-	    auto contents = loaded->project->assetLocator->read ("$mediaThumbnail");
-
-	    int width, height, channels;
-
-	    auto* dataptr
-		= stbi_load_from_callbacks (&album_texture_callbacks, contents.get (), &width, &height, &channels, 4);
-
-	    if (dataptr == nullptr) {
-		continue;
-	    }
-
-	    ScopeGuard guard ([dataptr] { stbi_image_free (dataptr); });
-
-	    if (width == 0 || height == 0) {
-		continue;
-	    }
-
-	    this->m_width = width;
-	    this->m_height = height;
-	    this->m_resolution = glm::vec4 (this->m_width, this->m_height, this->m_width, this->m_height);
-
-	    // setup texture contents
-	    glBindTexture (GL_TEXTURE_2D, this->m_textureID);
-	    glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, dataptr);
-	    return;
-	} catch (AssetLoadException&) {
-	    // this is expected if the thumbnail is not available
-	}
-    }
 }
 
 bool AlbumTexture::isReady () const {
