@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include <filesystem>
 #include <string>
+#include <unistd.h>
 #include <vector>
 
 #include "WallpaperEngine/Media/Cover.h"
@@ -27,4 +29,15 @@ TEST_CASE ("a cover is read from an address that is no file", "[media]") {
 TEST_CASE ("a cover that isn't there is none", "[media]") {
     CHECK (loadCover ("file:///nowhere/at%20all.png") == nullptr);
     CHECK (loadCover ("spotify:nonsense") == nullptr);
+}
+
+// Regression: a file of exactly the largest size was refused, as if more of it had been left out
+TEST_CASE ("a download can be as large as the limit and no larger", "[media]") {
+    constexpr size_t MOST = 16 * 1024 * 1024;
+    const auto to = std::filesystem::temp_directory_path () / ("lwe-fetch-" + std::to_string (getpid ()));
+
+    CHECK_NOTHROW (fetch ("data:a/b," + std::string (MOST, 'x'), to, {}));
+    CHECK (std::filesystem::file_size (to) == MOST);
+    CHECK_THROWS (fetch ("data:a/b," + std::string (MOST + 1, 'x'), to, {}));
+    std::filesystem::remove (to);
 }

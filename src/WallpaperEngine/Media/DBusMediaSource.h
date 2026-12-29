@@ -32,8 +32,13 @@ protected:
     void requestMetadata ();
     void collectMetadataReply ();
 
-    /** Loads the picture at an address, or drops the one on show for an empty one */
+    /** Nothing plays until a player answers or announces itself */
+    void forgetSong ();
+    void forgetHangingPlayer ();
+
+    /** Loads the picture at an address, or drops the one on show for an empty one. Never waits */
     void requestCover (const std::string& url);
+    void loadWantedCover ();
     void collectCover ();
 
     std::optional<std::string> m_currentPlayer = std::nullopt;
@@ -48,8 +53,13 @@ protected:
 	/** ended first, as it writes to the two above */
 	std::jthread thread;
     };
+    /** the one load at a time; one that is no longer wanted ends by itself, and the wanted one follows */
     std::unique_ptr<CoverLoad> m_coverLoad;
     std::string m_coverUrl;
+    /** when the first question was asked that the player hasn't answered yet */
+    std::optional<std::chrono::steady_clock::time_point> m_unansweredSince;
+    /** the player hangs, and its song is forgotten */
+    bool m_hangs = false;
     int m_errorsLogged = 0;
 };
 }

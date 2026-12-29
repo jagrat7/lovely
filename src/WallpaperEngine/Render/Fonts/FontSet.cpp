@@ -12,7 +12,13 @@ using namespace WallpaperEngine::Render::Fonts;
 namespace {
 /** Many texts of a scene share a font, and one line about it is enough */
 void sayOnce (const std::string& line) {
+    // a wallpaper can make up any number of names
+    constexpr size_t MOST = 1000;
     static std::set<std::string> said;
+
+    if (said.size () >= MOST) {
+	said.clear ();
+    }
 
     if (said.insert (line).second) {
 	sLog.out (line);
