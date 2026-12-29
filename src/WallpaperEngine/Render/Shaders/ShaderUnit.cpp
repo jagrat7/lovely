@@ -146,7 +146,8 @@ bool declaresInterface (const std::string& source, const std::string_view word) 
 	    }
 
 	    const size_t end = cursor + word.size ();
-	    if (source.compare (cursor, word.size (), word) == 0 && (end == source.size () || !isNameChar (source[end]))) {
+	    if (source.compare (cursor, word.size (), word) == 0
+		&& (end == source.size () || !isNameChar (source[end]))) {
 		return true;
 	    }
 	}
@@ -443,6 +444,26 @@ void ShaderUnit::preprocessVariables () {
 
 static constexpr int MAX_INCLUDE_EXPANSIONS = 32;
 
+/**
+ * A #line directive that carries on where a place in a source is, counted from the last directive before it or from
+ * the unit's own first line
+ */
+static std::string lineMarker (const std::string& source, const size_t place) {
+    static constexpr std::string_view directive = "#line ";
+    int line = 1;
+    std::string file = "0";
+    size_t from = 0;
+
+    if (const size_t marker = source.rfind (directive, place); marker != std::string::npos && marker < place) {
+	std::istringstream numbers (source.substr (marker + directive.size (), 32));
+	numbers >> line >> file;
+	from = std::min (source.find ('\n', marker), place - 1) + 1;
+    }
+
+    line += static_cast<int> (std::count (source.begin () + from, source.begin () + place, '\n'));
+    return "#line " + std::to_string (line) + " " + file + "\n";
+}
+
 static std::optional<std::string> includeName (const std::string& source, size_t start) {
     const size_t lineEnd = source.find ('\n', start);
     const size_t quoteStart = source.find ('"', start);
@@ -523,10 +544,12 @@ std::string ShaderUnit::resolveInclude (const std::string& filename) {
     // and that should not be treated as an error mainly because these could come from
     // commented out content
     try {
+	const std::string source = this->m_assetLocator.includeShader (filename);
+	this->m_includedFiles.push_back (filename);
 	content = "// begin of include from file ";
 	content += filename;
-	content += "\n";
-	content += this->m_assetLocator.includeShader (filename);
+	content += "\n#line 1 " + std::to_string (this->m_includedFiles.size ()) + "\n";
+	content += source;
 	content += "\n// end of included from file ";
 	content += filename;
 	content += "\n";
@@ -558,7 +581,7 @@ void ShaderUnit::expandIncludes (std::string& source) {
 	    sLog.error ("Include of ", *filename, " in shader ", this->m_file, " repeats too often, stopping");
 	    content = "// include of " + *filename + " skipped\n";
 	} else {
-	    content = this->resolveInclude (*filename);
+	    content = this->resolveInclude (*filename) + lineMarker (source, start);
 	}
 
 	// the next round looks from the start of what was put in, for the includes it has itself
@@ -568,6 +591,7 @@ void ShaderUnit::expandIncludes (std::string& source) {
 
 void ShaderUnit::placeIncludesAsWritten () {
     this->m_includesAsWritten = true;
+    this->m_includedFiles.clear ();
     this->m_final.clear ();
 
     for (const auto* parameter : this->m_parameters) {
@@ -629,7 +653,7 @@ void ShaderUnit::preprocessIncludes () {
     }
 
     if (this->m_includesAsWritten) {
-	this->m_preprocessed.insert (0, this->m_includes);
+	this->m_preprocessed.insert (0, this->m_includes + "#line 1 0\n");
 	return;
     }
 
@@ -729,7 +753,9 @@ void ShaderUnit::preprocessIncludes () {
 	latest = std::min (latest, start);
 
 	// finally insert it there, after the newline latest points at
-	this->m_preprocessed.insert (atFileStart ? 0 : latest + 1, this->m_includes + '\n');
+	const size_t place = atFileStart ? 0 : latest + 1;
+	const std::string marker = lineMarker (this->m_preprocessed, place);
+	this->m_preprocessed.insert (place, this->m_includes + '\n' + marker);
 	includesAdded = true;
 	break;
     }
@@ -773,6 +799,7 @@ void ShaderUnit::preprocessRequires () {
 	this->m_preprocessed = this->m_preprocessed.replace (start, 2, "//");
 
 	if (!moduleCode.empty ()) {
+	    moduleCode += "\n" + lineMarker (this->m_preprocessed, start);
 	    // insert the generated code directly into m_preprocessed at the #require location
 	    // (m_includes was already consumed by preprocessIncludes, so appending there would be lost)
 	    this->m_preprocessed.insert (start, moduleCode);
@@ -912,8 +939,8 @@ std::string ShaderUnit::applyLinkedVaryingCompatibility (std::string source) con
     // the vec2 varyings this unit declares: only those can need widening, so the per-name patterns below are built
     // for a name only when it is one
     std::set<std::string> vec2Varyings;
-    for (auto it = std::sregex_iterator (source.begin (), source.end (), vertexVec2Varying); it != std::sregex_iterator ();
-	 ++it) {
+    for (auto it = std::sregex_iterator (source.begin (), source.end (), vertexVec2Varying);
+	 it != std::sregex_iterator (); ++it) {
 	vec2Varyings.insert ((*it)[1].str ());
     }
 
@@ -1276,8 +1303,8 @@ void ShaderUnit::parseParameterConfiguration (
 			const bool enable = (flags & (1u << (20 + thisComponent))) != 0;
 			if (getenv ("LWE_AUDIT") != nullptr) {
 			    sLog.out (
-				"LWE-AUDIT PBRMASKS component ", comboName, " enable=", enable, " slot=", index, " flags=", flags,
-				" shader=", this->m_file
+				"LWE-AUDIT PBRMASKS component ", comboName, " enable=", enable, " slot=", index,
+				" flags=", flags, " shader=", this->m_file
 			    );
 			}
 			if (!enable) {
@@ -1392,6 +1419,7 @@ const std::string& ShaderUnit::compile () {
     }
 
     // this should be the rest of the shader
+    this->m_final += "#line 1 0\n";
     this->m_final += this->applyCompatibility ();
 
     static const char* s_shaderDump = getenv ("LWE_SHADERDUMP_MATCH");
@@ -1432,6 +1460,26 @@ void ShaderUnit::retainActiveParameters (const std::set<std::string>& activeUnif
 	return true;
     });
 }
+std::vector<ShaderUnit::Error> ShaderUnit::locateErrors (const std::string& log) const {
+    static const std::regex located (R"(ERROR: (\d+):(\d+): ([^\n]*))");
+    std::vector<Error> errors;
+
+    for (auto it = std::sregex_iterator (log.begin (), log.end (), located); it != std::sregex_iterator (); ++it) {
+	const size_t file = std::stoul ((*it)[1]);
+	const std::string own = this->m_file + (this->m_type == GLSLContext::UnitType_Vertex ? ".vert" : ".frag");
+
+	if (file <= this->m_includedFiles.size ()) {
+	    errors.push_back (
+		{ .file = "shaders/" + (file == 0 ? own : this->m_includedFiles[file - 1]),
+		  .line = std::stoi ((*it)[2]),
+		  .message = (*it)[3] }
+	    );
+	}
+    }
+
+    return errors;
+}
+
 const TextureMap& ShaderUnit::getTextures () const { return this->m_defaultTextures; }
 
 const std::map<int, glm::vec4>& ShaderUnit::getPaintDefaultColors () const { return this->m_paintDefaultColors; }

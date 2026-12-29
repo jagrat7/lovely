@@ -7,10 +7,10 @@
 #include <utility>
 
 #include "../../TextureProvider.h"
+#include "EngineUniforms.h"
 #include "WallpaperEngine/Data/Model/Material.h"
 #include "WallpaperEngine/Render/CFBO.h"
 #include "WallpaperEngine/Render/FBOProvider.h"
-#include "EngineUniforms.h"
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
 #include "WallpaperEngine/Render/Shaders/Shader.h"
 #include "WallpaperEngine/Render/Shaders/Variables/ShaderVariable.h"
@@ -55,6 +55,17 @@ public:
     );
     void setViewProjectionMatrix (const glm::mat4* viewProjection);
     void setScreenViewProjectionMatrix (const glm::mat4* vp) { this->m_lweScreenVP = vp; }
+    /** Whether this draws a picture whose own material turns lighting or reflection on */
+    [[nodiscard]] bool isLitPicture () const { return this->m_litPicture; }
+    /**
+     * What a lit picture is lit by: g_AltModelMatrix, g_AltNormalModelMatrix and g_AltViewProjectionMatrix place its
+     * vertices in the scene while g_ModelViewProjectionMatrix draws them wherever the pass goes
+     */
+    void setLitMatrices (const glm::mat4* model, const glm::mat3* normal, const glm::mat4* viewProjection) {
+	this->m_litModelMatrix = model;
+	this->m_litNormalMatrix = normal;
+	this->m_litViewProjectionMatrix = viewProjection;
+    }
     void setClassicLocalFrame (bool localFrame) { this->m_classicLocalFrame = localFrame; }
     void setBlendingMode (BlendingMode blendingmode);
     [[nodiscard]] BlendingMode getBlendingMode () const;
@@ -256,6 +267,7 @@ private:
     const glm::mat4* m_modelMatrix;
     const glm::mat4* m_viewProjectionMatrix;
     static inline const glm::mat4 IDENTITY_MATRIX = glm::mat4 (1.0f);
+    static inline const glm::mat3 IDENTITY_NORMAL_MATRIX = glm::mat3 (1.0f);
     // renderables without a layer transform keep identity
     const glm::mat4* m_effectTextureProjectionMatrix = &IDENTITY_MATRIX;
     const glm::mat4* m_effectTextureProjectionMatrixInverse = &IDENTITY_MATRIX;
@@ -286,6 +298,10 @@ private:
     LightStageBlock m_lightStage = {};
     bool m_usesSceneLights = false;
     bool m_classicLocalFrame = false;
+    bool m_litPicture = false;
+    const glm::mat4* m_litModelMatrix = &IDENTITY_MATRIX;
+    const glm::mat3* m_litNormalMatrix = &IDENTITY_NORMAL_MATRIX;
+    const glm::mat4* m_litViewProjectionMatrix = &IDENTITY_MATRIX;
     const glm::mat4* m_lweScreenVP = nullptr;
 
     GLuint m_programID;

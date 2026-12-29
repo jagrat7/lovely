@@ -145,6 +145,12 @@ private:
     glm::mat4 m_modelViewProjectionScreenInverse = {};
     glm::mat4 m_modelViewProjectionPassInverse = {};
     glm::mat4 m_modelViewProjectionCopyInverse = {};
+    /** Where a lit picture's vertices are among the scene's lights: the scene quad's, and the image-local ones a
+     *  picture with effects is first drawn from */
+    glm::mat4 m_litModelScene = glm::mat4 (1.0f);
+    glm::mat4 m_litModelLocal = glm::mat4 (1.0f);
+    glm::mat3 m_litNormal = glm::mat3 (1.0f);
+    glm::mat4 m_litViewProjection = glm::mat4 (1.0f);
     glm::mat4 m_effectTextureProjection = glm::mat4 (1.0f);
     glm::mat4 m_effectTextureProjectionInverse = glm::mat4 (1.0f);
     // g_EffectModelMatrix and g_EffectModelViewProjectionMatrix for passes that draw to an effect FBO: the first

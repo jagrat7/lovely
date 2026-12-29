@@ -5,7 +5,7 @@ const char* engineHelpText () {
     return R"(Usage: lovely [options] [wallpaper]
 
   Scene animation features: wraploop, layer-keyframes, animation-events, local-web, paths,
-                            particle-elements
+                            particle-elements, shader-errors, material-blending
 
   -h, --help                            Prints the help text and exits.
   --version                             Prints the engine's version and exits.

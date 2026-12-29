@@ -1030,6 +1030,13 @@ void CImage::setupPasses () {
 	pass->setModelViewProjectionMatrix (projection);
 	pass->setModelViewProjectionMatrixInverse (inverseProjection);
 	pass->setViewProjectionMatrix (projection);
+	if (pass->isLitPicture ()) {
+	    pass->setViewProjectionMatrix (&this->m_litViewProjection);
+	    pass->setLitMatrices (
+		spacePosition == this->getSceneSpacePosition () ? &this->m_litModelScene : &this->m_litModelLocal,
+		&this->m_litNormal, &this->m_litViewProjection
+	    );
+	}
 	// a pass drawing to an effect FBO places its vertices on the layer through the effect matrices; the pass
 	// drawing the layer already does through its own (0x1401e8030). Only a passthrough fullscreen layer's last pass
 	// draws the screen quad itself; any other layer's last pass is placed, scaled and turned like a normal layer
@@ -1612,6 +1619,12 @@ void CImage::updateScreenSpacePosition () {
 	glm::mat4 localToScene = glm::translate (glm::mat4 (1.0f), { this->m_pos.x, this->m_pos.w, z });
 	localToScene = glm::scale (localToScene, { sx, sy, 1.0f });
 	this->m_lweScreenVPComposite = mvp * localToScene;
+
+	this->m_litModelScene = glm::translate (glm::mat4 (1.0f), { lweParX, lweParY, 0.0f }) * rotModel;
+	this->m_litModelLocal = this->m_litModelScene * localToScene;
+	// the lights' space has y down and Wallpaper Engine's up, so a normal map's green leans the other way in it
+	this->m_litNormal = glm::mat3 (rotModel) * glm::mat3 (glm::scale (glm::mat4 (1.0f), { 1.0f, -1.0f, 1.0f }));
+	this->m_litViewProjection = this->buildScreenViewProjection ();
     }
     if (this->getImage ().model->passthrough) {
 	this->m_modelViewProjectionCopy = this->m_modelViewProjectionScreen;

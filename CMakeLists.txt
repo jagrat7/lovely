@@ -711,6 +711,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/PointerMoveGate.cpp
         src/WallpaperEngine/Testing/Cases/WebHelperStartupCost.cpp
         src/WallpaperEngine/Testing/Cases/PropertyParser.cpp
+        src/WallpaperEngine/Testing/Cases/ShaderErrors.cpp
         src/WallpaperEngine/Testing/Cases/AnimationEvents.cpp
         src/WallpaperEngine/Testing/Cases/Cover.cpp
         src/WallpaperEngine/Testing/Cases/CoverColors.cpp

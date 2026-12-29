@@ -12,6 +12,7 @@
 #include "WallpaperEngine/Assets/AssetLoadException.h"
 #include "WallpaperEngine/Assets/AssetLocator.h"
 #include "WallpaperEngine/FileSystem/Container.h"
+#include "WallpaperEngine/Logging/Log.h"
 
 using namespace WallpaperEngine::Assets;
 
@@ -42,14 +43,19 @@ const std::string& Shader::fragment () { return this->m_fragment.compile (); }
 GLSLContext::Translation Shader::translate () {
     try {
 	return GLSLContext::get ().toGlsl (this->vertex (), this->fragment ());
-    } catch (const std::exception&) {
+    } catch (const std::exception& error) {
 	const auto failure = std::current_exception ();
+	// before the units place their includes again, which moves their lines
+	const auto messages = this->describeErrors (error.what ());
 
 	try {
 	    this->m_vertex.placeIncludesAsWritten ();
 	    this->m_fragment.placeIncludesAsWritten ();
 	    return GLSLContext::get ().toGlsl (this->vertex (), this->fragment ());
 	} catch (const std::exception&) {
+	    for (const auto& message : messages) {
+		sLog.error (message);
+	    }
 	    std::rethrow_exception (failure);
 	}
     }
@@ -60,6 +66,22 @@ const ShaderUnit& Shader::getVertex () const { return this->m_vertex; }
 const ShaderUnit& Shader::getFragment () const { return this->m_fragment; }
 
 const std::map<std::string, int>& Shader::getCombos () const { return this->m_combos; }
+
+std::vector<std::string> Shader::describeErrors (const std::string& log) const {
+    const ShaderUnit& unit = log.find ("vertex unit") != std::string::npos ? this->m_vertex : this->m_fragment;
+    std::vector<std::string> messages;
+
+    for (const auto& [file, line, message] : unit.locateErrors (log)) {
+	messages.push_back ("ShaderError [" + file + ":" + std::to_string (line) + "]: " + message);
+    }
+
+    // linking has no line to point at
+    if (messages.empty ()) {
+	messages.push_back ("ShaderError [shaders/" + this->m_file + "]: " + log.substr (0, log.find ('\n')));
+    }
+
+    return messages;
+}
 
 void Shader::retainActiveParameters (const GLSLContext::Translation& translation) {
     this->m_vertex.retainActiveParameters (translation.vertexUniforms);

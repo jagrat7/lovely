@@ -54,7 +54,8 @@ public:
     const std::string& fragment ();
     /**
      * @return Both stages as the GLSL the driver gets. When they don't compile, it tries again with the includes where
-     * the shader asks for them
+     * the shader asks for them. When that fails too it logs why, by the file and line of the source that is wrong:
+     * `ShaderError [shaders/effects/tint.frag:12]: ...`
      */
     [[nodiscard]] GLSLContext::Translation translate ();
     /**
@@ -85,6 +86,8 @@ public:
     void retainActiveParameters (const GLSLContext::Translation& translation);
 
 private:
+    /** @param log What GLSLContext::toGlsl threw */
+    [[nodiscard]] std::vector<std::string> describeErrors (const std::string& log) const;
     /**
      * The vertex shader unit used in this shader
      */

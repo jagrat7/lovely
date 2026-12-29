@@ -101,6 +101,42 @@ std::string textureSizeLabel (const std::shared_ptr<const TextureProvider>& text
 }
 }
 
+namespace {
+struct NativeBlending {
+    GLenum source;
+    GLenum destination;
+    GLenum equation = GL_FUNC_ADD;
+};
+
+/** The blend states wallpaper64.exe 2.9.74 makes for the modes past additive (0x140328ac0) */
+std::optional<NativeBlending> nativeBlending (const BlendingMode mode) {
+    switch (mode) {
+	case BlendingMode_Screen:
+	    return NativeBlending { GL_ONE, GL_ONE_MINUS_SRC_COLOR };
+	case BlendingMode_Multiply:
+	    return NativeBlending { GL_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA };
+	case BlendingMode_Subtractive:
+	    return NativeBlending { GL_SRC_ALPHA, GL_ONE, GL_FUNC_REVERSE_SUBTRACT };
+	case BlendingMode_Exclusion:
+	    return NativeBlending { GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_COLOR };
+	case BlendingMode_Lighten:
+	    return NativeBlending { GL_ONE, GL_ONE, GL_MAX };
+	case BlendingMode_Darken:
+	    return NativeBlending { GL_ONE, GL_ONE, GL_MIN };
+	case BlendingMode_Modulate2x:
+	    return NativeBlending { GL_DST_COLOR, GL_SRC_COLOR };
+	case BlendingMode_NegativeTint:
+	    return NativeBlending { GL_ONE_MINUS_DST_COLOR, GL_ONE_MINUS_SRC_ALPHA };
+	case BlendingMode_InverseMultiply:
+	    return NativeBlending { GL_ZERO, GL_ONE_MINUS_SRC_COLOR };
+	case BlendingMode_ModulatedAdditive:
+	    return NativeBlending { GL_DST_COLOR, GL_ONE };
+	default:
+	    return std::nullopt;
+    }
+}
+}
+
 CPass::CPass (
     CRenderable& renderable, std::shared_ptr<const FBOProvider> fboProvider, const MaterialPass& pass,
     std::optional<std::reference_wrapper<const ImageEffectPassOverride>> override,
@@ -194,8 +230,10 @@ void CPass::setupRenderFramebuffer () const {
     glViewport (0, 0, this->m_resolvedDrawTo->getRealWidth (), this->m_resolvedDrawTo->getRealHeight ());
 
     // set texture blending
+    GLenum blendEquation = GL_FUNC_ADD;
     switch (this->getBlendingMode ()) {
 	case BlendingMode_Translucent:
+	case BlendingMode_TranslucentRgba:
 	    glEnable (GL_BLEND);
 	    glBlendFuncSeparate (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	    break;
@@ -203,14 +241,25 @@ void CPass::setupRenderFramebuffer () const {
 	    glEnable (GL_BLEND);
 	    glBlendFuncSeparate (GL_SRC_ALPHA, GL_ONE, GL_SRC_ALPHA, GL_ONE);
 	    break;
+	// without multisampling, coverage is all or nothing and the shader's own alpha test decides it
+	case BlendingMode_AlphaToCoverage:
 	case BlendingMode_Normal:
 	    glEnable (GL_BLEND);
 	    glBlendFuncSeparate (GL_ONE, GL_ZERO, GL_ONE, GL_ZERO);
 	    break;
 	default:
-	    glDisable (GL_BLEND);
+	    if (const auto native = nativeBlending (this->getBlendingMode ()); native.has_value ()) {
+		glEnable (GL_BLEND);
+		// these leave the alpha drawn so far as it is
+		glBlendFuncSeparate (native->source, native->destination, GL_ZERO, GL_ONE);
+		blendEquation = native->equation;
+	    } else {
+		glDisable (GL_BLEND);
+	    }
 	    break;
     }
+
+    glBlendEquationSeparate (blendEquation, GL_FUNC_ADD);
 
     switch (this->m_pass.depthtest) {
 	case DepthtestMode_Enabled:
@@ -713,6 +762,9 @@ void CPass::cleanupRenderSetup () {
 	}
     }
 
+    // text and the overlay set their own blend function but count on this equation
+    glBlendEquation (GL_FUNC_ADD);
+
     // unbind all the used textures
     glActiveTexture (GL_TEXTURE0);
     glBindTexture (GL_TEXTURE_2D, 0);
@@ -1027,6 +1079,21 @@ void CPass::setupShaders () {
 	if (format == TextureFormat_RG88 || format == TextureFormat_R8 || format == TextureFormat_RG1616f
 	    || format == TextureFormat_R16f) {
 	    this->m_combos.insert_or_assign ("TEX0FORMAT", static_cast<int> (format));
+	}
+    }
+
+    const auto turnedOn = [this] (const char* combo) {
+	const auto found = this->m_pass.combos.find (combo);
+	return found != this->m_pass.combos.end () && found->second != 0;
+    };
+    this->m_litPicture = !this->m_effectPass && this->m_pass.shader == "genericimage4"
+	&& dynamic_cast<const CImage*> (&this->m_renderable) != nullptr
+	&& (turnedOn ("LIGHTING") || turnedOn ("REFLECTION"));
+    if (this->m_litPicture) {
+	this->m_combos.insert_or_assign ("PRELIGHTING", 1);
+	// a 2D scene is looked at straight on from everywhere
+	if (!this->m_renderable.getScene ().getScene ().camera.projection.isPerspective) {
+	    this->m_combos.insert_or_assign ("SCENE_ORTHO", 1);
 	}
     }
 
@@ -1525,6 +1592,9 @@ void CPass::setupUniforms () {
     this->addUniform ("g_ModelMatrix", &this->m_modelMatrix);
     this->addUniform ("g_EffectModelMatrix", &this->m_effectModelMatrix);
     this->addUniform ("g_NormalModelMatrix", glm::identity<glm::mat3> ());
+    this->addUniform ("g_AltModelMatrix", &this->m_litModelMatrix);
+    this->addUniform ("g_AltNormalModelMatrix", &this->m_litNormalMatrix);
+    this->addUniform ("g_AltViewProjectionMatrix", &this->m_litViewProjectionMatrix);
     this->addUniform ("g_ViewProjectionMatrix", &this->m_viewProjectionMatrix);
     this->addUniform (
 	"g_LWEScreenVP", this->m_lweScreenVP != nullptr ? &this->m_lweScreenVP : &this->m_viewProjectionMatrix
@@ -1632,7 +1702,7 @@ void CPass::refreshLightStage () {
 		    break;
 		}
 
-		if (dynamic_cast<const CImage*> (&this->m_renderable) != nullptr) {
+		if (dynamic_cast<const CImage*> (&this->m_renderable) != nullptr && !this->m_litPicture) {
 		    break;
 		}
 
