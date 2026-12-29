@@ -1061,7 +1061,7 @@ These three helper/CEF vars reach the helper via inherited `environ` in `posix_s
 | `LWE_HWDEC` | `Application/Config.cpp::LWE_HWDEC` | mpv `hwdec` property string | `"auto"` |
 | `LWE_MPV_EXTRA_FRAMES` | `GLPlayer.cpp::LWE_MPV_EXTRA_FRAMES` | mpv `hwdec-extra-frames` | `"4"` for NVDEC, else `"2"` |
 | `LWE_MPV_REALSYNC` | `GLPlayer.cpp::LWE_MPV_REALSYNC` | Restore mpv real ARB_sync entry points + direct rendering (fence stubs otherwise) | off |
-| `LWE_WINTITLE` | `Render/Drivers/GLFWOpenGLDriver.cpp::LWE_WINTITLE` | Window title for EXPLICIT_WINDOW mode | `"wallpaperengine"` |
+| `LWE_WINTITLE` | `Render/Drivers/GLFWOpenGLDriver.cpp::LWE_WINTITLE` | Window title for EXPLICIT_WINDOW mode | `"lovely"` |
 | `LWE_OVERLAY_TEXT` | `Render/OverlayLabel.cpp::LWE_OVERLAY_TEXT` | Non-empty string seeds the GL text overlay drawn each frame | off |
 | `LWE_OVERLAY_FONT` | `Render/OverlayLabel.cpp::LWE_OVERLAY_FONT` | Path of the overlay's font face, tried before the built-in DejaVu/Liberation list | built-in list |
 | `LWE_OVERLAY_SIZE` | `Render/OverlayLabel.cpp::LWE_OVERLAY_SIZE` | Heading pixel size at 2160 px viewport height, 8..200; body lines draw at two thirds | 40 |
