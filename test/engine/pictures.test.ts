@@ -155,6 +155,14 @@ describe("a still picture on a screen", () => {
     }
   }
 
+  test("fit leaves bars, not stretched edges, unless asked", async () => {
+    const edge = async () => (await engine.status()).screens[SCREENS[0]].clamp;
+    await drawn("show", { path: engine.file("large.png"), scaling: "fit" });
+    expect(await edge()).toBe("border");
+    await drawn("show", { path: engine.file("large.png"), scaling: "fit", clamp: "clamp" });
+    expect(await edge()).toBe("clamp");
+  }, 60_000);
+
   const colors = ({ data }: PNG) =>
     new Set(Array.from({ length: data.length / 4 }, (_, i) => data.toString("hex", 4 * i, 4 * i + 3)));
 

@@ -20,7 +20,7 @@ Your desktop names the screens. `hyprctl monitors`, `swaymsg -t get_outputs` or,
 | Try a wallpaper in a window | `linux-wallpaperengine 2317494988` |
 | Show a photo | `linux-wallpaperengine --screen DP-1 --wallpaper ~/Pictures/photo.jpg` |
 | Show a plain color | `linux-wallpaperengine --screen DP-1 --wallpaper "#1e2a3b"` |
-| Show all of a picture, with black around it | add `--scaling fit --padding-color "#000000"` after the wallpaper |
+| Show all of a picture, with black around it | add `--scaling fit` after the wallpaper |
 | Use a different wallpaper on each screen | `linux-wallpaperengine --screen DP-1 --wallpaper 2317494988 --screen HDMI-A-1 --wallpaper 1108150151` |
 | Stretch one wallpaper across two screens | `linux-wallpaperengine --span DP-1,HDMI-A-1 --wallpaper 2317494988` |
 | Wait for commands from another program | `linux-wallpaperengine --daemon` |

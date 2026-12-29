@@ -236,6 +236,14 @@ void ApplicationContext::loadSettingsFromArgv () {
 		this->settings.general.screenScalings, &SpanGroup::scaling, this->settings.render.window.scalingMode,
 		mode
 	    );
+
+	    if (value == "fit") {
+		// bars, not the wallpaper's edge stretched over them
+		place (
+		    this->settings.general.screenClamps, &SpanGroup::clamp, this->settings.render.window.clamp,
+		    TextureFlags_ClampUVsBorder
+		);
+	    }
 	})
 	.append ();
     backgroundGroup.add_argument ("--clamp", "--edge")

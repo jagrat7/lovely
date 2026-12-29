@@ -136,6 +136,11 @@ Look Look::shown (const Look& launch, const std::filesystem::path& path, const n
 
     if (args.contains ("scaling")) {
 	next.build.scaling = scalingFromName (args["scaling"].get<std::string> ());
+
+	if (next.build.scaling == Scaling::ZoomFitUVs) {
+	    // bars, not the wallpaper's edge stretched over them
+	    next.build.clamp = TextureFlags_ClampUVsBorder;
+	}
     }
 
     if (args.contains ("padding_color")) {
