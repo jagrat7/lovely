@@ -9,6 +9,7 @@ speed of any.
 | What | Automatic test |
 |---|---|
 | Layers, brightness, an effect, solid layers, a script, text and soft blending look right | `pictures.test.ts`, one small scene each |
+| Layers that follow a path, layers a script makes and removes, and a scene seen through a camera layer | `pictures.test.ts`, the scenes `made` and `camera` |
 | What a scene shows of the music that plays: its cover, title and state | `media.test.ts`, with a player of its own |
 | A wallpaper's own settings (`properties`) | none for how it looks; `PropertyParser.cpp` reads them |
 | Color, zoom, scaling and edges on a photo | `pictures.test.ts` |

@@ -21,7 +21,10 @@ add_library(readers STATIC
     "${root}/src/WallpaperEngine/Data/Utils/BinaryReader.cpp"
     "${root}/src/WallpaperEngine/FileSystem/Adapters/Package.cpp"
     "${root}/src/WallpaperEngine/Logging/Log.cpp"
-    "${root}/src/WallpaperEngine/Render/Objects/PuppetModel.cpp")
+    "${root}/src/WallpaperEngine/Render/Objects/PuppetModel.cpp"
+    "${root}/src/WallpaperEngine/Render/Objects/PuppetRope.cpp"
+    "${root}/src/WallpaperEngine/Render/Objects/PuppetSpatial.cpp"
+    "${root}/src/WallpaperEngine/Render/Objects/PuppetSurface.cpp")
 target_link_libraries(readers PUBLIC glm::glm lz4)
 
 foreach(reader package texture model picture)

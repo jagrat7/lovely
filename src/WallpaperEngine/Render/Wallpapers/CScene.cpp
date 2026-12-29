@@ -437,8 +437,11 @@ void CScene::buildBloom (const bool hdr, const int iterations) {
 }
 
 CScene::~CScene () {
-    // destroy() may look at any layer, so all of them run before the first one goes
-    this->m_scriptEngine->finish ();
+    // destroy() may look at any layer, so all of them run before the first one goes. A scene that failed to load
+    // may have no scripts yet
+    if (this->m_scriptEngine != nullptr) {
+	this->m_scriptEngine->finish ();
+    }
     // bloom object is in the objects list, so no need to explicitly delete it
     this->m_bloomObject = nullptr;
 
