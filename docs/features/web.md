@@ -11,7 +11,7 @@ with the first page and end when none is left, so the others never pay for them.
 | Pages without a workshop id, from outside the library, or beside another page | `web.test.ts` |
 | The browser ends after the last page | none |
 | A crash of the browser leaves the engine running, and the page comes back | `web.test.ts` |
-| Pages without an X server | `web.test.ts`, without WebGL, which needs a graphics card |
+| Pages don't need an X server | `web.test.ts`, without WebGL, which needs a graphics card |
 
 ## How to get to it
 

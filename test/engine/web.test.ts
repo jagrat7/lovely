@@ -4,18 +4,16 @@ import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, wri
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PNG } from "pngjs";
-import { Client, ENGINE, Engine, exited, preload, SCREENS, startSway, until, userFor } from "./engine.ts";
+import { Client, ENGINE, Engine, exited, handOver, preload, SCREENS, until, userFor } from "./engine.ts";
 
 const WIDTH = 64;
 const HEIGHT = 36;
 const FRAME = 16 + WIDTH * HEIGHT * 4;
 
 let dir: string;
-let sway: ChildProcess;
 let env: Record<string, string>;
 
-// the browser that draws web pages does not start without an X server, so it gets one no screen shows
-beforeAll(async () => {
+beforeAll(() => {
   dir = mkdtempSync(join(tmpdir(), "lovely-"));
   const at = (name: string) => join(dir, name);
   for (const name of ["config", "state", "cache", "data", "assets"]) mkdirSync(at(name));
@@ -30,11 +28,10 @@ beforeAll(async () => {
     XDG_DATA_HOME: at("data"),
     LIBGL_ALWAYS_SOFTWARE: "1",
   };
-  sway = await startSway(dir, env, true);
-}, 30_000);
+  handOver(dir, true);
+});
 
 afterAll(() => {
-  sway?.kill("SIGKILL");
   if (process.env.LOVELY_KEEP) console.error(`kept ${dir}`);
   else rmSync(dir, { recursive: true, force: true });
 });
@@ -88,11 +85,9 @@ test("a web wallpaper without a workshop id, in the library", async () => {
   await expectDrawn(addPage(join(dir, "data/lwe/wallpapers/Clock"), "rgb(0, 0, 200)"), [0, 0, 200]);
 }, 40_000);
 
-for (const [what, DISPLAY] of [["without an X server", undefined], ["with an empty DISPLAY", ""]] as const) {
-  test(`a web wallpaper ${what}`, async () => {
-    await expectDrawn(addPage(join(dir, "alone"), "rgb(20, 120, 220)"), [20, 120, 220], undefined, { DISPLAY });
-  }, 40_000);
-}
+test("a web wallpaper when the X server is gone but DISPLAY still names it", async () => {
+  await expectDrawn(addPage(join(dir, "alone"), "rgb(20, 120, 220)"), [20, 120, 220], undefined, { DISPLAY: ":97" });
+}, 40_000);
 
 test("a copy of a library wallpaper shows its own files", async () => {
   addPage(join(dir, "data/lwe/wallpapers/42"), "rgb(200, 0, 0)", { workshopid: "42" });
@@ -110,7 +105,7 @@ test("a web wallpaper added while another one is on screen", async () => {
   });
 }, 60_000);
 
-test.skipIf(!Bun.which("Xwayland") || !Bun.which("grim"))("the first web wallpaper paints on software rendering", async () => {
+test.skipIf(!Bun.which("grim"))("the first web wallpaper paints on software rendering", async () => {
   const engine = await Engine.open(undefined, undefined, undefined, true);
   try {
     expect(await engine.send("show", { id: "web" })).toMatchObject({ ok: true });

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { Client, ENGINE, exited, LIBRARY, type Reply, startSway, userFor } from "./engine.ts";
+import { Client, ENGINE, exited, handOver, LIBRARY, type Reply, userFor } from "./engine.ts";
 
 const MESA = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
 const SCENES = fileURLToPath(new URL("./scenes", import.meta.url));
@@ -27,7 +27,6 @@ export class Stage {
   private constructor(
     private readonly dir: string,
     private readonly engine: ChildProcess,
-    private readonly sway?: ChildProcess,
   ) {
     let buffered: Buffer = Buffer.alloc(0);
     (engine.stdio[3] as Readable).on("data", (chunk: Buffer) => {
@@ -42,8 +41,8 @@ export class Stage {
     });
   }
 
-  /** Web pages need `x11`, a private one, because the browser does not start without. */
-  static async open(wallpaper: string, { step, x11 = false }: { step?: number; x11?: boolean } = {}): Promise<Stage> {
+  /** `web` lets it show web pages. */
+  static async open(wallpaper: string, { step, web = false }: { step?: number; web?: boolean } = {}): Promise<Stage> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
@@ -65,7 +64,7 @@ export class Stage {
       ...(step ? { LWE_FIXEDSTEP: `${step}` } : {}),
       ...(existsSync(MESA) ? { __EGL_VENDOR_LIBRARY_FILENAMES: MESA } : {}),
     };
-    const sway = x11 ? await startSway(dir, env, true) : undefined;
+    handOver(dir, web);
 
     const log = openSync(at("engine.log"), "a");
     const engine = spawn(
@@ -73,11 +72,11 @@ export class Stage {
       ["--headless", "--window", `0x0x${WIDTH}x${HEIGHT}`, "--frame-stream", "/dev/fd/3", "--api-socket", "--silent",
         "--no-audio-processing", "--assets-dir", at("assets"), "--fps", step ? "480" : "60",
         join(at("data/lwe/wallpapers"), wallpaper)],
-      { env, stdio: ["ignore", log, log, "pipe"], ...userFor(x11) },
+      { env, stdio: ["ignore", log, log, "pipe"], ...userFor(web) },
     );
-    const self = new Stage(dir, engine, sway);
+    const self = new Stage(dir, engine);
     try {
-      self.client = await Client.open(engine, at("runtime"), at("engine.log"), x11);
+      self.client = await Client.open(engine, at("runtime"), at("engine.log"), web);
     } catch (error) {
       await self.close();
       throw error;
@@ -112,10 +111,8 @@ export class Stage {
 
   async close(): Promise<void> {
     this.client?.close();
-    for (const child of [this.engine, this.sway]) {
-      child?.kill("SIGKILL");
-      if (child) await exited(child);
-    }
+    this.engine.kill("SIGKILL");
+    await exited(this.engine);
     if (process.env.LOVELY_KEEP) console.error(`kept ${this.dir}`);
     else rmSync(this.dir, { recursive: true, force: true });
   }
