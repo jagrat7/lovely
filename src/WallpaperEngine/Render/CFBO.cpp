@@ -222,6 +222,12 @@ void CFBO::ensureDepthAttachment () const {
 	sLog.exception ("Framebuffer incomplete after depth attachment on ", this->m_name);
     }
 
+    GLboolean prevDepthMask = GL_TRUE;
+    glGetBooleanv (GL_DEPTH_WRITEMASK, &prevDepthMask);
+    glDepthMask (GL_TRUE);
+    glClear (GL_DEPTH_BUFFER_BIT);
+    glDepthMask (prevDepthMask);
+
     glBindFramebuffer (GL_FRAMEBUFFER, prevFramebuffer);
     glBindRenderbuffer (GL_RENDERBUFFER, prevRenderbuffer);
 }

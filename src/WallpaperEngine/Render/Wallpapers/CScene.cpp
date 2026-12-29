@@ -221,20 +221,23 @@ CScene::CScene (
 	this->m_objectsByRenderOrder.emplace_back (this->m_objects.at (id));
     }
 
-    const float bloomBaseW = static_cast<float> (this->m_sceneFBO->getRealWidth ());
-    const float bloomBaseH = static_cast<float> (this->m_sceneFBO->getRealHeight ());
-    this->_rt_4FrameBuffer = this->create (
-	"_rt_4FrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { bloomBaseW / 4, bloomBaseH / 4 },
-	{ bloomBaseW / 4, bloomBaseH / 4 }
-    );
-    this->_rt_8FrameBuffer = this->create (
-	"_rt_8FrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { bloomBaseW / 8, bloomBaseH / 8 },
-	{ bloomBaseW / 8, bloomBaseH / 8 }
-    );
-    this->_rt_Bloom = this->create (
-	"_rt_Bloom", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { bloomBaseW / 8, bloomBaseH / 8 },
-	{ bloomBaseW / 8, bloomBaseH / 8 }
-    );
+    static const bool s_noBloom = getenv ("LWE_NOBLOOM") != nullptr;
+    if (!s_noBloom && prepareBloom && !hdrLadder) {
+	const float bloomBaseW = static_cast<float> (this->m_sceneFBO->getRealWidth ());
+	const float bloomBaseH = static_cast<float> (this->m_sceneFBO->getRealHeight ());
+	this->_rt_4FrameBuffer = this->create (
+	    "_rt_4FrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { bloomBaseW / 4, bloomBaseH / 4 },
+	    { bloomBaseW / 4, bloomBaseH / 4 }
+	);
+	this->_rt_8FrameBuffer = this->create (
+	    "_rt_8FrameBuffer", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { bloomBaseW / 8, bloomBaseH / 8 },
+	    { bloomBaseW / 8, bloomBaseH / 8 }
+	);
+	this->_rt_Bloom = this->create (
+	    "_rt_Bloom", TextureFormat_ARGB8888, TextureFlags_ClampUVs, 1.0, { bloomBaseW / 8, bloomBaseH / 8 },
+	    { bloomBaseW / 8, bloomBaseH / 8 }
+	);
+    }
 
     //
     // Had to get a little creative with the effects to achieve the same bloom effect without any custom code
@@ -395,7 +398,6 @@ CScene::CScene (
 			) } };
     }
 
-    static const bool s_noBloom = getenv ("LWE_NOBLOOM") != nullptr;
     if (!s_noBloom && prepareBloom) {
 	this->m_sharedCompositeIds.insert (-1);
 	this->m_bloomObjectData = ObjectParser::parse (hdrLadder ? hdrObject : bloom, scene->project);
@@ -1427,7 +1429,9 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	);
     }
 
-    glClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear (
+	GL_COLOR_BUFFER_BIT | (this->m_sceneFBO->getDepthbuffer () != GL_NONE ? GL_DEPTH_BUFFER_BIT : 0)
+    );
 
     this->updateLights ();
 
@@ -1517,7 +1521,9 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
 	glColorMask (true, true, true, true);
 	glDepthMask (true);
 	glClearColor (0.0f, 0.0f, 0.0f, 0.0f);
-	glClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	glClear (
+	    GL_COLOR_BUFFER_BIT | (target->getDepthbuffer () != GL_NONE ? GL_DEPTH_BUFFER_BIT : 0)
+	);
 	glClearColor (previousClearColor[0], previousClearColor[1], previousClearColor[2], previousClearColor[3]);
 
 	if (composition->copiesCompositionBackground () && source != nullptr && source != target) {
@@ -1908,6 +1914,7 @@ CScene::leaseCompositePair (int id, glm::vec2 size, uint32_t flags, TextureForma
 	this->m_poolDedicatedCount++;
 	return { nullptr, nullptr };
     }
+    flags &= TextureFlags_ClampUVs | TextureFlags_ClampUVsBorder | TextureFlags_NoInterpolation;
     std::ostringstream key;
     key << w << "x" << h << "_" << flags << "_" << static_cast<int> (format);
     if (const auto it = this->m_compositePool.find (key.str ()); it != this->m_compositePool.end ()) {

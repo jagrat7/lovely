@@ -182,6 +182,12 @@ std::shared_ptr<const CFBO> CPass::resolveFBO (const std::string& name) const {
 }
 
 void CPass::setupRenderFramebuffer () const {
+    const bool needsDepth = this->m_pass.depthtest == DepthtestMode_Enabled
+	|| (this->m_pass.blending != BlendingMode_Translucent && this->m_pass.depthwrite == DepthwriteMode_Enabled);
+    if (needsDepth) {
+	this->m_resolvedDrawTo->ensureDepthAttachment ();
+    }
+
     glBindFramebuffer (GL_FRAMEBUFFER, this->m_resolvedDrawTo->getFramebuffer ());
 
     // set proper viewport based on what we're drawing to

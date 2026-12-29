@@ -446,9 +446,6 @@ void CWallpaper::setupFramebuffers () {
     // create framebuffer for the scene
     this->m_sceneFBO
 	= this->create ("_rt_FullFrameBuffer", this->m_sceneFormat, clamp, 1.0, { width, height }, { width, height });
-    if (this->m_wallpaperData.is<Scene> ()) {
-	this->m_sceneFBO->ensureDepthAttachment ();
-    }
 
     this->alias ("_rt_MipMappedFrameBuffer", "_rt_FullFrameBuffer");
 }
