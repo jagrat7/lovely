@@ -136,17 +136,24 @@ PuppetCanvas::PuppetCanvas (const PuppetModel& model, const FindTexture& findTex
 	}
     }
     // A mask made of parts that are clipped themselves comes after what clips them
+    std::vector<std::vector<bool>> waitsFor (model.masks.size (), std::vector<bool> (model.masks.size (), false));
+    for (size_t other = 0; other < model.masks.size (); ++other) {
+	std::vector<bool> clipped (model.parts.size (), false);
+	for (const auto part : model.masks[other].clipped) {
+	    clipped[part] = true;
+	}
+	for (size_t mask = 0; mask < model.masks.size (); ++mask) {
+	    waitsFor[mask][other] = mask != other
+		&& std::ranges::any_of (model.masks[mask].by, [&] (const uint32_t part) { return clipped[part]; });
+	}
+    }
     std::vector<size_t> waiting;
     for (size_t mask = 0; mask < model.masks.size (); ++mask) {
 	waiting.push_back (mask);
     }
     while (!waiting.empty ()) {
 	const auto ready = std::ranges::find_if (waiting, [&] (const size_t mask) {
-	    return std::ranges::none_of (waiting, [&] (const size_t other) {
-		return other != mask && std::ranges::any_of (model.masks[mask].by, [&] (const uint32_t part) {
-			   return std::ranges::find (model.masks[other].clipped, part) != model.masks[other].clipped.end ();
-		       });
-	    });
+	    return std::ranges::none_of (waiting, [&] (const size_t other) { return waitsFor[mask][other]; });
 	});
 	const auto next = ready == waiting.end () ? waiting.begin () : ready;
 	m_order.push_back (*next);

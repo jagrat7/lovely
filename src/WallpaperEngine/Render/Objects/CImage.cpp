@@ -1259,7 +1259,12 @@ void CImage::render () {
     for (size_t index = 0; index < this->m_passes.size (); index++) {
 	runSwapsBefore (index);
 
-	if (index + 1 == this->m_passes.size () && imgVisible && m_strip == nullptr) {
+	const bool last = index + 1 == this->m_passes.size () && m_strip == nullptr;
+	if (last && !imgVisible && m_builtVisible && !this->m_passes[index]->getTarget ().has_value ()) {
+	    // Set up while the layer was shown, so it draws into the scene; other layers read what came before it
+	    continue;
+	}
+	if (last && imgVisible) {
 	    glColorMask (true, true, true, this->getScene ().isRenderingToComposition () ? GL_TRUE : GL_FALSE);
 	}
 

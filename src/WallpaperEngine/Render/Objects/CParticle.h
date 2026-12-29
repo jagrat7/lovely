@@ -348,6 +348,8 @@ private:
     std::vector<ParticleInstance> m_particles;
     uint32_t m_particleCount { 0 };
     uint32_t m_maxParticles { DEFAULT_MAX_PARTICLES };
+    /** How many more particles, or strips of rope, this system and its children may set aside */
+    uint32_t m_room { 1u << 18 };
 
     std::vector<EmitterFunc> m_emitters;
     /** The emitters before they ran, to start them again */
