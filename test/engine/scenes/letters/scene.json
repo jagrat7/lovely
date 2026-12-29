@@ -1,0 +1,61 @@
+{
+  "camera": {
+    "center": "0 0 -1",
+    "eye": "0 0 0",
+    "up": "0 1 0"
+  },
+  "general": {
+    "clearcolor": "0.1 0.1 0.2",
+    "orthogonalprojection": {
+      "width": 320,
+      "height": 180
+    }
+  },
+  "objects": [
+    {
+      "id": 1,
+      "name": "changes until its letters fill more than it keeps",
+      "text": {
+        "value": "",
+        "script": "'use strict';\n// two alphabets that fill more than a text keeps, then letters it has shown and one it has not\nconst alphabets = [[0x21, 0x180], [0x391, 0x450]];\nlet shown = 0;\nexport function update() {\n\tif (shown === alphabets.length) return 'Aß Ж Ѣ 12:34';\n\tconst [from, to] = alphabets[shown++];\n\treturn Array.from({ length: to - from }, (_, i) => String.fromCharCode(from + i)).join('');\n}"
+      },
+      "font": "systemfont_consolas",
+      "pointsize": 8,
+      "origin": "160 160 0",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 1 1",
+      "alpha": 1,
+      "visible": true,
+      "horizontalalign": "center",
+      "verticalalign": "center",
+      "size": "100 20",
+      "padding": 0,
+      "outline": true,
+      "outlinethickness": 2,
+      "outlinecolor": "0.8 0.1 0.1"
+    },
+    {
+      "id": 2,
+      "name": "needs more than is kept",
+      "text": {
+        "value": "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^\n_`abcdefghijklmnopqrstuvwxyz{|}~¡¢£¤¥¦§¨©ª«¬®¯°±²³´µ¶·¸¹º»¼½¾¿\nÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüý\nþÿĀāĂăĄąĆćĈĉĊċČčĎďĐđĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĦħĨĩĪīĬĭĮįİıĲĳĴĵĶķĸĹĺĻ\nļĽľĿŀŁłŃńŅņŇňŉŊŋŌōŎŏŐőŒœŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŦŧŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹ\nźŻżŽžſΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩΪΫάέήίΰαβγδεζηθικλμνξοπρςστυφχψω\nАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдежзийклмнопрстуфхцчшщъыьэ\nюя"
+      },
+      "font": "systemfont_consolas",
+      "pointsize": 2,
+      "origin": "160 70 0",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 1 1",
+      "alpha": 1,
+      "visible": true,
+      "horizontalalign": "center",
+      "verticalalign": "center",
+      "size": "100 20",
+      "padding": 0,
+      "outline": true,
+      "outlinethickness": 2,
+      "outlinecolor": "0.8 0.1 0.1"
+    }
+  ]
+}

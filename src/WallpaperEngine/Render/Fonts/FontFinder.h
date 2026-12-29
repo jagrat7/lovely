@@ -31,7 +31,7 @@ struct FontFile {
 
 /**
  * The first of the request's families that is installed, or else what fontconfig finds closest in the same style.
- * Nothing when the system has no fonts or no fontconfig. Answers are kept for as long as the engine runs.
+ * Nothing when the system has no fonts or no fontconfig. Answers are kept, up to a few hundred.
  */
 [[nodiscard]] std::optional<FontFile> findFont (const FontRequest& request);
 /** An installed font that can draw a character, in the same style if there is one. Never one of colour pictures. */

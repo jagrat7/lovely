@@ -435,6 +435,17 @@ void CText::rasterize (const std::vector<PlacedGlyph>& glyphs, const glm::ivec2&
 
 void CText::loadFields (const std::vector<PlacedGlyph>& glyphs) {
     constexpr int kAtlasWidth = 1024;
+    // A text that keeps changing starts over once it has filled 2 MB, some 250 glyphs. Only between texts, so
+    // one that needs more still gets it
+    constexpr size_t kAtlasBytes = size_t { 2 } * 1024 * 1024;
+    if (m_fieldPixels.size () > kAtlasBytes && std::ranges::any_of (glyphs, [this] (const PlacedGlyph& glyph) {
+	    return !m_fields.contains (glyph.code);
+	})) {
+	m_fields.clear ();
+	m_fieldPixels.clear ();
+	m_fieldShelf = { 0, 0 };
+	m_fieldShelfHeight = 0;
+    }
     bool added = false;
     for (const auto& glyph : glyphs) {
 	if (m_fields.contains (glyph.code)) {

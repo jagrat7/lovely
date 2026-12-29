@@ -256,6 +256,8 @@ FontRequest WallpaperEngine::Render::Fonts::parseFontReference (const std::strin
 }
 
 std::optional<FontFile> WallpaperEngine::Render::Fonts::findFont (const FontRequest& request) {
+    // more than any wallpapers ask for, so only one that makes names up has them looked up again
+    constexpr size_t MOST = 256;
     static std::map<std::string, std::optional<FontFile>> known;
     std::string key = std::to_string (request.style.bold) + std::to_string (request.style.italic);
 
@@ -280,6 +282,10 @@ std::optional<FontFile> WallpaperEngine::Render::Fonts::findFont (const FontRequ
 
     if (!result.has_value ()) {
 	result = closest (request.families.empty () ? "" : request.families.front (), request.style, 0);
+    }
+
+    if (known.size () >= MOST) {
+	known.clear ();
     }
 
     return known.emplace (key, std::move (result)).first->second;
