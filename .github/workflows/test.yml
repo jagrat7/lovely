@@ -80,10 +80,8 @@ jobs:
 
       - name: Build
         run: |
-          mkdir -p build/cef build/${{ matrix.preset }}
-          ln -s ../cef build/${{ matrix.preset }}/cef
           ccache --zero-stats
-          cmake --preset ${{ matrix.preset }} -Wno-dev
+          cmake --preset ${{ matrix.preset }} -Wno-dev -DLOVELY_CEF_DIR=${{ github.workspace }}/build/cef
           cmake --build --preset ${{ matrix.preset }}
 
       # also after a failed or cancelled build, so the next run doesn't start over

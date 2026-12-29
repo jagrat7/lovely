@@ -165,13 +165,8 @@ endif()
 message(STATUS "Using CEF for ${CMAKE_SYSTEM_NAME} - ${CEF_PLATFORM} (${CEF_ARCH_DETECTION})")
 include(DownloadCEF)
 # 1.5 GB, so the dev presets share one between all copies of the source
-set(LOVELY_CEF_DIR "" CACHE PATH "Where CEF is kept, unless the build folder has it in cef/")
-if(NOT LOVELY_CEF_DIR OR EXISTS "${CMAKE_CURRENT_BINARY_DIR}/cef")
-    set(cef_dir "${CMAKE_CURRENT_BINARY_DIR}/cef")
-else()
-    set(cef_dir "${LOVELY_CEF_DIR}")
-endif()
-DownloadCEF("${CEF_PLATFORM}" "${CEF_VERSION}" "${cef_dir}")
+set(LOVELY_CEF_DIR "${CMAKE_CURRENT_BINARY_DIR}/cef" CACHE PATH "Where CEF is kept")
+DownloadCEF("${CEF_PLATFORM}" "${CEF_VERSION}" "${LOVELY_CEF_DIR}")
 
 # add cef's cmake files to the lookup so we can use those directly
 list(APPEND CMAKE_MODULE_PATH "${CEF_ROOT}/cmake")

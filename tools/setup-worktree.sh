@@ -13,7 +13,7 @@ if ! command -v ccache > /dev/null; then
     fi
 fi
 
-cmake --preset dev -Wno-dev
+cmake --preset dev
 if command -v bun > /dev/null; then
     (cd test/engine && bun install --frozen-lockfile)
 fi
