@@ -363,3 +363,42 @@ TEST_CASE ("includes before an #if on the first line keep the directive whole", 
 	CHECK (vertex.find ("vec3 lineOneOffset") < directive);
     }
 }
+
+// Regression: the vertex shader of the Simple Audio Bars effect has one #endif too many, and its layer was drawn as a
+// plain white box.
+TEST_CASE ("an #endif that closes nothing is passed over", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write (
+	"bars.vert",
+	"uniform mat4 g_ModelViewProjectionMatrix;\n"
+	"uniform float g_On; // {\"material\":\"on\",\"default\":1}\n"
+	"uniform float g_Off; // {\"material\":\"off\",\"default\":2}\n"
+	"attribute vec3 a_Position;\n"
+	"void main() {\n"
+	"\tvec3 at = a_Position;\n"
+	"#if SHAPE == 1\n"
+	"#ifdef NEVER\n"
+	"\tat *= g_Off;\n"
+	"#endif\n"
+	"\tat *= g_On;\n"
+	"#endif\n"
+	"\n"
+	" # endif\r\n"
+	"#endif\n"
+	"#if SHAPE == 2\n"
+	"\tat *= g_Off;\n"
+	"#endif\n"
+	"\tgl_Position = mul(vec4(at, 1.0), g_ModelViewProjectionMatrix);\n"
+	"}\n"
+    );
+    folder.write (
+	"bars.frag",
+	"// [COMBO] {\"material\":\"shape\",\"combo\":\"SHAPE\",\"type\":\"options\",\"default\":0}\n"
+	"void main() {\n\tgl_FragColor = vec4(1.0);\n}\n"
+    );
+    const auto locator = folder.locator ();
+    const Compiled bars (locator, "bars", { { "SHAPE", 1 } });
+
+    CHECK (bars.shader.findParameter ("on").vertex != nullptr);
+    CHECK (bars.shader.findParameter ("off").vertex == nullptr);
+}
