@@ -518,7 +518,9 @@ bool WallpaperApplication::preflightWallpaper (const std::string& path) {
 	// avoid mutating state, just ensure project.json parses
 	auto container = this->setupAssetLocator (path);
 	const auto json = WallpaperEngine::Data::JSON::parseLenient (container->readString ("project.json"));
-	if (!json.contains ("type") || !json.contains ("file")) {
+	// a preset has neither, only the wallpaper it changes, see loadBackground
+	const bool preset = !json.contains ("type") && json.contains ("dependency");
+	if (!preset && (!json.contains ("type") || !json.contains ("file"))) {
 	    sLog.error ("Preflight failed for ", path, ": missing required fields");
 	    return false;
 	}

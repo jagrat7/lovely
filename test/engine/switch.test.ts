@@ -226,6 +226,30 @@ test("a wallpaper that fails when the screens come back leaves nothing of it in 
   }
 }, 60_000);
 
+test("a preset is shown with its own settings, also after a restart", async () => {
+  const app = await Engine.open((dir) => {
+    const library = join(dir, "data/lwe/wallpapers");
+    addScene(library, "base", (layer) => [{ ...layer, effects: [], size: "320 180", color: { user: "tint", value: "1 1 1" } }]);
+    fragment(library, "base", "void main() { gl_FragColor = vec4(g_Color4.rgb, 1.0); }\n");
+    const properties = { tint: { type: "color", value: "0 0 1", text: "", order: 0 } };
+    writeFileSync(join(library, "base/project.json"), JSON.stringify({ title: "base", type: "scene", file: "scene.json", general: { properties } }));
+    mkdirSync(join(library, "preset"));
+    // as the Workshop has them: no type and no file
+    writeFileSync(join(library, "preset/project.json"), JSON.stringify({ title: "preset", dependency: "base", preset: { tint: "0 1 0" } }));
+  });
+  try {
+    expect(await app.send("show", { id: "base" })).toMatchObject({ ok: true });
+    await turns(app, ONE, [0, 0, 255]);
+    expect(await app.send("show", { id: "preset" })).toMatchObject({ ok: true });
+    await turns(app, ONE, [0, 255, 0]);
+    await app.restart();
+    await turns(app, ONE, [0, 255, 0]);
+    expect((await app.status()).screens[ONE]).toMatchObject({ id: "preset" });
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
 test("presets still load after some that could not", async () => {
   let library = "";
   const app = await Engine.open((dir) => {
