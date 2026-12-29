@@ -72,6 +72,44 @@
       "color": "1 1 1",
       "alpha": 1,
       "visible": false
+    },
+    {
+      "id": 6,
+      "name": "hidden, with children",
+      "image": "models/checker.json",
+      "origin": "160 30 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 0.6 0.9",
+      "alpha": 1,
+      "visible": false
+    },
+    {
+      "id": 7,
+      "name": "child of the hidden one",
+      "image": "models/checker.json",
+      "origin": "10 0 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 0.6 0.9",
+      "alpha": 1,
+      "visible": true,
+      "parent": 6
+    },
+    {
+      "id": 8,
+      "name": "child of that child",
+      "image": "models/checker.json",
+      "origin": "20 0 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 0.6 0.9",
+      "alpha": 1,
+      "visible": true,
+      "parent": 7
     }
   ]
 }

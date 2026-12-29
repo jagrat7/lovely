@@ -894,6 +894,18 @@ void CScene::stageShadowMatrices () {
     }
 }
 
+namespace {
+bool isVisible (const Object& object) {
+    // these kinds have a setting of their own, which scripts and user settings change
+    const auto& visible = object.is<Image> () ? object.as<Image> ()->visible
+	: object.is<Text> ()                  ? object.as<Text> ()->visible
+	: object.is<Particle> ()              ? object.as<Particle> ()->visible
+	: object.is<ModelObject> ()           ? object.as<ModelObject> ()->visible
+					      : object.groupVisible;
+    return visible->value->getBool ();
+}
+} // namespace
+
 bool CScene::groupAncestorsVisible (const Object& object) const {
     const Object* child = &object;
     for (int depth = 0; child->parent.has_value () && depth < 32; depth++) {
@@ -902,7 +914,7 @@ bool CScene::groupAncestorsVisible (const Object& object) const {
 	    break;
 	}
 	child = &parent->getObject ();
-	if (typeid (*child) == typeid (Object) && !child->groupVisible->value->getBool ()) {
+	if (!isVisible (*child)) {
 	    return false;
 	}
     }
