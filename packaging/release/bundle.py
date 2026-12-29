@@ -20,7 +20,8 @@ system's first: it loads the graphics driver's video decoder, which has to match
 
 The exclude list holds what has to come from the running system (glibc, the GL
 dispatch and drivers) and what every desktop able to run Electron already has.
-Everything else is bundled.
+Everything else is bundled. That takes in libbz2, which Fedora has under another name, and
+libxcb-shape and liblz4, which a desktop can be without.
 """
 
 import json
@@ -40,7 +41,7 @@ EXCLUDE = [
     # display, session and sound servers
     r"libX11", r"libX11-xcb", r"libXau", r"libXdmcp", r"libXext", r"libXfixes", r"libXrender",
     r"libXrandr", r"libXi", r"libXcursor", r"libXinerama", r"libXcomposite", r"libXdamage",
-    r"libXtst", r"libxcb.*", r"libxkbcommon.*", r"libxshmfence", r"libwayland-.*",
+    r"libXtst", r"libxcb(?!-shape\.).*", r"libxkbcommon.*", r"libxshmfence", r"libwayland-.*",
     r"libdbus-1", r"libpulse.*", r"libasound", r"libsystemd", r"libudev",
     # what Chromium-based apps already need from the system
     r"libnss3", r"libnssutil3", r"libsmime3", r"libnspr4", r"libplc4", r"libplds4",
@@ -48,7 +49,7 @@ EXCLUDE = [
     r"libglib-2\.0", r"libgobject-2\.0", r"libgio-2\.0", r"libgmodule-2\.0", r"libgthread-2\.0",
     r"libexpat", r"libfontconfig", r"libfreetype", r"libharfbuzz.*",
     # base libraries
-    r"libz", r"libzstd", r"liblzma", r"libbz2", r"liblz4", r"libpcre2-.*", r"libffi",
+    r"libz", r"libzstd", r"liblzma", r"libpcre2-.*", r"libffi",
     r"libselinux", r"libmount", r"libblkid", r"libuuid", r"libgcrypt", r"libgpg-error", r"libcap",
 ]
 EXCLUDE_RE = re.compile(r"^(?:%s)\.so(?:\.[0-9.]+)?$" % "|".join(EXCLUDE))
