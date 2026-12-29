@@ -518,15 +518,18 @@ describe("a still picture on a screen", () => {
   }, 60_000);
 
   test.skipIf(!Bun.which("grim"))("stays until a video shown without a transition has a picture", async () => {
+    // the clip has no red, the photo does
+    const red = () => {
+      const { data, width, height } = PNG.sync.read(engine.screenshot(ONE));
+      return data[4 * ((height >> 1) * width + (width >> 1))]!;
+    };
     await send("show", { path: engine.file("photo.jpg") });
+    await until("the photo", () => red() > 100 || undefined);
     await until("OpenGL to be gone", () => (engine.usesOpenGL() ? undefined : true));
     const plays = async () => {
       await send("show", { id: "mp4" });
       expect((await engine.status()).screens[ONE].transition).toBe(false);
-      await until("the video", () => {
-        const { data, width, height } = PNG.sync.read(engine.screenshot(ONE));
-        return data[4 * ((height >> 1) * width + (width >> 1))] === 0 || undefined; // the clip has no red, the photo does
-      });
+      await until("the video", () => red() === 0 || undefined);
     };
     for (const shot of await engine.watch(ONE, plays())) {
       expect(PNG.sync.read(shot).data.some((value, i) => i % 4 !== 3 && value > 40), "not black").toBe(true);

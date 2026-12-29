@@ -53,9 +53,10 @@ TEST_CASE ("a shader with soft blending translates, whichever slot it reads the 
     container->mount (root, "/");
     const AssetLocator locator (std::move (container));
     const ComboMap combos { { "SOFTBLENDING", blending } };
+    const ComboMap overrides;
     const TextureMap textures;
     const ShaderConstantMap constants;
-    Shader shader (locator, "soft", combos, {}, textures, textures, constants, constants);
+    Shader shader (locator, "soft", combos, overrides, textures, textures, constants, constants);
 
     const auto translated = GLSLContext::get ().toGlsl (shader.vertex (), shader.fragment ());
     const auto reads = [&translated] (const std::string& sampler) {
