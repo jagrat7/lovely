@@ -819,7 +819,14 @@ void ScriptEngine::notifySettings (LoadedModule& module) {
     JS_SetPropertyStr (this->m_context, status, "enabled", JS_NewBool (this->m_context, true));
     this->notify (module, "mediaStatusChanged", status);
 
-    if (this->m_media.has_value () && this->m_media->playbackState != Media::MediaSource::Stopped) {
+    if (this->m_media->playbackState == Media::MediaSource::Stopped) {
+	// no player at all is stopped too, which is when a scene hides what it has for one
+	JSValue playback = JS_NewObject (this->m_context);
+	JS_SetPropertyStr (
+	    this->m_context, playback, "state", JS_NewInt32 (this->m_context, Media::MediaSource::Stopped)
+	);
+	this->notify (module, "mediaPlaybackChanged", playback);
+    } else {
 	this->notifyMedia (module, *this->m_media, nullptr);
     }
 }
