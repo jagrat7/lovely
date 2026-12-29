@@ -7,7 +7,7 @@ private screens, with `tools/verify.ts`.
 | Page | What it covers |
 |---|---|
 | [A wallpaper per screen](screens.md) | different wallpapers and settings, one across several screens, unplugging |
-| [Picture files](pictures.md) | photos and moving pictures shown by their path |
+| [Pictures and colors](pictures.md) | picture files, plain colors, the color around a wallpaper, sharp pixels |
 | [Fractional scaling](scaling.md) | sharp at any scale, and the pointer in the right place |
 | [Transitions](transitions.md) | fade, wipe, wave and grow |
 | [Scenes and settings](scenes.md) | drawing a scene, its own settings, color, zoom and speed |

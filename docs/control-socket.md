@@ -43,67 +43,141 @@ Keep the connection open until the answer arrives, which is what the `sleep` is 
 engine drops a program as soon as it stops sending, so a plain `printf | socat` runs the
 command but shows no answer.
 
+## Screens
+
+Each screen can have its own wallpaper, volume, speed and pause. Add `screens`, a list of
+screen names, to say which ones a command is for. The others stay as they are. Without
+`screens`, the command is for all of them.
+
+The names are the ones the engine was started with (`--screen`), or `default` in a window.
+A list holds 1 to 32 names. An unknown name is refused, and nothing changes. Screens joined
+with `--span` can't be named, and a `show` leaves them with the wallpaper they started with.
+
+## Show something
+
+`show` takes exactly one of these:
+
+| In `args` | Takes |
+|---|---|
+| `id` | a wallpaper's Workshop number or folder name: up to 64 letters, digits, `_` and `-` |
+| `path` | the full path of a JPG, PNG, BMP, GIF, WebP, AVIF, JPEG XL, SVG or video file |
+| `color` | a plain color, such as `"#1e2a3b"` |
+
+An `id` is looked up in `$XDG_DATA_HOME/lwe/wallpapers`, then
+`~/.local/share/lwe/wallpapers`, then your Steam Workshop folders. A file is known by what
+is in it, not by its name. See-through parts of a picture are black.
+
+```
+{"id":2,"cmd":"show","args":{"path":"/path/to/photo.avif","scaling":"fit","padding_color":"#1e2a3b"}}
+{"id":3,"cmd":"show","args":{"path":"/path/to/pixel-art.png","filter":"nearest"}}
+{"id":4,"cmd":"show","args":{"color":"#1e2a3b","screens":["DP-1"]}}
+```
+
+The rest is optional. Each `show` starts over: what you leave out goes back to how the
+engine was started, not to what the last `show` said.
+
+| In `args` | Takes | Without it |
+|---|---|---|
+| `screens` | a list of screen names | all screens |
+| `scaling` | `stretch`, `fit` (all of it shows), `fill` (covers the screen) or `default` | `--scaling`, else `default` |
+| `clamp` | what is past the wallpaper's edge: `clamp` stretches the edge out, `border` leaves it empty, `repeat` tiles | `--edge`, else `clamp` |
+| `padding_color` | the color of what is left empty, as `#rrggbb`. It sets `clamp` to `border` unless you give one | `--padding-color`, else black |
+| `filter` | `linear`, or `nearest` to keep pixel art sharp (no effect on SVG) | `--filter`, else `linear` |
+| `fit` | `{"zoom": 1 to 2, "pan_x": -1 to 1, "pan_y": -1 to 1}` | no zoom, centered |
+| `cc` | `[brightness, contrast, saturation, hue]`: the first three 0 to 4, hue in radians from -6.4 to 6.4 | `--color`, else `[1,1,1,0]` |
+| `speed` | 0 to 20; 0 stands still | `--speed`, else 1 |
+| `volume` | a whole number from 0 to 128 | `--volume`, else 15 |
+| `mouse` | true or false: whether it follows the mouse | on, unless `--no-mouse` |
+| `audio_processing` | true or false: whether it moves to sound | on, unless `--no-audioreactive` |
+| `properties` | the wallpaper's own settings, at most 64: names of letters, digits and `_` up to 64 long; values a number, true, false or text up to 256 long | the wallpaper's own values |
+| `ssfactor`, `clampcomposites` | the [size caps](command-line.md#settings) for this wallpaper, up to 4; 0 is no cap | as launched |
+| `texcomp` | true or false: compressed textures | as launched |
+| `texdetail` | `auto` or `full` | as launched |
+| `transition` | [how it comes on](#transitions) | it just changes |
+| `automute` | true or false: mute while another app plays sound | on, unless `--no-automute` |
+| `fullscreen_behavior` | `off`, `pause` or `stop` while an app is fullscreen | the last `set-fullscreen`, else `--fullscreen`, else `pause` (`stop` with `--daemon`) |
+| `fullscreen_pause` | the older form: true is `pause`, false is `off` | |
+
+`automute`, `fullscreen_behavior` and `fullscreen_pause` are for every screen, so a `show`
+with `screens` refuses them. A `show` on a paused screen puts up the first picture and stays
+paused. `ui_id`, `automatic`, `skip_objects` and `skip_effects` are for programs and
+debugging; the [fork map](FORK-MAP.md#3-command-api-verb--argument-vocabulary-srcwallpaperengineapicommanddispatchercpp---fork-only-file)
+has them.
+
 ## Transitions
 
 A `show` can bring the new wallpaper on with a `fade`, `wipe`, `wave` or `grow`, as
 [awww](https://codeberg.org/LGFae/awww) does:
 
 ```
-{"id":3,"cmd":"show","args":{"id":"1311951951","transition":{"type":"wipe","duration_ms":600,"angle":30}}}
+{"id":5,"cmd":"show","args":{"id":"1311951951","transition":{"type":"wipe","duration_ms":600,"angle":30}}}
 ```
 
 | In `transition` | Takes | Without it |
 |---|---|---|
 | `type` | `none`, `fade`, `wipe`, `wave` or `grow` | it is needed |
 | `duration_ms` | 0 to 60000 | 3000 |
-| `angle` | degrees, for `wipe` and `wave`: 0 comes in from the right, 90 from the top | 45 |
+| `angle` | degrees from -360 to 360, for `wipe` and `wave`: 0 comes in from the right, 90 from the top | 45 |
 | `position` | `[x, y]`, for `grow`: where it starts, from `[0, 0]` at the top left to `[1, 1]` | `[0.5, 0.5]` |
 
-It starts once the new wallpaper has something to show. Without `transition` the wallpaper
-just changes, and a restart never plays one again. `transition` under each screen in
-`status` is true while one runs.
+It starts once the new wallpaper has something to show. A restart never plays one again.
+`transition` under each screen in `status` is true while one runs.
 
-## Common commands
+## Other commands
 
-| `cmd` | `args` | What it does |
-|---|---|---|
-| `status` | none | Everything the engine is doing, including its `version` and settings |
-| `show` | `id`, `path` or `color`, and optional settings for that wallpaper | Changes the wallpaper |
-| `clear` | none | Takes the wallpaper away, which leaves the screen black |
-| `pause`, `resume` | none | Freezes the wallpaper, and starts it again |
-| `set-volume` | `volume`, 0 to 128 | Sets the sound volume |
-| `set-fps` | `fps`, 1 to 480 | Sets how many frames are drawn each second |
-| `set-speed` | `speed`, 0 to 20 | Sets how fast scenes play |
-| `set-fullscreen` | `behavior`: `off`, `pause` or `stop` | What to do while an app is fullscreen |
-| `set-app-conditions` | `behavior` as above, and `names`, a list of programs | Pauses or stops while one of those programs runs |
-| `release-outputs`, `acquire-outputs` | none | Takes the wallpaper off the screens, and puts it back (Wayland desktop only) |
-| `quit` | none | Stops the engine |
+The last column says which commands take [`screens`](#screens).
 
-`show` finds a wallpaper by its id in `$XDG_DATA_HOME/lwe/wallpapers`, then
-`~/.local/share/lwe/wallpapers`, then your Steam Workshop folders. It can also show a file
-or a plain color:
+| `cmd` | `args` | What it does | `screens` |
+|---|---|---|---|
+| `status` | none | Says [what the engine is doing](#status) | no |
+| `show` | see [above](#show-something) | Changes the wallpaper | yes |
+| `clear` | none | Takes the wallpaper away, which leaves the screen black | yes |
+| `pause`, `resume` | none | Freezes the wallpaper, and starts it again | yes |
+| `set-volume` | `volume`, 0 to 128 | Sets the sound volume | yes |
+| `set-speed` | `speed`, 0 to 20 | Sets how fast it plays | yes |
+| `set-fit` | at least one of `zoom` (1 to 2), `pan_x`, `pan_y` (-1 to 1); `id` to change it only where that wallpaper shows | Zooms and moves the wallpaper | yes |
+| `set-mouse` | `enabled`, true or false | Whether it follows the mouse | yes |
+| `set-audio` | `enabled` | Whether it moves to sound | yes |
+| `set-parallax` | `enabled` | Whether layers shift with the mouse | yes |
+| `set-particles` | `enabled` | Turns particles on or off; a scene loads again | yes |
+| `set-fps` | `fps`, 1 to 480 | Sets how many frames are drawn each second | no |
+| `set-fullscreen` | `behavior`: `off`, `pause` or `stop` | What to do while an app is fullscreen | no |
+| `set-fullscreen-ignore` | `app_ids`, up to 128 names | Apps whose fullscreen windows don't count (Wayland only) | no |
+| `set-app-conditions` | `behavior` as above, and `names`, up to 128 programs | Pauses or stops while one of those programs runs | no |
+| `release-outputs`, `acquire-outputs` | none | Takes the wallpaper off the screens, and puts it back (Wayland desktop only) | no |
+| `set-overlay` | at least one of `text` (up to 512 ASCII characters), `corner` (`top-left`, `top-right`, `bottom-left` or `bottom-right`), `visible` | Writes a label on the wallpaper | no |
+| `ping` | none | Says the program is still there, for [`--watchdog`](command-line.md#settings) | no |
+| `quit` | none | Stops the engine | no |
+| `set-skip` | `ids`, up to 256 object numbers | Debugging: hides parts of a scene | yes |
+| `list-objects` | none | Debugging: lists the parts of a scene | no |
+| `set-instrument` | `name`, `enabled` | Debugging: turns a kind of log message on or off | no |
+| `set-tuning` | `classic_k`, `classic_exp`, `audio_gain`, `audio_smooth` | Debugging: tunes lights and sound reaction | no |
 
-```
-{"id":4,"cmd":"show","args":{"path":"/home/me/photo.avif","scaling":"fit","padding_color":"#1e2a3b"}}
-{"id":5,"cmd":"show","args":{"path":"/home/me/pixel-art.png","filter":"nearest"}}
-{"id":6,"cmd":"show","args":{"color":"#1e2a3b","screens":["DP-1"]}}
-```
-
-- `path` is the full path of a JPG, PNG, BMP, GIF, WebP, AVIF, JPEG XL, SVG or video file.
-- `padding_color` fills what the wallpaper leaves empty, for any type of wallpaper.
-- `filter` is `linear`, or `nearest` to keep the pixels of pixel art sharp.
-- `screens` picks the screens; the others keep their wallpaper.
-
-All 24 commands, with every argument and limit, are in the
+All 25 commands, with every argument and limit, are also in the
 [fork map, chapter 8](FORK-MAP.md#3-command-api-verb--argument-vocabulary-srcwallpaperengineapicommanddispatchercpp---fork-only-file);
 how they work inside is in [chapter 1](FORK-MAP.md#1-daemon-mode-and-the-command-api). The
 message format is written down in
 [`CommandDispatcher.h`](../src/WallpaperEngine/Api/CommandDispatcher.h).
 
+## Status
+
+The `status` answer has, among other things:
+
+- `version`, the running engine's
+- `screens`: for each screen, what it shows (`id`, `path`, `color`, `title`), its settings
+  (`paused`, `volume`, `speed`, `scaling`, `clamp`, `filter`, `padding_color`, `fit`, `cc`,
+  `mouse`, `parallax`, `particles`, `audio_processing`), whether it is `connected`, and
+  `transition`. Screens joined with `--span` are not listed.
+- `outputs`: whether the wallpaper is on the screens (`live` or `released`), and why not
+- `fps`, `automute` and `fullscreen_behavior`, which are for every screen
+- `config`: each [setting](command-line.md#settings) and where it came from
+
+Settings outside `screens`, such as `volume`, describe the first screen by name.
+
 ## What it remembers
 
-With `--daemon`, the engine saves the wallpaper and the playback settings each time one
-changes, and brings them back when it starts again. No other program has to be running.
+With `--daemon`, the engine saves each screen's wallpaper and playback settings each time
+one changes, and brings them back when it starts again. No other program has to be running.
 With `--listen` alone, nothing is saved. Taking the wallpaper off the screens
 (`release-outputs`, or `lwe off`) is never saved.
 

@@ -18,6 +18,9 @@ limits off, start the engine with `--resclamp 0 --effectclamp 0`, or set
 `LWE_SSFACTOR=0` and `LWE_CLAMPCOMPOSITES=0` in its environment. A `show` command can
 also carry its own `ssfactor` and `clampcomposites` for one wallpaper.
 
+Pixel art that looks smeared is something else: it is enlarged with blending. Use
+`--filter nearest`, or `"filter": "nearest"` in a `show` command.
+
 ## The program no longer starts after a system update
 
 If you built it yourself, [build it again](building.md#when-a-build-goes-wrong).

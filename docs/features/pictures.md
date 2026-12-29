@@ -1,21 +1,28 @@
-# Picture files
+# Pictures and colors
 
-Any picture on the disk can be the wallpaper, without making a wallpaper of it first. A still
-one is drawn once, without the graphics card, and then costs next to nothing.
+Any picture on the disk can be the wallpaper, without making a wallpaper of it first. So can
+a plain color. On a Wayland desktop a still one is drawn once, without the graphics card, and
+then costs next to nothing.
 
 ## Sub-features
 
 | What | Automatic test |
 |---|---|
-| PNG, JPEG, WebP, BMP and GIF look right, see-through and turned ones too | `pictures.test.ts` |
-| Animated GIF and WebP files move | `pictures.test.ts`, their first picture |
+| PNG, JPEG, WebP, BMP, GIF, AVIF, JPEG XL and SVG look right, see-through and turned ones too | `pictures.test.ts` |
+| Animated GIF, WebP and AVIF files move | `pictures.test.ts`, their first picture |
 | A still picture is drawn once, without OpenGL | `pictures.test.ts` |
+| An SVG is sharp at any zoom, and can't load other files or anything from the network | `pictures.test.ts` |
+| A plain color fills a screen | `pictures.test.ts` |
+| The padding color fills what any wallpaper leaves empty | `pictures.test.ts` |
+| `nearest` keeps the pixels of pixel art sharp | `pictures.test.ts` |
 | A broken, huge or missing file is refused, and the old wallpaper stays | `engine.tear.ts`, `test/fuzz` |
 
 ## How to get to it
 
-- `show` with `path` instead of `id`, the absolute path of a file.
-- The path in place of a wallpaper when [starting the engine](../command-line.md#show-a-wallpaper).
+- `show` with `path`, the absolute path of a file, or `color`, instead of `id`.
+- `show` with [`padding_color` and `filter`](../control-socket.md#show-something).
+- A file or a color in place of a wallpaper, `--padding-color` and `--filter` when
+  [starting the engine](../command-line.md#show-a-wallpaper).
 
 ## Driving it with tools/verify.ts
 
@@ -36,6 +43,46 @@ tools/verify.ts stop
 - The still picture needs far less memory than the moving one.
 - `README.md` is refused with a reason, and `cmp` says nothing.
 
+AVIF, JPEG XL and SVG:
+
+```
+tools/verify.ts start 640x360
+for name in photo.avif photo.jxl photo.svg rotated.avif rotated.jxl see-through.svg; do
+  tools/verify.ts show test/engine/files/$name | jq -c '.[] | {title}'; tools/verify.ts shot $name
+done
+tools/verify.ts show test/engine/files/moving.avif | jq -c '.[] | {title}'; sleep 1
+tools/verify.ts status | jq -c '[.screens[].frames]'; sleep 1
+tools/verify.ts status | jq -c '[.screens[].frames]'
+tools/verify.ts stop
+```
+
+- The `photo` and `rotated` pictures all show the four quarters as `still` does.
+- `see-through.svg` shows its shapes on black.
+- `frames` of `moving.avif` grows.
+
+Colors and sharp pixels, on a tall screen so there is room left around a picture:
+
+```
+tools/verify.ts start 360x480
+tools/verify.ts send show '{"color":"#c04020"}'; sleep 1; tools/verify.ts shot color
+tools/verify.ts show test/engine/files/photo.jpg '{"scaling":"fit","padding_color":"#1e2a3b"}' | jq -c '.[] | {padding_color, clamp}'
+tools/verify.ts shot padding-photo
+tools/verify.ts show gif '{"scaling":"fit","padding_color":"#1e2a3b"}' | jq -c '.[] | {title}'; sleep 1
+tools/verify.ts shot padding-video
+tools/verify.ts show test/engine/files/pixels.png '{"scaling":"fit","filter":"nearest"}' | jq -c '.[] | {filter}'
+tools/verify.ts shot sharp
+tools/verify.ts show test/engine/files/pixels.png '{"scaling":"fit"}' | jq -c '.[] | {filter}'
+tools/verify.ts shot smooth
+cmp build/verify/sharp-HEADLESS-1.png build/verify/smooth-HEADLESS-1.png
+tools/verify.ts stop
+```
+
+- `color` is one brick red from edge to edge.
+- `padding-photo` and `padding-video` have dark blue above and below.
+- `sharp` is hard-edged blocks, `smooth` blends them, and `cmp` finds a difference. With no padding
+  color, the top and bottom rows stretch to the edges of the screen.
+
 ## Gotchas
 
 - The content decides what a file is, not its name: `test/engine/files/video.jpg` is a video.
+- A moving AVIF plays as a video. An animated JPEG XL shows its first picture only.

@@ -8,8 +8,9 @@ Lovely's program is called `linux-wallpaperengine`, because that is the name
 - A 64-bit Intel or AMD computer (x86-64). Nothing else is supported.
 - glibc 2.39 or newer, for the ready-made release: Arch, Fedora 40 or newer,
   Ubuntu 24.04 or newer, or Debian 13. The release is built on Ubuntu 24.04.
-- Wallpaper Engine, installed through Steam. Most wallpapers use files that come
-  with it. If yours are somewhere else, point to them with `--assetsfolder`.
+- Wallpaper Engine, installed through Steam, for its wallpapers. Most use files that come
+  with it. If yours are somewhere else, point to them with `--assetsfolder`. Your own
+  pictures, videos and plain colors work without it.
 - A Wayland desktop that lets programs draw the background (it must support
   `wlr-layer-shell`, as Hyprland, sway and KDE Plasma do), or X11.
 

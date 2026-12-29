@@ -5,7 +5,8 @@ covers the common ones, and the rules that don't fit there.
 
 ## Show a wallpaper
 
-A wallpaper is a Steam Workshop number or a folder. Name a screen, then its wallpaper:
+A wallpaper is a Steam Workshop number, a folder, a picture or video file, or a plain color.
+Name a screen, then its wallpaper:
 
 ```
 linux-wallpaperengine --screen DP-1 --wallpaper 2317494988
@@ -17,12 +18,18 @@ Your desktop names the screens. `hyprctl monitors`, `swaymsg -t get_outputs` or,
 | To do this | Run |
 |---|---|
 | Try a wallpaper in a window | `linux-wallpaperengine 2317494988` |
+| Show a photo | `linux-wallpaperengine --screen DP-1 --wallpaper ~/Pictures/photo.jpg` |
+| Show a plain color | `linux-wallpaperengine --screen DP-1 --wallpaper "#1e2a3b"` |
+| Show all of a picture, with black around it | add `--scaling fit --padding-color "#000000"` after the wallpaper |
 | Use a different wallpaper on each screen | `linux-wallpaperengine --screen DP-1 --wallpaper 2317494988 --screen HDMI-A-1 --wallpaper 1108150151` |
 | Stretch one wallpaper across two screens | `linux-wallpaperengine --span DP-1,HDMI-A-1 --wallpaper 2317494988` |
 | Play a playlist saved in Wallpaper Engine | `linux-wallpaperengine --screen DP-1 --steamplaylist "My playlist"` |
 | Wait for commands from another program | `linux-wallpaperengine --screen DP-1 --daemon` |
 | See which settings a wallpaper has | `linux-wallpaperengine --list-properties 2317494988` |
 | Print the version alone and exit | `linux-wallpaperengine --version` |
+
+Files can be JPG, PNG, BMP, GIF, WebP, AVIF, JPEG XL, SVG or video. On a Wayland desktop a
+still picture or a color is drawn without the graphics card.
 
 `--daemon` keeps the engine running in the background of your desktop and remembers what
 it showed. See [Controlling it while it runs](control-socket.md).
@@ -56,7 +63,7 @@ commands about an engine that is already running:
 
 | Command | What it does |
 |---|---|
-| `lwe status` | Prints what is on screen ("last shown" while the screens are off), whether the screens are on and why not, the running version, and the settings |
+| `lwe status` | Prints what is on the first screen ("last shown" while the screens are off), whether the screens are on and why not, the running version, and the settings |
 | `lwe off` | Takes the wallpaper off every screen, on the Wayland desktop only |
 | `lwe on` | Puts it back |
 | `lwe --version` | Prints the installed version |
@@ -126,7 +133,7 @@ A wallpaper that looks soft is often the `--resclamp` limit; see
 
 ## Plainer flag names
 
-Every flag keeps its old spelling. Fifteen also have a plainer name. Both
+Every flag keeps its old spelling. Sixteen also have a plainer name. Both
 spellings are the same flag, so giving both for a flag that can appear only once
 is refused.
 
@@ -145,6 +152,7 @@ is refused.
 | `--no-particles` | `--disable-particles` |
 | `--no-mouse` | `--disable-mouse` |
 | `--no-parallax` | `--disable-parallax` |
+| `--property` | `--set-property` |
 | `--fullscreen-active-only` | `--fullscreen-pause-only-active` |
 | `--fullscreen-ignore` | `--fullscreen-pause-ignore-appid` |
 
@@ -156,9 +164,9 @@ named just before it; given before any screen, it sets the window and the
 starting value for the screens named after it.
 
 `--padding-color "#1e2a3b"` colors what the wallpaper leaves empty, as with
-`--scaling fit`. It is placed like `--edge` and sets `--edge blank`. A color can
-also be the wallpaper itself: `--wallpaper "#1e2a3b"`. `--filter nearest`, placed
-the same way, keeps the pixels of pixel art sharp.
+`--scaling fit`. It is placed like `--edge` and sets `--edge blank`; an `--edge` after
+it wins. `--filter nearest`, placed the same way, keeps the pixels of pixel art
+sharp.
 
 ## When an app is fullscreen
 

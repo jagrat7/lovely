@@ -16,8 +16,8 @@ speed of any.
 ## How to get to it
 
 - `show` with `id`, and `properties`, `cc`, `fit`, `speed` or any other
-  [setting](../FORK-MAP.md#3-command-api-verb--argument-vocabulary-srcwallpaperengineapicommanddispatchercpp---fork-only-file).
-- `set-speed`, `set-fit` and other [commands](../control-socket.md#common-commands) while it runs.
+  [setting](../control-socket.md#show-something).
+- `set-speed`, `set-fit` and other [commands](../control-socket.md#other-commands) while it runs.
 - `--list-properties ID` prints the settings a wallpaper has.
 
 ## Driving it with tools/verify.ts

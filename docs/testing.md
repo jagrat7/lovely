@@ -29,9 +29,10 @@ have a check to run for each thing the engine does.
 
 ## Pictures
 
-The engine tests also draw the scenes in `test/engine/scenes`, and each kind of transition
-halfway, and compare them to the approved pictures in `test/engine/pictures`. When one differs, the new picture and a
-marked copy are saved in `test/engine/changed`.
+The engine tests also draw the scenes in `test/engine/scenes`, the picture files in
+`test/engine/files`, and each kind of transition halfway, and compare them to the approved
+pictures in `test/engine/pictures`. When one differs, the new picture and a marked copy are
+saved in `test/engine/changed`.
 
 If you changed how something looks on purpose, approve the new pictures from
 `test/engine`, and look at them before you commit them:
