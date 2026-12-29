@@ -4,6 +4,7 @@ import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { crc32, deflateSync } from "node:zlib";
 import { PNG } from "pngjs";
 import { ENGINE, exited, until } from "./engine.ts";
 
@@ -15,7 +16,33 @@ const FRAME = 16 + WIDTH * HEIGHT * 4;
 const MESA = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
 const RED = [255, 0, 0];
 const BLUE = [0, 0, 255];
+const WHITE = [255, 255, 255];
 const NO_COVER = [128, 128, 128];
+
+/** A white PNG with one bit per pixel, whose file stays small however large it is. */
+const whitePicture = (size: number) => {
+  const chunk = (name: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(name), data]);
+    const ends = Buffer.alloc(8);
+    ends.writeUInt32BE(data.length, 0);
+    ends.writeUInt32BE(crc32(body), 4);
+    return Buffer.concat([ends.subarray(0, 4), body, ends.subarray(4)]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header[8] = 1;
+  const rows = Buffer.alloc((size / 8 + 1) * size, 255);
+  for (let y = 0; y < size; y++) rows[y * (size / 8 + 1)] = 0;
+  return Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), chunk("IHDR", header), chunk("IDAT", deflateSync(rows)), chunk("IEND", Buffer.alloc(0))]);
+};
+
+/** A picture that takes seconds to draw. */
+const slowPicture = () => {
+  const noise = Array.from({ length: 15 }, (_, i) => `<feTurbulence baseFrequency="0.5" numOctaves="9" seed="${i}" result="n${i}"/>`);
+  const all = noise.map((_, i) => `<feMergeNode in="n${i}"/>`);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><filter id="slow" x="0" y="0" width="1" height="1">${noise.join("")}<feMerge>${all.join("")}</feMerge></filter><rect width="1024" height="1024" filter="url(#slow)"/></svg>`;
+};
 
 let dir: string;
 let player: string;
@@ -30,6 +57,9 @@ beforeAll(() => {
     for (let i = 0; i < picture.data.length; i += 4) picture.data.set([...color, 255], i);
     writeFileSync(join(dir, `${name}.png`), PNG.sync.write(picture));
   }
+  writeFileSync(join(dir, "large.png"), whitePicture(5000));
+  writeFileSync(join(dir, "too large.png"), whitePicture(8000));
+  writeFileSync(join(dir, "slow.png"), slowPicture());
 });
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -37,7 +67,7 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 interface Shown { sleeve: number[]; state: string; title: number; bar: number[] }
 
 /** Runs the scene with a player that plays `first`, or none, and hands `next` what is on the screen and the player. */
-const listen = async (first: string | undefined, next: (sees: (what: Partial<Shown>) => Promise<true>, play: (line: string) => void) => Promise<unknown>) => {
+const listen = async (first: string | undefined, next: (sees: (what: Partial<Shown>) => Promise<true>, play: (line: string) => void, drawn: () => number) => Promise<unknown>) => {
   const here = mkdtempSync(join(dir, "run-"));
   for (const name of ["assets", "state", "cache", "config"]) mkdirSync(join(here, name));
   const running: ChildProcess[] = [];
@@ -64,8 +94,9 @@ const listen = async (first: string | undefined, next: (sees: (what: Partial<Sho
     start(ENGINE, ["--headless", "--window", `0x0x${WIDTH}x${HEIGHT}`, "--assets-dir", join(here, "assets"), "--silent",
       "--no-audio-processing", "--fps", "20", "--frame-stream", frames, join(import.meta.dir, "scenes", "cover")], env).stdout!.resume();
 
+    const drawn = () => existsSync(frames) ? Math.floor(statSync(frames).size / FRAME) : 0;
     const look = (): Shown | undefined => {
-      const count = existsSync(frames) ? Math.floor(statSync(frames).size / FRAME) : 0;
+      const count = drawn();
       if (count === 0) return undefined;
       const picture = Buffer.alloc(FRAME);
       const file = openSync(frames, "r");
@@ -86,7 +117,7 @@ const listen = async (first: string | undefined, next: (sees: (what: Partial<Sho
         return Array.isArray(value) ? close(seen as number[], value) : seen === value;
       })) || undefined;
     }).catch((error: Error) => { throw new Error(`${error.message}, not ${JSON.stringify(last)}\n${readFileSync(join(here, "log"), "utf8").slice(-2000)}`); });
-    await next(sees as (what: Partial<Shown>) => Promise<true>, (text) => plays!.stdin!.write(`${text}\n`));
+    await next(sees as (what: Partial<Shown>) => Promise<true>, (text) => plays!.stdin!.write(`${text}\n`), drawn);
   } finally {
     for (const child of running.reverse()) {
       child.kill("SIGKILL");
@@ -126,3 +157,47 @@ test("a cover address that is empty or leads nowhere is no cover", async () => {
     await sees({ sleeve: NO_COVER, title: 6 });
   });
 }, 40_000);
+
+// Regression: the drawing thread waited for the cover of a song that was skipped until it was decoded.
+test("the picture keeps moving when a song is skipped whose cover takes long", async () => {
+  await listen(`Playing\tFour\tSinger\t${cover("red cover")}`, async (sees, play, drawn) => {
+    await sees({ sleeve: RED });
+    play(`Playing\tSlow\tSinger\t${cover("slow")}`);
+    await Bun.sleep(700);
+    let last = drawn();
+    let since = performance.now();
+    let longest = 0;
+    const watch = setInterval(() => {
+      const now = performance.now();
+      longest = Math.max(longest, now - since);
+      if (drawn() !== last) [last, since] = [drawn(), now];
+    }, 20);
+    for (const name of ["red cover", "slow", "blue"]) play(`Playing\tSecond\tSinger\t${cover(name)}`);
+    await sees({ sleeve: BLUE, title: 6 }).finally(() => clearInterval(watch));
+    expect(longest).toBeLessThan(1500);
+  });
+}, 60_000);
+
+// Regression: a cover of a few kilobytes could take a gigabyte to decode.
+test("a cover with far more pixels than any song has is no cover", async () => {
+  await listen(`Playing\tFour\tSinger\t${cover("large")}`, async (sees, play) => {
+    await sees({ sleeve: WHITE });
+    play(`Playing\tSecond\tSinger\t${cover("too large")}`);
+    await sees({ sleeve: NO_COVER, title: 6 });
+  });
+}, 40_000);
+
+// Regression: the song of a player that hangs stayed until the player was gone.
+test("a player that hangs is forgotten until it answers or says what it plays", async () => {
+  const song = `Playing\tFour\tSinger\t${cover("red cover")}`;
+  await listen(song, async (sees, play) => {
+    await sees({ sleeve: RED, state: "playing", title: 4 });
+    play("hang");
+    await sees({ sleeve: NO_COVER, state: "stopped" });
+    play(`Playing\tSecond\tSinger\t${cover("blue")}`);
+    await sees({ sleeve: BLUE, state: "playing", title: 6 });
+    await sees({ sleeve: NO_COVER, state: "stopped" });
+    play("wake");
+    await sees({ sleeve: BLUE, state: "playing", title: 6 });
+  });
+}, 90_000);

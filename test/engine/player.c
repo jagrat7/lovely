@@ -1,6 +1,7 @@
 /* A music player for the tests: player NAME. Each line it reads is what it plays from then on, with tabs between
    state, title, artist and cover address, such as "Playing\tSong\tSinger\tfile:///cover.png". It answers what the
-   MPRIS part of the engine asks, on the bus of DBUS_SESSION_BUS_ADDRESS. */
+   MPRIS part of the engine asks, on the bus of DBUS_SESSION_BUS_ADDRESS. After the line "hang" it answers nothing
+   more, but still says what it plays from then on; after "wake" it answers again and says nothing by itself. */
 #include <dbus/dbus.h>
 #include <poll.h>
 #include <stdio.h>
@@ -12,6 +13,7 @@
 
 static char line[4096] = "Stopped\t\t\t";
 static char *field[4] = { line, line, line, line };
+static int hangs = 0;
 
 static void variant (DBusMessageIter *to, int type, const char *signature, const void *value) {
     DBusMessageIter inner;
@@ -80,7 +82,7 @@ static void answer (DBusConnection *bus, DBusMessage *call) {
     dbus_int64_t position = 42 * 1000000LL;
     DBusMessageIter args;
     DBusMessage *reply;
-    if (!dbus_message_is_method_call (call, PROPERTIES, "Get")) return;
+    if (hangs || !dbus_message_is_method_call (call, PROPERTIES, "Get")) return;
     dbus_message_get_args (call, NULL, DBUS_TYPE_STRING, &interface, DBUS_TYPE_STRING, &property, DBUS_TYPE_INVALID);
     reply = dbus_message_new_method_return (call);
     dbus_message_iter_init_append (reply, &args);
@@ -91,11 +93,18 @@ static void answer (DBusConnection *bus, DBusMessage *call) {
     dbus_message_unref (reply);
 }
 
+/* 0 at the end, 1 for a song and 2 for something else */
 static int next (void) {
+    static char read[sizeof line];
     char *at = line;
     int i;
-    if (!fgets (line, sizeof line, stdin)) return 0;
-    line[strcspn (line, "\n")] = 0;
+    if (!fgets (read, sizeof read, stdin)) return 0;
+    read[strcspn (read, "\n")] = 0;
+    if (!strcmp (read, "hang") || !strcmp (read, "wake")) {
+	hangs = *read == 'h';
+	return 2;
+    }
+    strcpy (line, read);
     for (i = 0; i < 4; i++) {
 	field[i] = at;
 	at += strcspn (at, "\t");
@@ -126,8 +135,9 @@ int main (int argc, char **argv) {
 	dbus_connection_flush (bus);
 	poll (wait, 2, 100);
 	if (wait[0].revents) {
-	    if (!next ()) return 0;
-	    announce (bus);
+	    const int what = next ();
+	    if (!what) return 0;
+	    if (what == 1) announce (bus);
 	}
 	if (!dbus_connection_read_write (bus, 0)) return 0;
     }
