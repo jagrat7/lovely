@@ -44,16 +44,20 @@ CWeb::CWeb (
 
     this->m_instanceId = this->m_helper.allocateInstance ();
 
-    // CEF accepts 1..60 for a windowless frame rate; nothing downstream clamps it
-    const uint32_t framerate = static_cast<uint32_t> (
-	std::min (60, std::max (1, context.getApp ().getContext ().settings.render.maximumFPS))
-    );
+    this->m_framerate = this->wantedFramerate ();
 
     // the helper builds the <scheme>://root/<filename> URL from these two fields; the
     // scheme name is derived the same way on both sides (WPSchemeHandlerFactory)
     this->m_helper.create (
 	this->m_instanceId, this->getWeb ().project.workshopId, this->getWeb ().filename,
-	static_cast<uint32_t> (this->m_width), static_cast<uint32_t> (this->m_height), framerate
+	static_cast<uint32_t> (this->m_width), static_cast<uint32_t> (this->m_height), this->m_framerate
+    );
+}
+
+uint32_t CWeb::wantedFramerate () const {
+    // CEF accepts 1..60 for a windowless frame rate; nothing downstream clamps it
+    return static_cast<uint32_t> (
+	std::clamp (this->getContext ().getApp ().getContext ().settings.render.maximumFPS, 1, 60)
     );
 }
 
@@ -161,6 +165,12 @@ void CWeb::renderFrame (const glm::ivec4& viewport) {
     // ensure the viewport matches the window size, and resize if needed
     if (viewport.z != this->getWidth () || viewport.w != this->getHeight ()) {
 	this->setSize (viewport.z, viewport.w);
+    }
+
+    // set-fps changes it while the page runs
+    if (const uint32_t framerate = this->wantedFramerate (); framerate != this->m_framerate) {
+	this->m_framerate = framerate;
+	this->m_helper.setFramerate (this->m_instanceId, framerate);
     }
 
     if (!this->m_propertiesInjected && this->m_helper.isPageLoaded (this->m_instanceId)) {

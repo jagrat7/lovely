@@ -118,6 +118,7 @@ public:
 	uint32_t framerate
     );
     void resize (InstanceId id, uint32_t width, uint32_t height);
+    void setFramerate (InstanceId id, uint32_t framerate);
     void mouseMove (InstanceId id, int32_t x, int32_t y);
     void mouseClick (InstanceId id, int32_t x, int32_t y, MouseButton button, bool released);
     void injectProperties (InstanceId id, const std::vector<PropertyValue>& properties);

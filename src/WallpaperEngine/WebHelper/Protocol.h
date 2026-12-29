@@ -10,7 +10,7 @@ namespace WallpaperEngine::WebHelper {
 using InstanceId = uint32_t;
 
 /** protocol revision, carried in the spawn config so a stale binary pair fails loudly */
-inline constexpr uint32_t PROTOCOL_VERSION = 1;
+inline constexpr uint32_t PROTOCOL_VERSION = 2;
 
 enum class MessageType : uint16_t {
     Create = 0x0001,
@@ -21,6 +21,7 @@ enum class MessageType : uint16_t {
     SetProperty = 0x0006,
     AudioSpectrum = 0x0007,
     Destroy = 0x0008,
+    SetFramerate = 0x0009,
 
     /** announces a new shm generation, NOT a new frame; see encodeFrameReady below */
     FrameReady = 0x8001,
@@ -137,6 +138,7 @@ std::vector<uint8_t> encodeCreate (
     uint32_t framerate
 );
 std::vector<uint8_t> encodeResize (InstanceId id, uint32_t width, uint32_t height);
+std::vector<uint8_t> encodeSetFramerate (InstanceId id, uint32_t framerate);
 std::vector<uint8_t> encodeMouseMove (InstanceId id, int32_t x, int32_t y);
 std::vector<uint8_t> encodeMouseClick (InstanceId id, int32_t x, int32_t y, MouseButton button, bool released);
 std::vector<uint8_t> encodeInjectProperties (InstanceId id, const std::vector<PropertyValue>& properties);

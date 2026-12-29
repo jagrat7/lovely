@@ -1608,9 +1608,8 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
     }
 
     if (command.cmd == "set-fps") {
-	// the frame cap. Live for the GL path (the driver recomputes its budget every
-	// pass); a CEF wallpaper's windowless_frame_rate is fixed at browser creation,
-	// so web scenes adopt the new cap on their next show, not mid-scene.
+	// the frame cap, live: the driver recomputes its budget every pass, and a web wallpaper tells its
+	// browser with the next frame (CWeb::renderFrame)
 	const auto fps = command.args["fps"].get<int> ();
 	this->m_context.settings.render.maximumFPS = fps;
 	sLog.out ("API: fps cap set to ", fps);

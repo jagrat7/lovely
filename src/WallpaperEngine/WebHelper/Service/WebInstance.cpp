@@ -124,6 +124,14 @@ void WebInstance::setSize (const int width, const int height) {
     }
 }
 
+void WebInstance::setFramerate (const int framerate) {
+    this->m_framerate = framerate;
+
+    if (this->m_browser != nullptr) {
+	this->m_browser->GetHost ()->SetWindowlessFrameRate (framerate);
+    }
+}
+
 void WebInstance::execute (const std::string& script) {
     if (this->m_browser == nullptr) {
 	return;
