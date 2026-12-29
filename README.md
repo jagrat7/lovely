@@ -69,7 +69,7 @@ option, and [the command line guide](docs/command-line.md) explains them.
 Start it with `--daemon`, and it waits for commands:
 
 ```
-linux-wallpaperengine --screen DP-1 --daemon
+linux-wallpaperengine --daemon
 ```
 
 Then, from another terminal, tell it what to show:

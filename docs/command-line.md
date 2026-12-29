@@ -23,7 +23,7 @@ Your desktop names the screens. `hyprctl monitors`, `swaymsg -t get_outputs` or,
 | Show all of a picture, with black around it | add `--scaling fit --padding-color "#000000"` after the wallpaper |
 | Use a different wallpaper on each screen | `linux-wallpaperengine --screen DP-1 --wallpaper 2317494988 --screen HDMI-A-1 --wallpaper 1108150151` |
 | Stretch one wallpaper across two screens | `linux-wallpaperengine --span DP-1,HDMI-A-1 --wallpaper 2317494988` |
-| Wait for commands from another program | `linux-wallpaperengine --screen DP-1 --daemon` |
+| Wait for commands from another program | `linux-wallpaperengine --daemon` |
 | See which settings a wallpaper has | `linux-wallpaperengine --list-properties 2317494988` |
 | Print the version alone and exit | `linux-wallpaperengine --version` |
 
