@@ -2,6 +2,7 @@
 
 #include "CRenderable.h"
 #include "PathStrip.h"
+#include "PuppetCanvas.h"
 #include "PuppetModel.h"
 #include "WallpaperEngine/Render/CObject.h"
 #include "WallpaperEngine/Render/Objects/Effects/CPass.h"
@@ -64,6 +65,8 @@ public:
      * @param asInput The last texture used as output (if needed)
      */
     void pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::shared_ptr<const TextureProvider>* asInput);
+
+    [[nodiscard]] std::optional<glm::mat4> attachment (const std::string& name) const override;
 
     [[nodiscard]] bool isCompositionLayer () const;
     [[nodiscard]] bool copiesCompositionBackground () const;
@@ -136,6 +139,11 @@ private:
     std::vector<glm::mat4> m_puppetSkinMatrices = {};
     std::vector<glm::vec3> m_puppetSkinnedPositions = {};
     std::vector<GLfloat> m_puppetSkinnedFlat = {};
+    PuppetModel::Surface m_puppetSurface;
+    std::vector<float> m_puppetAlphas;
+    std::unique_ptr<PuppetCanvas> m_puppetCanvas;
+    /** What the first pass draws, which the canvas works on. */
+    std::shared_ptr<const CFBO> m_puppetPicture;
 
     glm::mat4 m_modelViewProjectionScreen = {};
     glm::mat4 m_modelViewProjectionPass = {};

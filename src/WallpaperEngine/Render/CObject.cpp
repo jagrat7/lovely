@@ -71,6 +71,16 @@ const Objects::CPath* CObject::bendsAlong (const Object& object) const {
     return path != nullptr && !path->getCurve ().getSamples ().empty () ? path : nullptr;
 }
 
+CObject::ResolvedTransform CObject::decompose (const glm::mat4& matrix) {
+    const glm::mat3 axes (matrix);
+    const glm::vec3 size { glm::length (axes[0]), glm::length (axes[1]), glm::length (axes[2]) };
+    return { glm::vec3 (matrix[3]), size,
+	     { axes[0] / std::max (size.x, 1e-6f), axes[1] / std::max (size.y, 1e-6f),
+	       axes[2] / std::max (size.z, 1e-6f) } };
+}
+
+std::optional<glm::mat4> CObject::attachment (const std::string&) const { return std::nullopt; }
+
 CObject::ResolvedTransform CObject::resolveTransform (const Object& object) const {
     // Bounds the walk up, which a cycle would make endless
     constexpr int kMaxParentDepth = 32;
@@ -98,6 +108,12 @@ CObject::ResolvedTransform CObject::resolveTransform (const Object& object) cons
 	}
 	if (parent == nullptr && current->parent.has_value ()) {
 	    parent = this->getScene ().getObject (*current->parent);
+	    const auto point = parent != nullptr && !current->attachment.empty ()
+		? parent->attachment (current->attachment)
+		: std::nullopt;
+	    if (point.has_value ()) {
+		resolved = decompose (*point) * resolved;
+	    }
 	}
 	if (parent == nullptr) {
 	    break;

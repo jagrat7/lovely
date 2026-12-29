@@ -148,6 +148,15 @@ struct SceneData {
 
     bool transparentSorting = false;
 
+    /** What pulls on the ropes of puppets and models */
+    struct {
+	UserSettingUniquePtr gravityDirection;
+	UserSettingUniquePtr gravityStrength;
+	UserSettingUniquePtr windEnabled;
+	UserSettingUniquePtr windDirection;
+	UserSettingUniquePtr windStrength;
+    } physics;
+
     ObjectList objects;
 };
 

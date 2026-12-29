@@ -78,6 +78,7 @@ private:
     float m_rootYaw = 0.0f;
     DynamicValue m_rootDelta { glm::vec3 (0.0f) };
     DynamicValue m_rootDeltaYaw { 0.0f };
+    PuppetModel::Simulation m_simulation;
 
     const ModelObject& m_model;
 

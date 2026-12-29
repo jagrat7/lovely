@@ -548,6 +548,12 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Objects/CImage.cpp
     src/WallpaperEngine/Render/Objects/PuppetModel.h
     src/WallpaperEngine/Render/Objects/PuppetModel.cpp
+    src/WallpaperEngine/Render/Objects/PuppetCanvas.h
+    src/WallpaperEngine/Render/Objects/PuppetCanvas.cpp
+    src/WallpaperEngine/Render/Objects/PuppetRope.h
+    src/WallpaperEngine/Render/Objects/PuppetRope.cpp
+    src/WallpaperEngine/Render/Objects/PuppetSpatial.cpp
+    src/WallpaperEngine/Render/Objects/PuppetSurface.cpp
     src/WallpaperEngine/Render/Objects/CModel.h
     src/WallpaperEngine/Render/Objects/CCamera.cpp
     src/WallpaperEngine/Render/Objects/CSprite.cpp

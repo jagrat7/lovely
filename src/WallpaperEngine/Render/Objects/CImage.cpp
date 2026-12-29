@@ -526,7 +526,8 @@ void CImage::uploadPuppetPositions (const std::vector<GLfloat>& raw, const glm::
 
 void CImage::updatePuppetAnimation () {
     if (!this->m_hasPuppetMesh || !this->m_puppetModel.has_value ()
-	|| (!m_puppetModel->simulated && (m_puppetLayers.empty () || !m_puppetModel->hasAnimation ()))) {
+	|| (!m_puppetModel->simulated && m_puppetModel->masks.empty ()
+	    && (m_puppetLayers.empty () || !m_puppetModel->hasAnimation ()))) {
 	return;
     }
 
@@ -555,9 +556,14 @@ void CImage::updatePuppetAnimation () {
     object = glm::scale (object, glm::vec3 (glm::vec2 (place.scale), 1.0f));
     this->m_puppetModel->evaluateSkinning (
 	this->m_puppetActiveScratch, static_cast<double> (g_Time), this->m_puppetSkinMatrices,
-	m_puppetModel->simulated ? &m_simulation : nullptr, object
+	m_puppetModel->simulated ? &m_simulation : nullptr, object, this->getScene ().getWeather ()
     );
-    this->m_puppetModel->skinPositions (this->m_puppetSkinMatrices, this->m_puppetSkinnedPositions);
+    this->m_puppetModel->evaluateSurface (
+	this->m_puppetActiveScratch, static_cast<double> (g_Time), this->m_puppetSurface
+    );
+    this->m_puppetModel->skinPositions (
+	this->m_puppetSkinMatrices, this->m_puppetSkinnedPositions, &this->m_puppetSurface, &this->m_puppetAlphas
+    );
 
     this->m_puppetSkinnedFlat.resize (this->m_puppetSkinnedPositions.size () * 3);
     for (size_t i = 0; i < this->m_puppetSkinnedPositions.size (); i++) {
@@ -567,6 +573,19 @@ void CImage::updatePuppetAnimation () {
     }
 
     this->uploadPuppetPositions (this->m_puppetSkinnedFlat, this->m_size);
+}
+
+std::optional<glm::mat4> CImage::attachment (const std::string& name) const {
+    if (!m_puppetModel) {
+	return std::nullopt;
+    }
+    const auto found = std::ranges::find (m_puppetModel->attachments, name, &PuppetModel::Attachment::name);
+    if (found == m_puppetModel->attachments.end ()) {
+	return std::nullopt;
+    }
+    const auto rest = glm::inverse (m_puppetModel->bones[found->bone].bindWorldInverse);
+    const bool moved = m_puppetSkinMatrices.size () == m_puppetModel->bones.size ();
+    return (moved ? m_puppetSkinMatrices[found->bone] * rest : rest) * found->matrix;
 }
 
 void CImage::setupPuppetGeometryCallback (Effects::CPass* pass) const {
@@ -600,7 +619,7 @@ void CImage::setupPuppetGeometryCallback (Effects::CPass* pass) const {
 		);
 	    }
 	    glBindBuffer (GL_ELEMENT_ARRAY_BUFFER, this->m_puppetIndices);
-	    glDrawElements (GL_TRIANGLES, this->m_puppetIndexCount, GL_UNSIGNED_SHORT, nullptr);
+	    PuppetCanvas::drawParts (*this->m_puppetModel, this->m_puppetSurface);
 	},
 	[pass] () {
 	    const GLint position = glGetAttribLocation (pass->getProgramID (), "a_Position");
@@ -878,6 +897,26 @@ void CImage::setup () {
 	));
     }
 
+    // parts of a puppet that fade or are clipped change the picture between the first pass and the next
+    if (this->m_hasPuppetMesh && (this->m_puppetModel->hasSurface () || !this->m_puppetModel->masks.empty ())) {
+	if (this->m_passes.size () == 1) {
+	    this->m_materials.compatibilityMaterials.emplace_back (
+		MaterialParser::load (this->getScene ().getScene ().project, "materials/util/effectpassthrough.json")
+	    );
+	    this->m_passes.push_back (new CPass (
+		*this, std::make_shared<FBOProvider> (this),
+		**this->m_materials.compatibilityMaterials.back ()->passes.begin (), std::nullopt, std::nullopt,
+		std::nullopt
+	    ));
+	}
+	if (!this->m_puppetCanvas) {
+	    this->m_puppetCanvas
+		= std::make_unique<PuppetCanvas> (*this->m_puppetModel, [this] (const std::string& name) {
+		      return this->getScene ().getContext ().resolveTexture (name);
+		  });
+	}
+    }
+
     if (m_strip != nullptr) {
 	m_stripBlending = m_passes.front ()->getBlendingMode ();
 	m_passes.front ()->setBlendingMode (BlendingMode_Normal);
@@ -1027,6 +1066,9 @@ void CImage::setupPasses () {
 	    }
 	}
 
+	if (isFirstPass) {
+	    this->m_puppetPicture = drawTo;
+	}
 	pass->setDestination (drawTo);
 	pass->setInput (asInput);
 	pass->setPreviousInput (inTargetEffectSequence ? effectInput : nullptr);
@@ -1226,6 +1268,11 @@ void CImage::render () {
 	}
 
 	this->m_passes[index]->render ();
+	if (index == 0 && this->m_puppetCanvas && this->m_puppetPicture) {
+	    this->m_puppetCanvas->apply (
+		*this->m_puppetPicture, this->m_puppetSkinnedPositions, this->m_puppetAlphas
+	    );
+	}
     }
 
     runSwapsBefore (this->m_passes.size ());

@@ -2,6 +2,7 @@
 
 #include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
+#include <optional>
 #include <string>
 
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
@@ -35,6 +36,9 @@ public:
     /** The object's place in the space models and lights are drawn in: the world of a 3D scene, or a 2D canvas. */
     [[nodiscard]] glm::mat4 worldMatrix () const;
 
+    /** Where a named point that moves with this object's bones is, from the object's middle with Y up. */
+    [[nodiscard]] virtual std::optional<glm::mat4> attachment (const std::string& name) const;
+
     struct ResolvedTransform {
 	glm::vec3 origin;
 	glm::vec3 scale;
@@ -64,6 +68,7 @@ private:
      * parent chain. Used as the per-node step of resolveTransform.
      */
     [[nodiscard]] static ResolvedTransform localTransform (const WallpaperEngine::Data::Model::Object& object);
+    [[nodiscard]] static ResolvedTransform decompose (const glm::mat4& matrix);
     [[nodiscard]] const Objects::CPath* pathLayer (int id) const;
 
     Wallpapers::CScene& m_scene;

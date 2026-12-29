@@ -6,7 +6,7 @@ const char* engineHelpText () {
 
   Scene animation features: wraploop, layer-keyframes, animation-events, local-web, paths,
                             particle-elements, shader-errors, material-blending,
-                            camera-layers, state-machines, sprites
+                            camera-layers, state-machines, sprites, puppet-rigs
 
   -h, --help                            Prints the help text and exits.
   --version                             Prints the engine's version and exits.

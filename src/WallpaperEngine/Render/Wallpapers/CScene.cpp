@@ -2090,6 +2090,14 @@ float CScene::getTime () const { return g_Time; }
 
 float CScene::getDeltaTime () const { return g_Time - g_TimeLast; }
 
+Objects::PuppetModel::Weather CScene::getWeather () const {
+    const auto& physics = this->getScene ().physics;
+    Objects::PuppetModel::Weather weather;
+    weather.gravity
+	= glm::vec2 (physics.gravityDirection->value->getVec3 ()) * physics.gravityStrength->value->getFloat ();
+    return weather;
+}
+
 float CScene::getFps () const {
     const float dt = g_Time - g_TimeLast;
     // Guard against the first frame (where g_TimeLast is 0 so dt == g_Time)
