@@ -922,6 +922,15 @@ TIntermTyped* TParseContext::handleBinaryMath(const TSourceLoc& loc, const char*
         if ((left->isReference() || right->isReference()))
             requireExtensions(loc, 1, &E_GL_EXT_buffer_reference2, "buffer reference math");
         result = intermediate.addBinaryMath(op, left, right, loc);
+
+        // LOVELY: HLSL cuts the longer of two vectors down to the shorter one
+        if (result == nullptr && left->isVector() && right->isVector() && ! left->isArray() && ! right->isArray() &&
+            left->getVectorSize() != right->getVectorSize()) {
+            const int size = std::min(left->getVectorSize(), right->getVectorSize());
+            TIntermTyped*& longer = left->getVectorSize() > size ? left : right;
+            longer = intermediate.addShapeConversion(TType(longer->getBasicType(), EvqTemporary, size), longer);
+            result = intermediate.addBinaryMath(op, left, right, loc);
+        }
     }
 
     if (result == nullptr) {
@@ -2183,7 +2192,17 @@ TIntermTyped* TParseContext::addAssign(const TSourceLoc& loc, TOperator op, TInt
     if (op == EOpAssign && left->getBasicType() == EbtSampler && right->getBasicType() == EbtSampler)
         requireExtensions(loc, 1, &E_GL_ARB_bindless_texture, "sampler assignment for bindless texture");
 
-    return intermediate.addAssign(op, left, right, loc);
+    TIntermTyped* result = intermediate.addAssign(op, left, right, loc);
+
+    // LOVELY: HLSL cuts a longer vector down to the one it changes
+    if (result == nullptr && left->isVector() && right->isVector() && ! left->isArray() && ! right->isArray() &&
+        right->getVectorSize() > left->getVectorSize()) {
+        right = intermediate.addShapeConversion(
+            TType(right->getBasicType(), EvqTemporary, left->getVectorSize()), right);
+        result = intermediate.addAssign(op, left, right, loc);
+    }
+
+    return result;
 }
 
 void TParseContext::memorySemanticsCheck(const TSourceLoc& loc, const TFunction& fnCandidate, const TIntermOperator& callNode)
