@@ -7,7 +7,7 @@
 <p align="center">One program for every wallpaper on your Linux desktop.</p>
 
 Lovely plays any wallpaper you have: pictures, GIFs, videos, web pages, plain colors, and
-the animated wallpapers of Wallpaper Engine.
+live wallpapers from Wallpaper Engine.
 
 It is the part of [WallpaperX](https://github.com/jagrat7/linux-wallpaper-engine) that
 draws the wallpapers. You can also run it on its own.
