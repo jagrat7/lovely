@@ -234,8 +234,13 @@ void GLPlayer::render () const {
     // no need to flip as it'll be handled by the wallpaper rendering code
     int flip_y = 0;
 
+    // mpv would sleep here until the frame is due, and every screen of the engine with it: a 30 fps video held them all
+    // to 30 fps. video-timing-offset gives the frame out when it is due instead.
+    int block = 0;
+
     mpv_render_param params[] = { { MPV_RENDER_PARAM_OPENGL_FBO, &fbo },
 				  { MPV_RENDER_PARAM_FLIP_Y, &flip_y },
+				  { MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block },
 				  { MPV_RENDER_PARAM_INVALID, nullptr } };
 
     glColorMask (true, true, true, true);
@@ -310,6 +315,8 @@ void GLPlayer::init () {
     mpv_set_option_string (this->m_handle, "fbo-format", "rgba8");
     mpv_set_option_string (this->m_handle, "vo", "libmpv");
     mpv_set_option_string (this->m_handle, "profile", "fast");
+    // by default frames come 50 ms early, for render to wait out; it doesn't
+    mpv_set_option_string (this->m_handle, "video-timing-offset", "0");
     mpv_set_option_string (this->m_handle, "untimed", this->m_untimed ? "yes" : "no");
     // looping local files need no deep read-ahead; the default ~200MB demuxer cache
     // is pure RAM cost and heap churn here. Override with LWE_MPV_DEMUX_MB.
