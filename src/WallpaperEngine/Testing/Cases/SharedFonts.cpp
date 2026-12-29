@@ -6,9 +6,9 @@
 #include <unistd.h>
 
 #include "WallpaperEngine/Assets/AssetLocator.h"
-#include "WallpaperEngine/Render/Objects/CText.h"
+#include "WallpaperEngine/Render/Fonts/FontSet.h"
 
-using WallpaperEngine::Render::Objects::CText;
+using WallpaperEngine::Render::Fonts::FontSet;
 
 namespace {
 void write (const std::filesystem::path& path, const std::string& text) {
@@ -25,9 +25,9 @@ TEST_CASE ("text objects naming the same font share one read of it", "[text]") {
     std::filesystem::create_directories (base / "assets");
     const auto locator = WallpaperEngine::Assets::setupWebAssetLocator ((base / "wallpaper").string (), base / "assets");
 
-    auto first = CText::readFont (*locator, "fonts/a.ttf");
-    const auto second = CText::readFont (*locator, "fonts/a.ttf");
-    auto other = CText::readFont (*locator, "fonts/b.ttf");
+    auto first = FontSet::readFont (*locator, "fonts/a.ttf");
+    const auto second = FontSet::readFont (*locator, "fonts/a.ttf");
+    auto other = FontSet::readFont (*locator, "fonts/b.ttf");
 
     REQUIRE (first == second);
     REQUIRE (std::string (first->begin (), first->end ()) == "first font bytes");
@@ -38,7 +38,7 @@ TEST_CASE ("text objects naming the same font share one read of it", "[text]") {
 	const std::weak_ptr<const std::vector<uint8_t>> watch = other;
 	other.reset ();
 	REQUIRE (watch.expired ());
-	const auto again = CText::readFont (*locator, "fonts/b.ttf");
+	const auto again = FontSet::readFont (*locator, "fonts/b.ttf");
 	REQUIRE (std::string (again->begin (), again->end ()) == "changed");
     }
 
