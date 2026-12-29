@@ -453,8 +453,9 @@ TEST_CASE ("a fragment shader may change its varyings", "[shaders]") {
 TEST_CASE ("the longer of two vectors is cut down to the shorter one", "[shaders]") {
     const ShaderFolder folder;
     const std::string line = GENERATE (
-	"vec2 at = v_TexCoord * u_Size;", "vec2 at = u_Size - v_TexCoord;", "vec2 at = (v_TexCoord * 2.0 - 1.0 - u_Size) / u_Size;",
-	"vec2 at = u_Size; at *= v_TexCoord;", "vec2 at = u_Size * vec3(1.0, 2.0, 3.0);"
+	"vec2 at = v_TexCoord * u_Size;", "vec2 at = u_Size - v_TexCoord;",
+	"vec2 at = (v_TexCoord * 2.0 - 1.0 - u_Size) / u_Size;", "vec2 at = u_Size; at *= v_TexCoord;",
+	"vec2 at = u_Size * vec3(1.0, 2.0, 3.0);"
     );
     CAPTURE (line);
     folder.write ("cut.vert", PLAIN_VERTEX);

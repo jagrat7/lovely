@@ -45,10 +45,9 @@ GLSLContext::Translation Shader::translate () {
     } catch (const std::exception&) {
 	const auto failure = std::current_exception ();
 
-	this->m_vertex.placeIncludesAsWritten ();
-	this->m_fragment.placeIncludesAsWritten ();
-
 	try {
+	    this->m_vertex.placeIncludesAsWritten ();
+	    this->m_fragment.placeIncludesAsWritten ();
 	    return GLSLContext::get ().toGlsl (this->vertex (), this->fragment ());
 	} catch (const std::exception&) {
 	    std::rethrow_exception (failure);
