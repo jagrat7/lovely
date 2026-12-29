@@ -52,7 +52,7 @@ The zones are in the code but are empty unless the build asks for them. The clie
 engine and the tools that read it have to be the same version, v0.13.1:
 
 ```
-cmake --preset dev -B build/tracy -G Ninja -DLOVELY_TRACY=ON && ninja -C build/tracy lovely
+cmake --preset dev -B build/tracy -DLOVELY_TRACY=ON && ninja -C build/tracy lovely
 git clone -b v0.13.1 --depth 1 https://github.com/wolfpld/tracy.git build/tracy-tools
 for tool in capture csvexport; do
     cmake -S build/tracy-tools/$tool -B build/tracy-tools/$tool/build -G Ninja -DCMAKE_BUILD_TYPE=Release

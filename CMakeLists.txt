@@ -17,6 +17,17 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_L
     message(FATAL_ERROR "GCC 14 or newer is needed (found ${CMAKE_CXX_COMPILER_VERSION}); on Ubuntu 24.04 install g++-14 and set CC=gcc-14 CXX=g++-14")
 endif()
 set(CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMakeModules")
+
+# ccache keeps what was compiled, for every copy of the source: base_dir is what makes the same file in another
+# folder the same to it, and the sloppiness is what it asks for to work with precompiled headers
+find_program(CCACHE ccache)
+if(CCACHE AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
+    set(CMAKE_CXX_COMPILER_LAUNCHER ${CMAKE_COMMAND} -E env "CCACHE_BASEDIR=${CMAKE_SOURCE_DIR}"
+        CCACHE_SLOPPINESS=pch_defines,time_macros ${CCACHE})
+    set(CMAKE_C_COMPILER_LAUNCHER ${CMAKE_CXX_COMPILER_LAUNCHER})
+elseif(NOT CCACHE)
+    message(WARNING "Builds are slow without ccache. Install it with your package manager or `mise use -g ccache`")
+endif()
 set(OpenGL_GL_PREFERENCE "LEGACY")
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
@@ -83,6 +94,8 @@ set(SPIRV_CROSS_CLI OFF CACHE BOOL "" FORCE)
 set(SPIRV_CROSS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
 set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+# it has the path of this folder in it, so ccache could not use what another copy of the source compiled
+set(ENABLE_PCH OFF CACHE BOOL "" FORCE)
 
 # Download CEF of specified version for current platform
 # Specify the CEF distribution version.
@@ -151,7 +164,9 @@ if(CEF_DISTRIBUTION_TYPE AND NOT CEF_DISTRIBUTION_TYPE STREQUAL "standard")
 endif()
 message(STATUS "Using CEF for ${CMAKE_SYSTEM_NAME} - ${CEF_PLATFORM} (${CEF_ARCH_DETECTION})")
 include(DownloadCEF)
-DownloadCEF("${CEF_PLATFORM}" "${CEF_VERSION}" "${CMAKE_CURRENT_BINARY_DIR}/cef")
+# 1.5 GB, so the dev presets share one between all copies of the source
+set(LOVELY_CEF_DIR "${CMAKE_CURRENT_BINARY_DIR}/cef" CACHE PATH "Where CEF is kept")
+DownloadCEF("${CEF_PLATFORM}" "${CEF_VERSION}" "${LOVELY_CEF_DIR}")
 
 # add cef's cmake files to the lookup so we can use those directly
 list(APPEND CMAKE_MODULE_PATH "${CEF_ROOT}/cmake")
@@ -841,7 +856,11 @@ target_compile_definitions(lovely-lib PUBLIC DEMOMODE=${DEMOMODE})
 target_compile_definitions(lovely-lib PUBLIC LWE_VERSION="${LWE_VERSION}")
 
 if (BUILD_TESTING)
-    target_compile_definitions(tests PRIVATE LWE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    # only where it is used, as a file with this path in it can't be shared between worktrees
+    foreach(case DebugSwitches Fonts PictureFile Version)
+        set_property(SOURCE src/WallpaperEngine/Testing/Cases/${case}.cpp
+            APPEND PROPERTY COMPILE_DEFINITIONS LWE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    endforeach()
 endif()
 
 if(X11_SUPPORT_FOUND)
@@ -895,6 +914,17 @@ set_target_properties(lovely-lib PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY ${TARGET_OUTPUT_DIRECTORY})
 
 add_dependencies(lovely-lib libcef_dll_wrapper glslang spirv-cross-core spirv-cross-glsl)
+
+# Most of the time of compiling a file went into reading these again. Only headers from outside the engine, which
+# stay the same: a change to one here compiles everything again.
+set(COMMON_HEADERS
+    algorithm chrono cmath filesystem format functional iostream map memory optional ranges sstream string string_view
+    unordered_map variant vector glm/glm.hpp nlohmann/json.hpp)
+list(TRANSFORM COMMON_HEADERS REPLACE "(.+)" "$<$<COMPILE_LANGUAGE:CXX>:<\\1$<ANGLE-R>>")
+target_precompile_headers(lovely-lib PRIVATE ${COMMON_HEADERS})
+if(BUILD_TESTING)
+    target_precompile_headers(tests PRIVATE ${COMMON_HEADERS})
+endif()
 # custom version of cef's SET_EXECUTABLE_TARGET_PROPERTIES that fixes C files being compiled with the wrong parameters
 REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(lovely-lib)
 

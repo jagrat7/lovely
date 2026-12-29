@@ -8,5 +8,4 @@ third_party/
 *-protocol.o
 *-protocol.c
 *-protocol.h
-AGENTS.md
 dist/

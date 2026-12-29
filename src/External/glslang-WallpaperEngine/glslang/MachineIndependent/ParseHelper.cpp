@@ -47,6 +47,8 @@
 #include "Versions.h"
 #include "preprocessor/PpContext.h"
 
+#include <climits>
+
 extern int yyparse(glslang::TParseContext*);
 
 namespace glslang {
