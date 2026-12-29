@@ -62,7 +62,7 @@
       "id": 4,
       "name": "camera",
       "camera": "default",
-      "origin": "40 20 0",
+      "origin": "80 40 0",
       "angles": "0 0 0.5236",
       "scale": "1 1 1",
       "zoom": 2,

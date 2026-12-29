@@ -107,14 +107,15 @@ float Camera::getFov () const { return clampFov (this->m_pose.fov); }
 glm::vec3 Camera::getPan () const {
     glm::vec2 moved (0.0f);
     if (this->m_layerPose.has_value ()) {
-	moved = this->m_layerPose->eye;
+	moved = this->m_pose.eye;
     } else if (this->m_hasScriptedView) {
-	// The authored eye is where the editor's view was. A script moves it from there, by the view's own pixels:
-	// scenes of the Workshop that zoom in on a part of the canvas only stay on it this way
-	const float zoom = this->m_pose.zoom > 0.0f ? this->m_pose.zoom : 1.0f;
-	moved = glm::vec2 (this->m_scriptedEye - this->m_camera.configuration.eye->value->getVec3 ()) / zoom;
+	// The authored eye is where the editor's view was. A script moves it from there
+	moved = glm::vec2 (this->m_scriptedEye - this->m_camera.configuration.eye->value->getVec3 ());
     }
-    return glm::vec3 (moved, 0.0f) + this->m_shakeOffset;
+    // A zoomed view moves by its own pixels. Scenes of the Workshop that zoom in on a part of the canvas, by a script
+    // or a camera layer, only stay on it this way
+    const float zoom = this->m_pose.zoom > 0.0f ? this->m_pose.zoom : 1.0f;
+    return glm::vec3 (moved / zoom, 0.0f) + this->m_shakeOffset;
 }
 
 float Camera::getOverrideFov () const { return clampFov (this->m_camera.projection.overrideFov->value->getFloat ()); }
@@ -214,15 +215,13 @@ void Camera::updateView () {
     if (this->m_isOrthogonal) {
 	// Ortho layout space here is y-down (origins are flipped from the scene's y-up), so the
 	// pan's y is flipped too
-	const glm::vec3 offset = this->m_layerPose.has_value () ? this->m_shakeOffset : this->getPan ();
+	const glm::vec3 offset = this->getPan ();
 	this->m_lookat = glm::translate (glm::mat4 (1.0f), glm::vec3 (-offset.x, offset.y, -offset.z));
 	if (this->m_layerPose.has_value ()) {
-	    // a camera layer looks at the canvas from its own place, turned about where it looks
-	    const glm::vec3& eye = this->m_layerPose->eye;
+	    // a camera layer can be turned about where it looks
 	    const glm::vec3& up = this->m_layerPose->up;
-	    this->m_lookat = this->m_lookat
-		* glm::rotate (glm::mat4 (1.0f), -std::atan2 (up.x, up.y), glm::vec3 (0.0f, 0.0f, 1.0f))
-		* glm::translate (glm::mat4 (1.0f), glm::vec3 (-eye.x, eye.y, 0.0f));
+	    this->m_lookat
+		= glm::rotate (glm::mat4 (1.0f), -std::atan2 (up.x, up.y), glm::vec3 (0.0f, 0.0f, 1.0f)) * this->m_lookat;
 	}
 	return;
     }
