@@ -13,7 +13,8 @@ Wallpaper Engine's video wallpapers, and any video file, play in a loop.
 | Volume | `engine.tear.ts`, only that it is kept |
 | A video plays without the graphics card's decoder, and `status` says so | `routing.test.ts` |
 | A video goes on after the graphics driver was reset | `routing.test.ts` |
-| Decoding on the graphics card | none; the check below, on a computer that has one |
+| A video goes on where it was after a long pause, which stops its player | `video.test.ts` |
+| Decoding on the graphics card, and the memory it takes | `graphics-memory.test.ts`, on a computer with an NVIDIA or AMD card; the check below |
 
 ## How to get to it
 
@@ -47,8 +48,8 @@ $LOVELY_ENGINE --headless --window 0x0x640x360 --silent --no-audio-processing --
   --screenshot build/verify/decoded.png test/engine/library/mp4 | grep 'Video decoding'
 ```
 
-- It says `vaapi (auto)`, or `nvdec (auto)` with NVIDIA's driver. `software (fallback)` means that
-  this computer can't.
+- It says `vaapi (auto)`, or with NVIDIA's driver `cuda (auto)` or `nvdec (auto)`: the same decoder,
+  by the name mpv could open it with. `software (fallback)` means that this computer can't.
 - `decoded.png` is filled with one of the colors above.
 
 ## Gotchas

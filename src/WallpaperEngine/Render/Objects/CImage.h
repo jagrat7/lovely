@@ -37,6 +37,9 @@ public:
 
     [[nodiscard]] const Image& getImage () const;
 
+    /** Stops using its texture, so that a video in it stops, or with false goes back to it */
+    void setResting (bool resting);
+
     [[nodiscard]] std::optional<glm::vec3> cursorLocalPosition (const glm::vec3& worldPosition) const;
     [[nodiscard]] glm::vec2 getSize () const;
 
@@ -76,6 +79,7 @@ protected:
     [[nodiscard]] float classicLocalRadianceScale () const override;
 
 private:
+    bool m_resting = false;
     bool loadPuppetMesh (const glm::vec2& size);
     void updatePuppetPositionBuffer (const glm::vec2& size);
     void setupPuppetGeometryCallback (Effects::CPass* pass) const;

@@ -33,7 +33,15 @@ CVideo::CVideo (
     this->m_player->incrementUsageCount ();
 }
 
-CVideo::~CVideo () { this->m_player->decrementUsageCount (); }
+CVideo::~CVideo () = default;
+
+void CVideo::setResting (const bool resting) {
+    if (resting) {
+	this->m_player->decrementUsageCount ();
+    } else {
+	this->m_player->incrementUsageCount ();
+    }
+}
 
 void CVideo::renderFrame (const glm::ivec4& viewport) {
     // ensure the video's audio follows audio detection rules
@@ -54,13 +62,13 @@ void CVideo::renderFrame (const glm::ivec4& viewport) {
 const Data::Model::Video& CVideo::getVideo () const { return *this->getWallpaperData ().as<Data::Model::Video> (); }
 
 void CVideo::setPause (bool newState) {
-    CWallpaper::setPause (newState);
-
     if (newState) {
 	this->m_player->setPaused ();
     } else {
 	this->m_player->clearPaused ();
     }
+
+    CWallpaper::setPause (newState);
 }
 
 void CVideo::setPlaybackSpeed (const float speed) {

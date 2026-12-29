@@ -402,10 +402,25 @@ void CWallpaper::render (
 void CWallpaper::tick (const float seconds) {
     if (!this->m_paused) {
 	this->m_time += seconds * this->m_playbackSpeed;
+	return;
+    }
+
+    const bool resting = this->m_pausedFor >= LONG_PAUSE_S;
+    this->m_pausedFor += seconds;
+
+    if (!resting && this->m_pausedFor >= LONG_PAUSE_S) {
+	this->setResting (true);
     }
 }
 
-void CWallpaper::setPause (bool newState) { this->m_paused = newState; }
+void CWallpaper::setPause (bool newState) {
+    this->m_paused = newState;
+
+    if (!newState && this->m_pausedFor >= LONG_PAUSE_S) {
+	this->setResting (false);
+    }
+    this->m_pausedFor = 0.0f;
+}
 
 void CWallpaper::setPlaybackSpeed (float speed) { this->m_playbackSpeed = speed; }
 

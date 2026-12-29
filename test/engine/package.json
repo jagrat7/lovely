@@ -7,7 +7,7 @@
     "pictures": "bun test pictures.test.ts",
     "frames": "bun test frames.test.ts --timeout 60000",
     "scaling": "bun test scaling.test.ts --timeout 60000",
-    "screens": "bun test screens.test.ts routing.test.ts --timeout 60000",
+    "screens": "bun test screens.test.ts routing.test.ts video.test.ts graphics-memory.test.ts --timeout 60000",
     "switch": "bun test switch.test.ts --timeout 60000",
     "web": "bun test web.test.ts --timeout 60000",
     "settings": "tear test engine.tear.ts --runs 25 --jobs 1",

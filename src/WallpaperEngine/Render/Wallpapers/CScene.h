@@ -184,6 +184,7 @@ public:
 
 protected:
     void renderFrame (const glm::ivec4& viewport) override;
+    void setResting (bool resting) override;
     void updateMouse (const glm::ivec4& viewport);
 
     friend class CWallpaper;

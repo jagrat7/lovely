@@ -48,7 +48,7 @@ public:
      * Decrements the usage count of the player
      *
      * Directly controls playback, only stopped when nothing is using it
-     * De-initializes mpv if needed
+     * De-initializes mpv if needed; the last picture stays, and the video goes on from there
      */
     virtual void decrementUsageCount ();
 
@@ -68,7 +68,7 @@ public:
     [[nodiscard]] virtual std::optional<DecoderStatus> decoderStatus () const;
     virtual int getWidth () const;
     virtual int getHeight () const;
-    /** Whether the video opened, so that render draws it */
+    /** Whether a frame of the video was drawn */
     virtual bool hasPicture () const { return this->m_hasPicture; }
 
 private:
@@ -97,6 +97,12 @@ protected:
     std::optional<MemoryStreamProtocolUniquePtr> m_stream;
     uint32_t m_usageCount = 0;
     mutable std::string m_decoder;
+    /** Where the video goes on when it plays again, in seconds */
+    double m_position = 0.0;
+    /** Whether it started and has no frame yet: drawing now would replace the last picture with black */
+    mutable bool m_awaitingFrame = false;
+    /** Whether its size is known since it started */
+    mutable bool m_opened = false;
 };
 
 using GLPlayerUniquePtr = std::unique_ptr<GLPlayer>;

@@ -1281,6 +1281,14 @@ WallpaperEngine::Render::Wallpapers::renderOrder (const ObjectList& objects, con
 ScriptEngine& CScene::getScriptEngine () const { return *this->m_scriptEngine; }
 Camera& CScene::getCamera () const { return *this->m_camera; }
 
+void CScene::setResting (const bool resting) {
+    for (auto* object : this->m_objectsByRenderOrder) {
+	if (object->is<Objects::CImage> ()) {
+	    object->as<Objects::CImage> ()->setResting (resting);
+	}
+    }
+}
+
 void CScene::renderFrame (const glm::ivec4& viewport) {
     ZoneScopedN ("scene");
     // ensure the virtual mouse position is up to date

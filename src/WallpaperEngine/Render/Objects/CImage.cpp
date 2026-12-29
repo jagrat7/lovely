@@ -387,8 +387,22 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     this->m_texture->incrementUsageCount ();
 }
 
+void CImage::setResting (const bool resting) {
+    if (resting == this->m_resting) {
+	return;
+    }
+
+    this->m_resting = resting;
+
+    if (resting) {
+	this->m_texture->decrementUsageCount ();
+    } else {
+	this->m_texture->incrementUsageCount ();
+    }
+}
+
 CImage::~CImage () {
-    this->m_texture->decrementUsageCount ();
+    this->setResting (true);
 
     // delete passes first as they depend on the image's data
     for (auto* pass : this->m_passes) {

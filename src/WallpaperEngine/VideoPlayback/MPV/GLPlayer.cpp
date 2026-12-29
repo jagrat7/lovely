@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <mpv/render_gl.h>
 #include <mpv/stream_cb.h>
 #include <thread>
@@ -212,17 +213,33 @@ void GLPlayer::render () const {
 	    continue;
 	}
 
-	if (width < 0 || height < 0) {
+	if (width <= 0 || height <= 0) {
+	    continue;
+	}
+
+	this->m_opened = true;
+
+	// the same size again is a video that goes on after a stop, and its last picture stays until the next
+	if (this->m_hasPicture && width == this->m_width && height == this->m_height) {
 	    continue;
 	}
 
 	this->m_width = width;
 	this->m_height = height;
 	resized = true;
-	this->m_hasPicture = width > 0 && height > 0;
 	// reconfigure the texture
 	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
 	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    }
+
+    if (this->m_awaitingFrame) {
+	if (!this->m_opened || (mpv_render_context_update (this->m_renderContext) & MPV_RENDER_UPDATE_FRAME) == 0) {
+	    return;
+	}
+	this->m_awaitingFrame = false;
+	this->m_hasPicture = true;
+	// or the video would loop to where it went on, not to its start
+	mpv_set_property_string (this->m_handle, "start", "none");
     }
 
     // render the next
@@ -421,6 +438,12 @@ void GLPlayer::play () {
     }
 
     this->init ();
+    this->m_awaitingFrame = true;
+    this->m_opened = false;
+
+    if (this->m_position > 0.0) {
+	mpv_set_property_string (this->m_handle, "start", std::format ("{:.6f}", this->m_position).c_str ());
+    }
 
     if (this->m_file.has_value ()) {
 	// build the path to the video file
@@ -442,8 +465,11 @@ void GLPlayer::play () {
 }
 
 void GLPlayer::stop () {
-    this->m_decoder.clear ();
-    // clean up mpv and get it ready to start again at some point
+    // clean up mpv and get it ready to start again at some point, where it was
+    if (this->m_handle && !this->m_awaitingFrame) {
+	mpv_get_property (this->m_handle, "time-pos", MPV_FORMAT_DOUBLE, &this->m_position);
+    }
+
     if (this->m_renderContext) {
 	mpv_render_context_free (this->m_renderContext);
 	this->m_renderContext = nullptr;

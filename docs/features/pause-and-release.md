@@ -8,6 +8,7 @@ by hand, or the engine does it by itself while an app is fullscreen or a listed 
 | What | Automatic test |
 |---|---|
 | Pause and resume, for all screens or one | `screens.test.ts`, `engine.tear.ts` |
+| A pause of over 10 seconds stops the video's player, and its picture stays | `video.test.ts` |
 | Release and take back the screens | `screens.test.ts`, `engine.tear.ts` |
 | Release while an app is fullscreen | none; `FullscreenPolicy.cpp` covers the choice alone |
 | Pause or release while a listed program runs | none |
@@ -62,6 +63,8 @@ tools/verify.ts stop
 
 ## Gotchas
 
+- After a pause of over 10 seconds a video needs up to a second to go on. Its picture stands still
+  until then.
 - `foot` is a terminal. Any other Wayland program will do.
 - Listed programs are looked for every three seconds, among all programs on the computer. Use a
   name nothing else has.
