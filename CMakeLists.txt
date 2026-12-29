@@ -1015,7 +1015,7 @@ install(DIRECTORY ${TARGET_OUTPUT_DIRECTORY}/ DESTINATION . COMPONENT lwe
 )
 
 # ---- lwe_bc7enc: the texture-compression shim (BC7/BC4/BC5) a client runs at import ----
-# Built only where ispc exists (x86-64); the installer treats a missing tool as fatal.
+# Built only where ispc exists (x86-64); a release build fails without it.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|amd64")
     find_program(ISPC_EXECUTABLE ispc)
     if(ISPC_EXECUTABLE)

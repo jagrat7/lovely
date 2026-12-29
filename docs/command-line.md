@@ -57,8 +57,8 @@ WallpaperX uses this for previews and thumbnails in its wallpaper maker.
 
 ## The `lwe` command
 
-`install.sh` links the engine a second time as `lwe`. Under that name it answers four
-commands about an engine that is already running:
+Run under the name `lwe`, the engine answers four commands about an engine that is
+already running:
 
 | Command | What it does |
 |---|---|
@@ -70,7 +70,7 @@ commands about an engine that is already running:
 `lwe status --json` prints the engine's full reply. Anything else is refused with exit
 code 3. The engine must have been started with `--daemon` or `--listen`.
 
-The release does not make this link. To add it:
+The release does not make a link by that name. To add it:
 
 ```
 ln -s ~/.local/lib/lovely/lovely ~/.local/bin/lwe

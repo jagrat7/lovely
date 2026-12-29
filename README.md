@@ -43,8 +43,7 @@ ln -s ~/.local/lib/lovely/lovely ~/.local/bin/lovely
 You need a 64-bit Intel or AMD computer, glibc 2.39 or newer (Arch, Fedora 40, Ubuntu
 24.04, Debian 13, or later), and Wallpaper Engine installed through Steam.
 
-On Arch-family systems, `bash install.sh` builds and installs it from this repository
-instead. [More about installing and removing](docs/installing.md).
+[More about installing, updating and removing](docs/installing.md).
 
 ## Run it
 

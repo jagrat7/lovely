@@ -1,4 +1,4 @@
-# Installing and removing Lovely
+# Installing, updating and removing Lovely
 
 ## What you need
 
@@ -42,22 +42,19 @@ You can unpack it anywhere. The libraries it needs are inside, apart from the
 system's own graphics, audio and desktop ones, and it finds its files from wherever
 it is linked.
 
-## With install.sh (Arch-family systems)
+## Updating
 
-This builds Lovely on your computer:
+WallpaperX has an Update button that downloads the newer release.
+
+For a release you unpacked yourself, download the newer one, stop the running engine,
+and unpack it into an emptied folder. Your settings are kept elsewhere
+([Saved data](#saved-data)), and the link stays as it is:
 
 ```
-git clone https://github.com/jagrat7/lovely
-cd lovely
-bash install.sh
+rm -rf ~/.local/lib/lovely
+mkdir -p ~/.local/lib/lovely
+tar -xzf lovely-<version>-linux-x86_64.tar.gz -C ~/.local/lib/lovely --strip-components=1
 ```
-
-`install.sh` installs what it needs through pacman, builds the engine into
-`~/.local/lib/lwe-engine`, and links the commands into `~/.local/bin`. It says what it
-is doing at each step, and pacman asks before installing anything. The first run
-downloads a few hundred megabytes, for the browser that draws web wallpapers.
-
-On other distributions, use the release or [build it by hand](building.md).
 
 ## Removing it
 
@@ -71,8 +68,9 @@ rm -rf ~/.local/lib/lovely ~/.local/bin/lovely
 `~/.config/Linux Wallpaper Engine/`. Removing the app's
 data removes it.
 
-**A build from `install.sh`** is under your home folder. If you set the engine up as a
-systemd user service called `lwe-engine.service`, stop it first:
+**A copy put there by `install.sh`**, which earlier versions of this repository had, is
+under your home folder. If you set the engine up as a systemd user service called
+`lwe-engine.service`, stop it first:
 
 ```
 systemctl --user disable --now lwe-engine.service
@@ -82,13 +80,13 @@ rm -f ~/.config/systemd/user/lwe-engine.service
 Then remove the program:
 
 ```
-rm -f ~/.local/bin/lovely ~/.local/bin/lwe ~/.local/bin/lwe-web-service
+rm -f ~/.local/bin/linux-wallpaperengine ~/.local/bin/lwe ~/.local/bin/lwe-web-service
 rm -f ~/.local/bin/lwe_bc7enc
 rm -rf ~/.local/lib/lwe-engine
 ```
 
-The packages pacman installed are ordinary system packages and stay. Remove them with
-pacman if nothing else uses them.
+The packages it installed with pacman are ordinary system packages and stay. Remove
+them with pacman if nothing else uses them.
 
 ### Saved data
 
