@@ -9,13 +9,16 @@ This is for working on the engine. To use Lovely, take the ready-made
 - GCC 14 or newer (the code is C++26)
 - the libraries the engine uses
 - `ispc`, which builds the tool that compresses textures
+- to work on the engine: `ninja`, and `ccache`, which keeps what was compiled so that no
+  worktree compiles it again
 
 **Arch:**
 
 ```
 sudo pacman -S --needed base-devel cmake git pkgconf mesa glu glew glfw glm \
     libx11 libxext libxrandr libxi libxmu libsm libice wayland wayland-protocols dbus \
-    lz4 freetype2 harfbuzz sdl2-compat ffmpeg mpv libpulse librsvg python ispc
+    lz4 freetype2 harfbuzz sdl2-compat ffmpeg mpv libpulse librsvg python ispc \
+    ninja ccache
 ```
 
 **Ubuntu 24.04:** the list is in
@@ -36,7 +39,7 @@ cmake --build --preset release -j$(nproc)
 
 The program lands in `build/output/lovely`. The first command downloads
 CEF, the browser that draws web wallpapers. It is a large download, once per build
-folder.
+folder. The `dev` and `sanitize` presets share one copy in `~/.cache/lovely/cef`.
 
 To gather the files a release holds into one folder:
 
@@ -59,7 +62,15 @@ Pushing a tag named `v<version>` publishes a release. The tag must match the `VE
 file. The steps are in
 [`.github/workflows/release.yml`](../.github/workflows/release.yml).
 
+## When a build is slow
+
+A change to one file should take seconds, and so should a new worktree of something you
+built before. `ccache -s` shows how much was reused.
+
 ## When a build goes wrong
+
+- **"The generator does not match."** The build folder was made with `make`, and the presets
+  now use `ninja`. Delete that folder once.
 
 - **Videos, sounds or picture files stop working after a system update.** The engine is
   tied to the version of ffmpeg it was built with. When your distribution moves to a new

@@ -8,8 +8,13 @@
     },
     {
       "name": "dev",
+      "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/dev",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "BUILD_TESTING": "ON" }
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "BUILD_TESTING": "ON",
+        "LOVELY_CEF_DIR": "$env{HOME}/.cache/lovely/cef"
+      }
     },
     {
       "name": "sanitize",

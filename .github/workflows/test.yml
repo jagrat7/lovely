@@ -45,12 +45,8 @@ jobs:
     env:
       CC: gcc-14
       CXX: g++-14
-      CMAKE_C_COMPILER_LAUNCHER: ccache
-      CMAKE_CXX_COMPILER_LAUNCHER: ccache
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_MAXSIZE: 1G
-      # glslang builds with a precompiled header, which ccache only accepts with these
-      CCACHE_SLOPPINESS: pch_defines,time_macros
     steps:
       - name: Install what checkout and the cache need
         run: apt-get update -qq && apt-get install -y -qq --no-install-recommends git ca-certificates zstd unzip
@@ -87,7 +83,7 @@ jobs:
           mkdir -p build/cef build/${{ matrix.preset }}
           ln -s ../cef build/${{ matrix.preset }}/cef
           ccache --zero-stats
-          cmake --preset ${{ matrix.preset }} -G Ninja -Wno-dev
+          cmake --preset ${{ matrix.preset }} -Wno-dev
           cmake --build --preset ${{ matrix.preset }}
 
       # also after a failed or cancelled build, so the next run doesn't start over
@@ -98,8 +94,7 @@ jobs:
           ccache --show-stats
           echo "files=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
 
-      # a few files compile faster than a new copy of the cache is worth; the 26 that use
-      # glslang's precompiled header are compiled every time
+      # a few files compile faster than a new copy of the cache is worth
       - uses: actions/cache/save@v6
         if: always() && steps.compiled.outputs.files > 40
         with:

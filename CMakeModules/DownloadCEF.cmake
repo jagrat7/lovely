@@ -16,6 +16,10 @@ function(DownloadCEF platform version download_dir)
   # The location where we expect the extracted binary distribution.
   set(CEF_ROOT "${CEF_DOWNLOAD_DIR}/${CEF_DISTRIBUTION}" CACHE INTERNAL "CEF_ROOT")
 
+  # Another build may be fetching it into the same place
+  file(MAKE_DIRECTORY "${CEF_DOWNLOAD_DIR}")
+  file(LOCK "${CEF_DOWNLOAD_DIR}/.lock" GUARD FUNCTION TIMEOUT 1800)
+
   # Download and/or extract the binary distribution if necessary.
   if(NOT IS_DIRECTORY "${CEF_ROOT}")
     set(CEF_DOWNLOAD_FILENAME "${CEF_DISTRIBUTION}.tar.bz2")
@@ -32,18 +36,25 @@ function(DownloadCEF platform version download_dir)
       # Download the binary distribution and verify the hash.
       message(STATUS "Downloading ${CEF_DOWNLOAD_PATH}...")
       file(
-        DOWNLOAD "${CEF_DOWNLOAD_URL_ESCAPED}" "${CEF_DOWNLOAD_PATH}"
+        DOWNLOAD "${CEF_DOWNLOAD_URL_ESCAPED}" "${CEF_DOWNLOAD_PATH}.part"
         EXPECTED_HASH SHA1=${CEF_SHA1}
         SHOW_PROGRESS
         )
+      file(RENAME "${CEF_DOWNLOAD_PATH}.part" "${CEF_DOWNLOAD_PATH}")
     endif()
 
     # Extract the binary distribution.
     message(STATUS "Extracting ${CEF_DOWNLOAD_PATH}...")
+    # In a folder of its own first, so one that was cut off is never taken for a whole one
+    file(REMOVE_RECURSE "${CEF_DOWNLOAD_DIR}/unpacking")
+    file(MAKE_DIRECTORY "${CEF_DOWNLOAD_DIR}/unpacking")
     execute_process(
-      COMMAND ${CMAKE_COMMAND} -E tar xzf "${CEF_DOWNLOAD_DIR}/${CEF_DOWNLOAD_FILENAME}"
-      WORKING_DIRECTORY ${CEF_DOWNLOAD_DIR}
+      COMMAND ${CMAKE_COMMAND} -E tar xzf "${CEF_DOWNLOAD_PATH}"
+      WORKING_DIRECTORY "${CEF_DOWNLOAD_DIR}/unpacking"
+      COMMAND_ERROR_IS_FATAL ANY
       )
+    file(RENAME "${CEF_DOWNLOAD_DIR}/unpacking/${CEF_DISTRIBUTION}" "${CEF_ROOT}")
+    file(REMOVE_RECURSE "${CEF_DOWNLOAD_DIR}/unpacking")
   endif()
 endfunction()
 
