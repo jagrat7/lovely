@@ -56,7 +56,7 @@ WaylandMouseInput::getHyprlandOutputViewport () const {
 
 glm::dvec2 WaylandMouseInput::position () const {
     if (const auto* viewport = this->getHyprlandOutputViewport ()) {
-	return *this->m_hyprlandCursor * static_cast<double> (viewport->scale);
+	return *this->m_hyprlandCursor * viewport->pixelScale ();
     }
     const auto* viewport = this->getActiveOutputViewport ();
 
@@ -64,24 +64,16 @@ glm::dvec2 WaylandMouseInput::position () const {
 	return { 0, 0 };
     }
 
-    const glm::dvec2 origin
-	= { viewport->globalPosition.x * viewport->scale, viewport->globalPosition.y * viewport->scale };
-    const glm::dvec2 center = {
-	origin.x + static_cast<double> (viewport->size.x * viewport->scale) / 2.0,
-	origin.y + static_cast<double> (viewport->size.y * viewport->scale) / 2.0,
-    };
+    const glm::dvec2 origin = glm::dvec2 (viewport->globalPosition) * viewport->pixelScale ();
+    const glm::dvec2 center = origin + glm::dvec2 (viewport->pixelSize ()) / 2.0;
 
     if (!this->m_waylandDriver.getApp ().getContext ().settings.mouse.enabled) {
 	return center;
     }
 
-    if (viewport == m_waylandDriver.viewportInFocus) {
-	return { viewport->mousePos.x + origin.x, viewport->mousePos.y + origin.y };
-    }
-
     // No IPC data (non-Hyprland): freeze at the last hover position, Windows-like
-    if (viewport->mousePos.x != 0 || viewport->mousePos.y != 0) {
-	return { viewport->mousePos.x + origin.x, viewport->mousePos.y + origin.y };
+    if (viewport == m_waylandDriver.viewportInFocus || viewport->mousePos.x != 0 || viewport->mousePos.y != 0) {
+	return origin + viewport->mousePos * viewport->pixelScale ();
     }
 
     return center;
@@ -106,10 +98,8 @@ std::optional<glm::dvec2> WaylandMouseInput::resolveNormalized () const {
 
     if (m_waylandDriver.viewportInFocus && m_waylandDriver.viewportInFocus->rendering) {
 	const auto* vp = m_waylandDriver.viewportInFocus;
-	const double w = static_cast<double> (vp->size.x) * vp->scale;
-	const double h = static_cast<double> (vp->size.y) * vp->scale;
-	if (w > 0 && h > 0) {
-	    return glm::dvec2 { glm::clamp (vp->mousePos.x / w, 0.0, 1.0), glm::clamp (vp->mousePos.y / h, 0.0, 1.0) };
+	if (vp->size.x > 0 && vp->size.y > 0) {
+	    return glm::clamp (vp->mousePos / glm::dvec2 (vp->size), 0.0, 1.0);
 	}
     }
 

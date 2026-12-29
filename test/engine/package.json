@@ -3,8 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "bun run pictures && bun run screens && bun run settings",
+    "test": "bun run pictures && bun run scaling && bun run screens && bun run settings",
     "pictures": "bun test pictures.test.ts",
+    "scaling": "bun test scaling.test.ts --timeout 60000",
     "screens": "bun test screens.test.ts --timeout 60000",
     "settings": "tear test engine.tear.ts --runs 25 --jobs 1",
     "typecheck": "tsc --noEmit"
