@@ -241,6 +241,11 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
 	& (TextureFlags_ClampUVs | TextureFlags_ClampUVsBorder | TextureFlags_NoInterpolation);
     this->m_compositeFormat = scene.isHdrBloom () ? TextureFormat_RGBA16161616f : TextureFormat_ARGB8888;
 
+    // the effects of this layer and of others look these up by name while they are built
+    if (scene.isCompositeShared (this->getImage ().id)) {
+	this->ensureCompositeFBOs ();
+    }
+
     // build a list of vertices, these might need some change later (or maybe invert the camera)
     GLfloat sceneSpacePosition[] = { this->m_pos.x, this->m_pos.y, 0.0f, this->m_pos.x, this->m_pos.w, 0.0f,
 				     this->m_pos.z, this->m_pos.y, 0.0f, this->m_pos.z, this->m_pos.y, 0.0f,

@@ -14,6 +14,8 @@ Wallpaper Engine's video wallpapers, and any video file, play in a loop.
 | A video plays without the graphics card's decoder, and `status` says so | `routing.test.ts` |
 | A video goes on after the graphics driver was reset | `routing.test.ts` |
 | A video goes on where it was after a long pause, which stops its player | `video.test.ts` |
+| A video sized to the screen stays sharp under zoom, spans and on a larger screen | `video.test.ts` |
+| A video in a paused scene stands still | `video.test.ts` |
 | Decoding on the graphics card, and the memory it takes | `graphics-memory.test.ts`, on a computer with an NVIDIA or AMD card; the check below |
 
 ## How to get to it
