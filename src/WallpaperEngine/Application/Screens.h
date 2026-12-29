@@ -298,6 +298,7 @@ private:
     std::optional<std::set<std::string>> m_outputs;
     Audio::Drivers::Recorders::PlaybackRecorder* m_recorder = nullptr;
     std::optional<float> m_lastTick;
+    float m_sinceSweep = 0.0f;
     bool m_released = false;
     bool m_suspended = false;
     bool m_frozen = false;

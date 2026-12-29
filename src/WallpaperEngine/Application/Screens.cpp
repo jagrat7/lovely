@@ -734,14 +734,34 @@ void Screens::sync () {
     }
 }
 
+/**
+ * Mesa keeps the memory of what was freed, over 100 MB after a video, until something else is freed a while later.
+ * With only a paused or simple wallpaper left nothing ever is.
+ */
+static void sweepFreedMemory () {
+    GLuint texture = GL_NONE;
+    glGenTextures (1, &texture);
+    glBindTexture (GL_TEXTURE_2D, texture);
+    glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, 1024, 1024, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glDeleteTextures (1, &texture);
+}
+
 void Screens::tick (const float renderTime) {
     const float seconds = renderTime - this->m_lastTick.value_or (renderTime);
     this->m_lastTick = renderTime;
+    bool drawing = false;
 
     for (const auto* loaded : this->loaded ()) {
 	if (loaded->wallpaper != nullptr) {
 	    loaded->wallpaper->tick (seconds);
+	    drawing = true;
 	}
+    }
+
+    this->m_sinceSweep += seconds;
+    if (drawing && this->m_sinceSweep >= 3.0f) {
+	this->m_sinceSweep = 0.0f;
+	sweepFreedMemory ();
     }
 
     // nothing is drawn while suspended, so a transition waits too
