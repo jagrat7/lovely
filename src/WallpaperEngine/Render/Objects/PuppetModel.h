@@ -170,6 +170,8 @@ public:
 	float blendTime = 0;
 	/** Holds this frame instead of playing, from 0 up. */
 	float frame = -1;
+	/** `frame` is where a blend or state machine is now, so what swings goes on */
+	bool plays = false;
 	/** The bone whose way moves the whole model instead, so it stays put here; -1 for none. */
 	int rootBone = -1;
 	bool rootPosition = false, rootRotation = false;

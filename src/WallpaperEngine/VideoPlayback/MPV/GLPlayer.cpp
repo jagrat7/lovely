@@ -167,17 +167,22 @@ void GLPlayer::setSpeed (const double speed) {
 
 void GLPlayer::setPaused () {
     this->m_paused = true;
-
-    if (this->m_handle) {
-	mpv_set_property_string (this->m_handle, "pause", "yes");
-    }
+    this->applyPause ();
 }
 
 void GLPlayer::clearPaused () {
     this->m_paused = false;
+    this->applyPause ();
+}
 
-    if (this->m_handle) {
-	mpv_set_property_string (this->m_handle, "pause", "no");
+void GLPlayer::setHeld (const bool held) {
+    this->m_held = held;
+    this->applyPause ();
+}
+
+void GLPlayer::applyPause () const {
+    if (this->m_handle != nullptr) {
+	mpv_set_property_string (this->m_handle, "pause", this->m_paused || this->m_held ? "yes" : "no");
     }
 }
 
@@ -408,7 +413,9 @@ void GLPlayer::setTime (const double seconds) {
     this->m_wasAtEnd = false;
 }
 
-bool GLPlayer::isPlaying () const { return this->m_handle != nullptr && !this->m_paused && !atEnd (this->m_handle); }
+bool GLPlayer::isPlaying () const {
+    return this->m_handle != nullptr && !this->m_paused && !this->m_held && !atEnd (this->m_handle);
+}
 
 bool GLPlayer::takeEnded () {
     const double now = this->getTime ();
@@ -555,7 +562,7 @@ void GLPlayer::init () {
     // mute the video if required
     mpv_set_property_string (this->m_handle, "mute", this->m_muted ? "yes" : "no");
     // ensure play/pause status is respected too
-    mpv_set_property_string (this->m_handle, "pause", this->m_paused ? "yes" : "no");
+    this->applyPause ();
 }
 
 void GLPlayer::setAspect (const float aspect) { this->m_aspect = aspect; }

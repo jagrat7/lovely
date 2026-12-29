@@ -4,10 +4,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <numeric>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include <nlohmann/json.hpp>
+#include <numeric>
+#include <set>
 #include <sstream>
 #include <unordered_set>
 #define GLM_ENABLE_EXPERIMENTAL
@@ -236,6 +237,9 @@ PuppetModel::Dynamics readDynamics (const std::string& text) {
     return result;
 }
 
+/** Every bone looks through the rules and chains on every frame, so a file gets no more of either */
+constexpr size_t MOST_TIES = 1024;
+
 /**
  * The chains of bones that reach for a controller. A set lists its first bone and controllers, then
  * for each branch the bones that reach, with the joints on the way.
@@ -274,7 +278,8 @@ bool parseChains (Cursor& cur, PuppetModel& model, uint32_t boneCount) {
 		    chain.joints.push_back (static_cast<int> (joint));
 		}
 		// Ends without a controller of their own keep their animated pose
-		if (((flags & 1) || chain.rope) && joints > 1 && std::isfinite (chain.length)) {
+		if (((flags & 1) || chain.rope) && joints > 1 && std::isfinite (chain.length)
+		    && model.chains.size () < MOST_TIES) {
 		    model.chains.push_back (std::move (chain));
 		}
 	    }
@@ -286,6 +291,14 @@ bool parseChains (Cursor& cur, PuppetModel& model, uint32_t boneCount) {
 /** Sorts the bones so each comes after the one it hangs on, and after those a rule ties it to. */
 void orderBones (PuppetModel& model) {
     std::vector<int> state (model.bones.size (), 0);
+    // The bone at the end of a chain is placed with the bone that starts it
+    std::vector<std::set<int>> placed (model.bones.size ());
+    for (int bone = 0; bone < static_cast<int> (model.bones.size ()); ++bone) {
+	placed[bone].insert (bone);
+    }
+    for (const auto& chain : model.chains) {
+	placed[chain.joints.front ()].insert (chain.joints.back ());
+    }
     const auto visit = [&] (const int bone, const auto& self) -> void {
 	if (state[bone]) {
 	    return;
@@ -295,11 +308,7 @@ void orderBones (PuppetModel& model) {
 	    self (model.bones[bone].parent, self);
 	}
 	for (const auto& rule : model.rules) {
-	    // The bone at the end of a chain is placed with the bone that starts it
-	    const bool starts = std::ranges::any_of (model.chains, [&] (const auto& chain) {
-		return chain.joints.front () == bone && chain.joints.back () == rule.bone;
-	    });
-	    if (rule.bone == bone || starts) {
+	    if (placed[bone].contains (rule.bone)) {
 		self (rule.target, self);
 	    }
 	}
@@ -397,6 +406,9 @@ bool parseSkeleton (const std::vector<char>& data, const Section& section, Puppe
 		cur.skip (flags & 2 ? 8 : 0);
 		if (bone >= boneCount || target >= boneCount) {
 		    return false;
+		}
+		if (model.rules.size () >= MOST_TIES) {
+		    continue;
 		}
 		model.rules.push_back ({ static_cast<int> (bone), static_cast<int> (target), (flags & 1) != 0 });
 	    }
@@ -1175,7 +1187,8 @@ void PuppetModel::evaluateSkinning (
     }
 
     // The first frame, a jump back and a held frame start from rest
-    const bool held = std::any_of (layers.begin (), layers.end (), [] (const auto& l) { return l.frame >= 0; });
+    const bool held
+	= std::any_of (layers.begin (), layers.end (), [] (const auto& l) { return l.frame >= 0 && !l.plays; });
     const double passed = state ? time - state->lastTime : 0;
     const bool moving = state && !held && state->lastTime >= 0 && passed >= 0 && state->motion.size () == boneCount;
     const auto dt = static_cast<float> (std::min (passed, 0.1));
@@ -1506,7 +1519,7 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
 	    mask.invert = maskFlags & 8;
 	    mask.clipped = readList (cur);
 	    mask.by = readList (cur);
-	    if (selected && firstPuppetMesh == mesh) {
+	    if (selected && firstPuppetMesh == mesh && model.masks.size () < 64) {
 		model.masks.push_back (std::move (mask));
 	    }
 	}

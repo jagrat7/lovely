@@ -39,6 +39,8 @@ public:
 	std::unique_ptr<Motion> motion = nullptr;
 	/** Seconds into the clip at its own speed, not folded into one cycle */
 	double position = 0.0;
+	/** The setting `clip` was found by, for a layer of the scene */
+	int clipId = 0;
 
 	[[nodiscard]] PuppetModel::ActiveLayer active () const;
 	[[nodiscard]] float getFrame () const { return clip == nullptr ? 0.0f : this->active ().sampleFrame (0.0); }
@@ -49,7 +51,7 @@ public:
 
     explicit ClipPlayer (const PuppetModel& model) : m_model (model) { }
 
-    /** Takes in a layer of the scene. False when the model has no such clip */
+    /** Takes in a layer of the scene. False when the model has no such clip yet */
     bool add (Data::Model::ImageAnimationLayer& settings);
     /** Takes in a layer of the scene that plays a motion, which whoever draws the model moves on */
     void add (Data::Model::ImageAnimationLayer& settings, std::unique_ptr<Motion> motion);

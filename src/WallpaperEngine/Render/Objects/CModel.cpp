@@ -376,6 +376,9 @@ std::vector<PuppetModel::ActiveLayer> CModel::playLayers (const float seconds) {
 
 	if (played.motion == nullptr) {
 	    const auto* clip = played.clip;
+	    if (clip == nullptr) {
+		continue;
+	    }
 	    add (played.active ());
 	    if (rooted && seconds > 0.0f) {
 		this->moveRoot (
@@ -411,8 +414,8 @@ std::vector<PuppetModel::ActiveLayer> CModel::playLayers (const float seconds) {
 
 	player.advance (seconds * layer->rate->value->getFloat ());
 	for (const auto& event : player.takeEvents ()) {
-	    this->getScene ().getScriptEngine ().notifyAnimationEvent (
-		this,
+	    this->getScene ().getScriptEngine ().queueAnimationEvent (
+		this->getId (),
 		{ .name = event.name,
 		  .lifecycle = event.enter ? "enter" : "exit",
 		  .stateMachine = event.machine,
@@ -429,10 +432,15 @@ std::vector<PuppetModel::ActiveLayer> CModel::playLayers (const float seconds) {
 	    }
 	    const float share = part.weight * strength;
 	    covered += share;
-	    add ({ .clip = clip,
-		   .blend = layer->additive ? share : covered > 0.0f ? share / covered : 0.0f,
-		   .additive = layer->additive,
-		   .frame = part.time * clip->fps });
+	    add (
+		{ .clip = clip,
+		  .blend = layer->additive ? share
+		      : covered > 0.0f     ? share / covered
+					   : 0.0f,
+		  .additive = layer->additive,
+		  .frame = part.time * clip->fps,
+		  .plays = true }
+	    );
 	    if (rooted) {
 		this->moveRoot (*clip, part.previous * clip->fps, part.time * clip->fps, share, Wrap::AtEnd);
 	    }

@@ -190,7 +190,6 @@ int pathSource (const JSON& it, const char* key) {
     return source != 0 ? source : it.optional ("parent", 0);
 }
 
-/** Older scenes call the horizontal alignment just "alignment" */
 /** A setting that is text whatever it looks like: a font's file name can have spaces, as a vector does */
 UserSettingUniquePtr parseWords (const JSON& it, const std::string& key, const Project& project) {
     const auto value = it.optional (key);
@@ -198,6 +197,7 @@ UserSettingUniquePtr parseWords (const JSON& it, const std::string& key, const P
 			      : WallpaperEngine::Data::Builders::UserSettingBuilder::fromValue (std::string ());
 }
 
+/** Older scenes call the horizontal alignment just "alignment" */
 UserSettingUniquePtr parseAlignment (const JSON& it, const Project& project) {
     const char* key = it.contains ("horizontalalign") ? "horizontalalign" : "alignment";
     return it.user (key, project.properties, std::string ("center"));
@@ -846,7 +846,14 @@ ParticleData ObjectParser::parseParticleCore (const JSON& particleJson, const Pr
 	if (depth >= 4) {
 	    sLog.error ("Particle child recursion exceeds depth 4, ignoring deeper children");
 	} else {
+	    // A file may name itself many times over, which multiplies with each level
+	    static thread_local int systems = 0;
+	    systems = depth == 0 ? 0 : systems;
 	    for (const auto& child : *childrenIt) {
+		if (++systems > 256) {
+		    sLog.error ("Particle system has more than 256 children, ignoring the rest");
+		    break;
+		}
 		children.push_back (parseParticleChild (child, project, depth));
 	    }
 	}
@@ -900,7 +907,8 @@ ParticleData ObjectParser::parseParticleCore (const JSON& particleJson, const Pr
 
     const auto maxCountIt = particleJson.find ("maxcount");
     if (maxCountIt != particleJson.end () && maxCountIt->is_number ()) {
-	maxCount = maxCountIt->get<uint32_t> ();
+	// Room for all of them is set aside at once
+	maxCount = static_cast<uint32_t> (std::clamp (maxCountIt->get<double> (), 0.0, 65536.0));
     }
 
     const auto startTimeIt = particleJson.find ("starttime");

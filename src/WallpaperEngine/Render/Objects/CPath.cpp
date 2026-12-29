@@ -40,6 +40,7 @@ const PathCurve& CPath::getCurve () const {
 	}
 	m_curve = PathCurve (std::move (points), m_path.closed, m_path.quality->value->getInt ());
 	m_changed = false;
+	m_version++;
     }
     return m_curve;
 }

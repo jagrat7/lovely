@@ -81,7 +81,7 @@ private:
 	glm::ivec2 size {};
     };
 
-    void resize ();
+    void resize (bool ambient, bool air);
     void drawAmbient ();
     static void createTarget (Target& target, glm::ivec2 size, GLint internal, GLenum format, GLenum type, bool depth);
     static void removeTarget (Target& target);

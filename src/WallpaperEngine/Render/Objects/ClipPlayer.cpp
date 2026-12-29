@@ -44,12 +44,14 @@ void ClipPlayer::Layer::stop () {
 }
 
 bool ClipPlayer::add (ImageAnimationLayer& settings) {
-    const auto* clip = m_model.findClip (static_cast<uint32_t> (settings.animation->value->getInt ()));
-    if (clip == nullptr) {
-	return false;
-    }
-    m_layers.push_back ({ m_nextHandle++, settings.name.empty () ? clip->name : settings.name, clip, &settings });
-    return true;
+    // One that isn't there now may be picked later
+    const int id = settings.animation->value->getInt ();
+    const auto* clip = m_model.findClip (static_cast<uint32_t> (id));
+    m_layers.push_back (
+	{ m_nextHandle++, settings.name.empty () && clip != nullptr ? clip->name : settings.name, clip, &settings }
+    );
+    m_layers.back ().clipId = id;
+    return clip != nullptr;
 }
 
 void ClipPlayer::add (ImageAnimationLayer& settings, std::unique_ptr<Motion> motion) {
@@ -107,6 +109,13 @@ std::vector<int> ClipPlayer::advance (const double time) {
     m_time = time;
     std::vector<int> ended;
     for (auto& layer : m_layers) {
+	// A setting may pick another clip
+	const int id = layer.settings->animation->value->getInt ();
+	if (layer.motion == nullptr && layer.own == nullptr && layer.clipId != id) {
+	    layer.clipId = id;
+	    layer.clip = m_model.findClip (static_cast<uint32_t> (id));
+	    layer.position = 0.0;
+	}
 	if (!layer.playing || layer.clip == nullptr) {
 	    continue;
 	}

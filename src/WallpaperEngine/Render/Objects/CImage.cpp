@@ -390,6 +390,7 @@ void CImage::setResting (const bool resting) {
 CImage::~CImage () {
     this->setResting (true);
     this->getScene ().releaseComposites (this->m_mainFBO, this->m_subFBO);
+    this->getScene ().remove (this->m_compositionFBO);
 
     // delete passes first as they depend on the image's data
     for (auto* pass : this->m_passes) {
@@ -520,6 +521,11 @@ void CImage::updatePuppetAnimation () {
     if (!this->m_hasPuppetMesh || !this->m_puppetModel.has_value ()
 	|| (!m_puppetModel->simulated && m_puppetModel->masks.empty ()
 	    && (m_clips->getLayers ().empty () || !m_puppetModel->hasAnimation ()))) {
+	return;
+    }
+    // One that only has masks keeps its pose
+    if (!m_puppetModel->simulated && (m_clips->getLayers ().empty () || !m_puppetModel->hasAnimation ())
+	&& !m_puppetSkinnedPositions.empty ()) {
 	return;
     }
 
@@ -843,7 +849,9 @@ void CImage::setup () {
 	}
     }
 
-    m_strip = !m_hasPuppetMesh && this->bendsAlong (m_image) != nullptr ? std::make_unique<PathStrip> () : nullptr;
+    m_strip = !m_hasPuppetMesh && !m_passes.empty () && this->bendsAlong (m_image) != nullptr
+	? std::make_unique<PathStrip> ()
+	: nullptr;
 
     // extra render pass if there's any blending to be done
     if (!debug.baseOnly && m_strip == nullptr && this->m_image.colorBlendMode->value->getInt () > 0) {
@@ -1178,7 +1186,13 @@ void CImage::render () {
 	    changed = true;
 	}
     }
+    // The path it bends along may come and go
+    changed
+	|= !m_hasPuppetMesh && !m_passes.empty () && (m_strip != nullptr) != (this->bendsAlong (m_image) != nullptr);
     if (changed) {
+	// The passes hold the pictures and videos the user picked, which would start over
+	const auto kept
+	    = this->getScene ().getContext ().getTextureCache ().userTextures (this->getScene ().getScene ().project);
 	for (auto* pass : m_passes) {
 	    delete pass;
 	}

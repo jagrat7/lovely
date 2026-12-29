@@ -393,9 +393,9 @@ JSValue video (const Call& call) {
 	    && player->getTime () >= player->getDuration () - 0.1) {
 	    player->setTime (0.0);
 	}
-	player->clearPaused ();
+	player->setHeld (false);
     } else if (verb == "pause" || verb == "stop") {
-	player->setPaused ();
+	player->setHeld (true);
 	if (verb == "stop") {
 	    player->setTime (0.0);
 	}
@@ -521,7 +521,12 @@ JSValue config (const Call& call) {
 	return JS_UNDEFINED;
     }
     const auto& config = layer->getObject ().config;
-    return text (call, call.truth (1) ? layer->describe (Data::JSON::JSON::parse (config)).dump () : config);
+    if (!call.truth (1)) {
+	return text (call, config);
+    }
+    // A script may have cut a text in the middle of a character
+    const auto now = layer->describe (Data::JSON::JSON::parse (config));
+    return text (call, now.dump (-1, ' ', false, nlohmann::json::error_handler_t::replace));
 }
 
 // ---- The scene and engine ---------------------------------------------------------------------------------
@@ -633,7 +638,12 @@ constexpr std::pair<const char*, Function> FUNCTIONS[] = {
 };
 
 JSValue dispatch (JSContext* ctx, JSValueConst, const int argc, JSValueConst* argv, const int function) {
-    return FUNCTIONS[function].second (Call (ctx, argc, argv));
+    // An exception must not pass through QuickJS, which would end the engine and every screen with it
+    try {
+	return FUNCTIONS[function].second (Call (ctx, argc, argv));
+    } catch (const std::exception& e) {
+	return JS_ThrowInternalError (ctx, "%s: %s", FUNCTIONS[function].first, e.what ());
+    }
 }
 } // namespace
 

@@ -16,6 +16,7 @@
 #include <memory>
 #include <random>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 using namespace WallpaperEngine;
@@ -361,6 +362,9 @@ private:
     uint32_t m_eventUid { 0 };
     std::vector<ParticleInstance> m_deadParticles;
     ParticlePath m_path;
+    /** The curve's version, and where its origin and one step along each axis are */
+    using PathPlace = std::tuple<uint64_t, glm::vec3, glm::vec3, glm::vec3, glm::vec3>;
+    PathPlace m_pathPlace {};
     /** When it was last measured; an animated path moves every frame */
     double m_pathTime { -1.0 };
     bool m_emitting = true;

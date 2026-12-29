@@ -116,7 +116,12 @@ EngineObject* engineOf (JSValueConst value) {
 
 JSValue engine_get_frametime (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
     const auto* engine = engineOf (this_val);
-    return engine == nullptr ? JS_UNDEFINED : JS_NewFloat64 (ctx, engine->getScene ().getDeltaTime ());
+    if (engine == nullptr) {
+	return JS_UNDEFINED;
+    }
+    // Scripts divide by it, also when they start and no time has passed
+    const double delta = engine->getScene ().getDeltaTime ();
+    return JS_NewFloat64 (ctx, delta > 0.0 ? delta : 1.0 / 60.0);
 }
 
 JSValue engine_get_runtime (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {

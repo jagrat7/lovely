@@ -11,6 +11,7 @@
 
 #include <GL/glew.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -183,6 +184,15 @@ CParticle::CParticle (
 	m_maxParticles = static_cast<uint32_t> (std::min<uint64_t> (pool, 4096));
     }
 
+    if (m_useRopeRenderer) {
+	// What a file asks for is all set aside at once, 58 MB at most
+	constexpr uint32_t most = 1u << 18;
+	m_ropeSubdivision = std::min (m_ropeSubdivision, 64);
+	m_ropeSegments = std::min (m_ropeSegments, 256);
+	const int strips = std::max (1, m_ropeSubdivision) * (m_useTrailRenderer ? std::max (1, m_ropeSegments) : 1);
+	m_maxParticles = std::min (m_maxParticles, most / static_cast<uint32_t> (strips));
+    }
+
     m_particles.resize (m_maxParticles);
 
     // Calculate buffer sizes based on renderer type
@@ -345,7 +355,9 @@ bool CParticle::simulate () {
 	    const int steps = std::clamp (static_cast<int> (seconds * 30.0f), 1, most);
 	    const float step = seconds / static_cast<float> (steps);
 	    m_dtReal = step;
-	    for (int i = 0; i < steps; i++) {
+	    // A heavy one shows with what it has by then, rather than holding up every screen
+	    const auto deadline = std::chrono::steady_clock::now () + std::chrono::milliseconds (250);
+	    for (int i = 0; i < steps && std::chrono::steady_clock::now () < deadline; i++) {
 		m_sysTime += step;
 		update (step);
 	    }
@@ -1008,7 +1020,7 @@ float CParticle::worldSizeDivisor () const {
 }
 
 void CParticle::play () {
-    if (m_particleCount == 0 && !isChildSystem ()) {
+    if (m_particleCount == 0) {
 	// Emitters count how much they have made, so new ones start over
 	m_emitters = m_freshEmitters;
     }
@@ -1562,15 +1574,9 @@ OperatorFunc CParticle::createAngularMovementOperator (const AngularMovementOper
 	    p.angularVelocity *= dragFactor;
 
 	    // Wrap rotation to prevent floating-point precision issues
-	    const float pi = glm::pi<float> ();
-	    const float two_pi = glm::two_pi<float> ();
 	    for (int j = 0; j < 3; j++) {
-		while (p.rotation[j] > pi) {
-		    p.rotation[j] -= two_pi;
-		}
-		while (p.rotation[j] < -pi) {
-		    p.rotation[j] += two_pi;
-		}
+		p.rotation[j]
+		    = std::isfinite (p.rotation[j]) ? std::remainder (p.rotation[j], glm::two_pi<float> ()) : 0.0f;
 	    }
 	}
     };

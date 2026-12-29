@@ -118,6 +118,10 @@ std::unique_ptr<ModelMotion> MotionParser::parse (const JSON& it, const Render::
 				   .name = cur.optional ("name", std::string ()),
 				   .parameters = ids (cur, "parameters") };
 	each (cur, "samples", [&] (const JSON& sample) {
+	    // Which of them are neighbours takes the fourth power of their number to find out
+	    if (blend.samples.size () >= 64) {
+		return;
+	    }
 	    blend.samples.push_back (
 		{ .clip = sample.optional ("clip", 0),
 		  .at = { sample.optional ("x", 0.0f), sample.optional ("y", 0.0f) } }

@@ -1,0 +1,147 @@
+{
+  "camera": {
+    "center": "0 0 -1",
+    "eye": "0 0 0",
+    "up": "0 1 0"
+  },
+  "general": {
+    "clearcolor": "0.1 0.1 0.2",
+    "orthogonalprojection": {
+      "width": 320,
+      "height": 180
+    }
+  },
+  "objects": [
+    {
+      "id": 1,
+      "name": "what a removed layer's script left behind",
+      "image": "models/checker.json",
+      "origin": "40 90 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": {
+        "value": "1 0 0",
+        "script": "'use strict';\nconst OK = new Vec3(0.2, 1, 0.4), BAD = new Vec3(1, 0, 0);\nlet layer, frame = 0;\nexport function init() {\n\tlayer = thisScene.createLayer({ image: 'models/checker.json', origin: '0 0 0', size: '1 1', visible: true, alpha: { value: 1, script: \"'use strict';\\nshared.held = createScriptProperties().addSlider({ name: 'speed', value: 3 }).finish();\\nexport function init() { shared.inits = (shared.inits ?? 0) + 1; }\\n\", scriptproperties: { speed: 7 } } });\n}\nexport function update() {\n\tif (++frame === 1) {\n\t\tshared.before = shared.held.speed;\n\t\tthisScene.destroyLayer(layer);\n\t}\n\tif (frame < 3) return BAD;\n\tshared.held.speed = 5;\n\treturn shared.before === 7 && shared.held.speed === 5 ? OK : BAD;\n}\n"
+      },
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 2,
+      "name": "init runs once",
+      "image": "models/checker.json",
+      "origin": "88 90 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": {
+        "value": "1 0 0",
+        "script": "'use strict';\nconst OK = new Vec3(0.2, 1, 0.4), BAD = new Vec3(1, 0, 0);\nshared.starts = 0;\nthisScene.createLayer({ image: 'models/checker.json', origin: '0 0 0', size: '1 1', visible: false });\nexport function init() { shared.starts++; }\nexport function update() { return shared.starts === 1 && shared.later === 1 ? OK : BAD; }\n"
+      },
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 3,
+      "name": "so does the next one's",
+      "image": "models/checker.json",
+      "origin": "136 90 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": {
+        "value": "1 0 0",
+        "script": "'use strict';\nconst OK = new Vec3(0.2, 1, 0.4), BAD = new Vec3(1, 0, 0);\nexport function init() { shared.later = (shared.later ?? 0) + 1; }\nexport function update() { return shared.later === 1 ? OK : BAD; }\n"
+      },
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 4,
+      "name": "text cut in a character",
+      "image": "models/checker.json",
+      "origin": "184 90 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": {
+        "value": "1 0 0",
+        "script": "'use strict';\nconst OK = new Vec3(0.2, 1, 0.4), BAD = new Vec3(1, 0, 0);\nlet whole = true;\nexport function init() {\n\tconst text = thisScene.getLayer('words');\n\ttext.text = '\\u{1F436}'.slice(0, 1);\n\tlocalStorage.set('half', text.text);\n\tconst copy = thisScene.duplicateLayer(text);\n\twhole = copy !== null;\n\ttext.visible = false;\n\tif (copy) copy.visible = false;\n}\nexport function update() { return whole ? OK : BAD; }\n"
+      },
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 5,
+      "name": "numbers",
+      "image": "models/checker.json",
+      "origin": "232 90 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": {
+        "value": "1 0 0",
+        "script": "'use strict';\nconst OK = new Vec3(0.2, 1, 0.4), BAD = new Vec3(1, 0, 0);\nexport function update() {\n\tconst same = (value, text) => value.toString() === text;\n\treturn same(new Vec3('1', '2', '3'), '1 2 3') && same(new Vec3(1, '2', 3), '1 2 3') && same(new Vec3('1 2 3'), '1 2 3')\n\t\t&& same(new Vec3(0, 0, 0).normalize(), '0 0 0') && same(Mat4.fromTranslation(new Vec3(1, 2, 3)).multiply(new Vec3(1, 1, 1)), '2 3 4')\n\t\t&& same(Mat4.fromScale(new Vec2(2, 3)).multiply(new Vec4(1, 1, 1, 1)), '2 3 1 1') && same(Mat4.identity().transformPoint(new Vec2(1, 2)), '1 2 0')\n\t\t&& same(Mat4.fromScale(new Vec3(0, 0, 0)).inverse(), Mat4.identity().toString()) && thisLayer.getTextureAnimation().getFrameCount() === 0\n\t\t&& engine.frametime > 0 ? OK : BAD;\n}\n"
+      },
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 6,
+      "name": "parents that carry each other",
+      "image": "models/checker.json",
+      "origin": "280 90 0",
+      "size": "40 40",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": {
+        "value": "1 0 0",
+        "script": "'use strict';\nconst OK = new Vec3(0.2, 1, 0.4), BAD = new Vec3(1, 0, 0);\nexport function init() { thisScene.getLayer('words').setParent(thisScene.getLayer('one')); }\nexport function update() { return OK; }\n"
+      },
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 20,
+      "name": "one",
+      "image": "models/checker.json",
+      "origin": "0 0 0",
+      "size": "1 1",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "parent": 21,
+      "visible": false
+    },
+    {
+      "id": 21,
+      "name": "two",
+      "image": "models/checker.json",
+      "origin": "0 0 0",
+      "size": "1 1",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "parent": 20,
+      "visible": false
+    },
+    {
+      "id": 30,
+      "name": "words",
+      "text": {
+        "value": "12:34"
+      },
+      "font": "systemfont_consolas",
+      "pointsize": 6,
+      "origin": "0 0 0",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 1 1",
+      "alpha": 1,
+      "visible": true,
+      "horizontalalign": "center",
+      "verticalalign": "center",
+      "size": "100 20",
+      "padding": 0
+    }
+  ]
+}

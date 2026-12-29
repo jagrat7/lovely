@@ -333,19 +333,21 @@ void SceneLighting::createTarget (
     }
 }
 
-void SceneLighting::resize () {
+void SceneLighting::resize (const bool ambient, const bool air) {
     const auto& target = this->m_scene.getFBO ();
     const glm::ivec2 size { static_cast<int> (target->getRealWidth ()), static_cast<int> (target->getRealHeight ()) };
     const glm::ivec2 half = glm::max ((size + 1) / 2, glm::ivec2 (2));
     glActiveTexture (GL_TEXTURE0);
     createTarget (this->m_depth, size, GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT, true);
-    if (this->m_quality.ambientSlices > 0) {
-	for (auto& ambient : this->m_ambient) {
-	    createTarget (ambient, half, GL_RG16F, GL_RG, GL_HALF_FLOAT, false);
+    if (ambient) {
+	for (auto& map : this->m_ambient) {
+	    createTarget (map, half, GL_RG16F, GL_RG, GL_HALF_FLOAT, false);
 	}
 	this->m_ambientTexel = { half, glm::vec2 (size) / glm::vec2 (half) };
     }
-    createTarget (this->m_air, half, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, false);
+    if (air) {
+	createTarget (this->m_air, half, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, false);
+    }
 }
 
 void SceneLighting::drawFullscreen () const {
@@ -358,12 +360,13 @@ void SceneLighting::prepare (const std::vector<Beam>& beams) {
     const float far = std::max (this->m_scene.getCamera ().getFarZ (), near + 1.0f);
     this->m_depthParams = { near - far, far, 0.0f, near * far };
     const bool ambient = this->m_needsAmbient && this->m_quality.ambientSlices > 0;
-    if (!this->m_needsDepth && !ambient && (beams.empty () || this->m_quality.volumetricSteps <= 0)) {
+    const bool air = !beams.empty () && this->m_quality.volumetricSteps > 0;
+    if (!this->m_needsDepth && !ambient && !air) {
 	return;
     }
 
     const StateGuard guard;
-    this->resize ();
+    this->resize (ambient, air);
     glBindFramebuffer (GL_FRAMEBUFFER, this->m_depth.framebuffer);
     glViewport (0, 0, this->m_depth.size.x, this->m_depth.size.y);
     glDisable (GL_BLEND);

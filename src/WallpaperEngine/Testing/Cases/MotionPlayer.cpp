@@ -200,3 +200,14 @@ TEST_CASE ("a blend keeps mixed animations in step and its parameters in range",
     CHECK (player.resetBlendParameter ("speed"));
     CHECK (player.getBlendParameter ("speed") == 0.0f);
 }
+
+TEST_CASE ("a blend at a negative rate runs its clips backwards", "[motion]") {
+    auto motion = person ();
+    motion.blends = { { .id = 5, .name = "Still", .samples = { { .clip = 1 } } } };
+    MotionPlayer player (motion, motion.blends[0], never);
+    player.advance (-0.25f);
+    REQUIRE (player.parts ().size () == 1);
+    CHECK_THAT (player.parts ()[0].time, WithinAbs (0.75f, 1e-4f));
+    player.advance (-3.5f);
+    CHECK_THAT (player.parts ()[0].time, WithinAbs (0.25f, 1e-4f));
+}

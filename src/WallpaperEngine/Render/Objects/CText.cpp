@@ -191,12 +191,21 @@ CText::CText (Wallpapers::CScene& scene, const Text& text) :
 	{ "blockalign", text.blockalign->value.get () },
 	{ "msdf", text.msdf->value.get () },
     };
+    // A script may write the value it already has every frame
+    const auto onChange = [this] (DynamicValue& value, bool& changed) {
+	m_listeners.push_back (value.listen ([&changed, last = value.toString ()] (const auto& now, auto) mutable {
+	    if (auto text = now.toString (); text != last) {
+		last = std::move (text);
+		changed = true;
+	    }
+	}));
+    };
     for (const auto& [name, value] : layout) {
 	this->registerProperty (name, *value);
-	m_listeners.push_back (value->listen ([this] (const auto&, auto) { m_moved = true; }));
+	onChange (*value, m_moved);
     }
     this->registerProperty ("font", *text.font->value);
-    m_listeners.push_back (text.font->value->listen ([this] (const auto&, auto) { m_fontChanged = true; }));
+    onChange (*text.font->value, m_fontChanged);
     if (text.layer != nullptr) {
 	this->registerEffects (*text.layer);
     }
@@ -210,6 +219,8 @@ CText::~CText () {
     for (const auto& forget : m_listeners) {
 	forget ();
     }
+    m_layer.reset ();
+    getScene ().remove (m_layerFBO);
     if (m_vbo != 0) {
 	glDeleteBuffers (1, &m_vbo);
     }

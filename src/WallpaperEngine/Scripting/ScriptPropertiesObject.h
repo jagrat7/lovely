@@ -4,12 +4,18 @@
 namespace WallpaperEngine::Render::Wallpapers {
 class CScene;
 }
+namespace WallpaperEngine::Data::Model {
+class DynamicValue;
+}
 namespace WallpaperEngine::Scripting {
 class ScriptEngine;
 class ScriptPropertiesObject {
 public:
     ScriptPropertiesObject (ScriptEngine& engine, Render::Wallpapers::CScene& scene);
     ~ScriptPropertiesObject ();
+
+    /** Lets go of a property that goes away; what scripts still hold of it answers with the defaults */
+    static void forget (const Data::Model::DynamicValue& value);
 
     [[nodiscard]] const Render::Wallpapers::CScene& getScene () const { return m_scene; }
     [[nodiscard]] JSValue getCreatorPrototype () const { return m_creatorPrototype; }

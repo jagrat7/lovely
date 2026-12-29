@@ -119,7 +119,8 @@ WallpaperEngine::Data::JSON::JSON ScriptableObject::describe (Data::JSON::JSON e
 	    const int id = image->effects[std::stoul (name.substr (7))]->id;
 	    // By id, as effects that couldn't be loaded are missing here
 	    for (auto& effect : entry["effects"]) {
-		if (effect.value ("id", -1) != id) {
+		const auto own = effect.is_object () ? effect.find ("id") : effect.end ();
+		if (own == effect.end () || !own->is_number () || own->template get<int> () != id) {
 		    continue;
 		}
 		const int pass = std::stoi (name.substr (second + 1));

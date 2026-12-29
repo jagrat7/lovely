@@ -62,6 +62,7 @@ void CSound::start () {
     // a lone sound repeats in the stream itself, without a gap
     this->m_stream->setRepeat (this->m_sound.playbackmode == "loop" && this->m_sound.sounds.size () == 1);
     this->m_state = State::Playing;
+    this->m_startTime = g_Time;
     this->updateStream ();
     // add the stream to the context so it can be played
     this->m_streamId = this->getScene ().getAudioContext ().addStream (this->m_stream);
@@ -137,14 +138,20 @@ void CSound::render () {
 	return;
     }
 
-    if (this->m_sound.playbackmode == "loop") {
+    // A file without any sound ends at once, and opening the next one every frame would hold up the drawing
+    const float pause = g_Time - this->m_startTime < 0.2f ? 1.0f : 0.0f;
+    if (this->m_sound.playbackmode == "loop" && pause == 0.0f) {
 	this->start ();
+    } else if (this->m_sound.playbackmode == "loop") {
+	this->unload ();
+	this->m_nextTime = g_Time + pause;
+	this->m_state = State::Waiting;
     } else if (this->m_sound.playbackmode == "random") {
 	const float least = std::max (this->m_sound.mintime, 0.0f);
 	std::uniform_real_distribution<float> wait (least, std::max (this->m_sound.maxtime, least));
 
 	this->unload ();
-	this->m_nextTime = g_Time + wait (this->m_random);
+	this->m_nextTime = g_Time + std::max (wait (this->m_random), pause);
 	this->m_state = State::Waiting;
     } else {
 	this->stop ();

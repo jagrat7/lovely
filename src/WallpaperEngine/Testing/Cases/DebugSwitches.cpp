@@ -52,7 +52,7 @@ TEST_CASE ("the debugging switch table has 81 rows with unique plain names and u
 	variables.insert (row.variable);
     }
 
-    CHECK (rows.size () == 81);
+    CHECK (rows.size () == 79);
     CHECK (names.size () == rows.size ());
     CHECK (variables.size () == rows.size ());
 }

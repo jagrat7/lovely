@@ -63,6 +63,8 @@ public:
     virtual void setAspect (float aspect);
     virtual void setPaused ();
     virtual void clearPaused ();
+    /** Paused by the wallpaper's own script, which lasts when the wallpaper itself pauses and goes on */
+    virtual void setHeld (bool held);
     /** The size it is shown at, which its picture needs no more than; 0 for its own size */
     virtual void setTargetCap (int64_t width, int64_t height);
     /** Lets the decoder shrink the video, which it can only do when the size is known before it starts */
@@ -96,6 +98,7 @@ private:
     void setSource (MemoryStreamProtocolUniquePtr source);
     void setSource (const std::filesystem::path& file);
     void stop ();
+    void applyPause () const;
     [[nodiscard]] bool decodesOnProcessor () const;
     /** Starts again without CUDA, which takes 160 MB and can't decode this video */
     void releaseHardwareDecode () const;
@@ -122,6 +125,7 @@ protected:
     bool m_muted = false;
     bool m_untimed = false;
     bool m_paused = false;
+    bool m_held = false;
     bool m_loop = true;
     double m_lastTime = 0.0;
     bool m_wasAtEnd = false;

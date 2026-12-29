@@ -5,6 +5,8 @@
 #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 
+#include <unordered_map>
+
 using namespace WallpaperEngine::Scripting;
 
 static uint32_t ScriptPropertiesObjectInstanceId = 0;
@@ -12,9 +14,12 @@ std::map<uint32_t, ScriptPropertiesObject&> scriptPropertiesObjectInstances;
 
 struct OpaqueScriptPropertiesInstance {
     ScriptPropertiesObject& object;
-    DynamicValue& value;
+    /** Null once the script ended: another one may still hold the object, and the value goes with its layer */
+    DynamicValue* value;
     JSValue defaults;
 };
+
+static std::unordered_multimap<const DynamicValue*, OpaqueScriptPropertiesInstance*> livingProperties;
 
 struct OpaqueScriptProperties {
     ScriptPropertiesObject& object;
@@ -34,8 +39,12 @@ JSValue scriptproperties_property_get (JSContext* ctx, JSValueConst obj_val, JSA
 
     ScopeGuard guard ([=] { JS_FreeCString (ctx, name); });
 
+    if (container->value == nullptr) {
+	return JS_GetProperty (ctx, container->defaults, atom);
+    }
+
     try {
-	auto& properties = container->value.getProperties ();
+	auto& properties = container->value->getProperties ();
 	const auto it = properties.find (name);
 
 	if (it == properties.end ()) {
@@ -60,9 +69,11 @@ int scriptproperties_property_set (
     }
     ScopeGuard guard ([=] { JS_FreeCString (ctx, name); });
 
-    auto& properties = container->value.getProperties ();
-    if (const auto it = properties.find (name); it != properties.end ()) {
-	return ScriptEngine::jsToDynamic (ctx, val, *it->second->value) ? 1 : 0;
+    if (container->value != nullptr) {
+	auto& properties = container->value->getProperties ();
+	if (const auto it = properties.find (name); it != properties.end ()) {
+	    return ScriptEngine::jsToDynamic (ctx, val, *it->second->value) ? 1 : 0;
+	}
     }
     return JS_SetProperty (ctx, container->defaults, atom, JS_DupValue (ctx, val));
 }
@@ -142,12 +153,11 @@ JSValue scriptpropertiescreator_finish (JSContext* ctx, JSValueConst this_val, i
 
     // create a new object based off the properties in the dynamic value and call it a day
     JSValue result = JS_NewObjectClass (ctx, container->object.getPropertiesClassId ());
-    JS_SetOpaque (
-	result,
-	new OpaqueScriptPropertiesInstance { .object = container->object,
-					     .value = container->object.getEngine ().getRunningModule ()->value,
-					     .defaults = JS_DupValue (ctx, container->defaults) }
-    );
+    auto* properties = new OpaqueScriptPropertiesInstance { .object = container->object,
+							    .value = &module->value,
+							    .defaults = JS_DupValue (ctx, container->defaults) };
+    livingProperties.emplace (properties->value, properties);
+    JS_SetOpaque (result, properties);
 
     return result;
 }
@@ -167,9 +177,18 @@ void scriptproperties_finalizer (JSRuntime* rt, JSValueConst val) {
 
     const auto container = static_cast<OpaqueScriptPropertiesInstance*> (JS_GetAnyOpaque (val, &classId));
     if (container != nullptr) {
+	std::erase_if (livingProperties, [container] (const auto& entry) { return entry.second == container; });
 	JS_FreeValueRT (rt, container->defaults);
 	delete container;
     }
+}
+
+void ScriptPropertiesObject::forget (const DynamicValue& value) {
+    const auto [first, last] = livingProperties.equal_range (&value);
+    for (auto it = first; it != last; ++it) {
+	it->second->value = nullptr;
+    }
+    livingProperties.erase (first, last);
 }
 
 JSValue

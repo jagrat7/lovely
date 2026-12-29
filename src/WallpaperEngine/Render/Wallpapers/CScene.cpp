@@ -546,6 +546,7 @@ std::optional<int> CScene::createLayer (Data::JSON::JSON entry, const size_t pla
     }
 
     CObject* layer = nullptr;
+    const size_t created = this->m_createdObjects.size ();
     try {
 	this->m_createdObjects.push_back (ObjectParser::parse (entry, this->getScene ().project));
 	layer = this->createObject (*this->m_createdObjects.back ());
@@ -553,6 +554,7 @@ std::optional<int> CScene::createLayer (Data::JSON::JSON entry, const size_t pla
 	sLog.error ("A script's layer cannot be made: ", e.what ());
     }
     if (layer == nullptr) {
+	this->m_createdObjects.resize (created);
 	return std::nullopt;
     }
     this->m_objectsByRenderOrder.push_back (layer);
@@ -613,9 +615,11 @@ bool CScene::setParent (
 	return false;
     }
     // Nothing goes into itself, or into what is in it
+    size_t steps = 0;
     for (auto above = parent; above.has_value ();) {
 	const auto* object = this->getObject (*above);
-	if (*above == id || object == nullptr) {
+	// A scene file may have layers that carry each other already
+	if (*above == id || object == nullptr || ++steps > this->m_objects.size ()) {
 	    return false;
 	}
 	above = object->getObject ().parent;

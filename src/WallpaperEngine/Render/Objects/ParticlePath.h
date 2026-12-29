@@ -20,8 +20,15 @@ public:
     /** @param place Takes a point of the path layer to the particles' space */
     ParticlePath (const PathCurve& curve, const std::function<glm::vec3 (const glm::vec3&)>& place) :
 	m_closed (curve.isClosed ()) {
-	for (const auto& sample : curve.getSamples ()) {
-	    const glm::vec3 point = place (sample.position);
+	const auto& samples = curve.getSamples ();
+	if (samples.empty ()) {
+	    return;
+	}
+	// Every particle may search it on every step, so a very long path is followed in less detail
+	constexpr size_t most = 512;
+	const size_t last = samples.size () - 1, stride = last / most + 1;
+	for (size_t i = 0; i <= last; i = i == last ? last + 1 : std::min (i + stride, last)) {
+	    const glm::vec3 point = place (samples[i].position);
 	    m_distances.push_back (
 		m_points.empty () ? 0.0f : m_distances.back () + glm::distance (m_points.back (), point)
 	    );

@@ -260,6 +260,7 @@
     join() { native.texture(this.#layer, 'join'); }
     isPlaying() { return native.texture(this.#layer, 'isPlaying'); }
     getFrame() { return native.texture(this.#layer, 'getFrame'); }
+    getFrameCount() { return this.frameCount; }
     setFrame(frame) { native.texture(this.#layer, 'setFrame', +frame); }
   }
 
@@ -357,7 +358,7 @@
     };
     static images = {
       getTextureAnimation: {
-        value() { return native.texture(idOf(this), 'frameCount') > 0 ? (this.#texture ??= new TextureAnimation(idOf(this))) : null; },
+        value() { return (this.#texture ??= new TextureAnimation(idOf(this))); },
       },
       getVideoTexture: {
         value() { return native.video(idOf(this), 'exists') ? (this.#video ??= new VideoTexture(idOf(this))) : null; },
@@ -382,7 +383,10 @@
       const handle = typeof which === 'object' && which !== null
         ? AnimationLayer.handleOf(which)
         : AnimationLayer.handleOf(this.getAnimationLayer(which) ?? {});
-      return handle !== undefined && native.removeClip(idOf(this), handle);
+      if (handle === undefined) return false;
+      endedCallbacks.delete(`${idOf(this)}:${handle}`);
+      clipObjects.delete(`${idOf(this)}:${handle}`);
+      return native.removeClip(idOf(this), handle);
     },
   };
 
@@ -440,6 +444,7 @@
   const setProperty = (self, name, value) => { native.set(idOf(self), name, value); };
   defineProperties(Layer, PROPERTIES.layer, getProperty, setProperty);
   defineProperties(EffectLayer, PROPERTIES.effects, getProperty, setProperty);
+  defineProperties(ModelLayer, ['alpha', 'color'], getProperty, setProperty);
   defineProperties(ImageLayer, PROPERTIES.image, getProperty, setProperty);
   defineProperties(TextLayer, PROPERTIES.text, getProperty, setProperty);
   defineProperties(SoundLayer, PROPERTIES.sound, getProperty, setProperty);
@@ -725,10 +730,12 @@
       return Number(index) < 0 ? owner : owner.getMaterial(Number(index));
     },
     clipEnded(layer, handle) { for (const callback of endedCallbacks.get(`${layer}:${handle}`) ?? []) callback(); },
-    clipRemoved(layer, handle) {
-      endedCallbacks.delete(`${layer}:${handle}`);
-      clipObjects.delete(`${layer}:${handle}`);
+    layerRemoved(id) {
+      layers.delete(id);
+      for (const map of [endedCallbacks, clipObjects])
+        for (const key of map.keys()) if (key.startsWith(`${id}:`)) map.delete(key);
+      for (const handle of animationObjects.keys())
+        if (native.animation(handle, 'rate') === undefined) animationObjects.delete(handle);
     },
-    layerRemoved(id) { layers.delete(id); },
   };
 });

@@ -90,29 +90,32 @@ std::vector<float> MotionPlayer::sampleWeights (const ModelMotion::Blend& blend,
 	return weights;
     }
 
-    bool any = false;
-    for (size_t a = 0; a < samples.size (); a++) {
-	for (size_t b = a + 1; b < samples.size (); b++) {
-	    for (size_t c = b + 1; c < samples.size (); c++) {
-		if (!isEmptyCircle (samples, a, b, c)) {
-		    continue;
+    if (!blend.triangles.has_value ()) {
+	auto& triangles = blend.triangles.emplace ();
+	for (size_t a = 0; a < samples.size (); a++) {
+	    for (size_t b = a + 1; b < samples.size (); b++) {
+		for (size_t c = b + 1; c < samples.size (); c++) {
+		    if (isEmptyCircle (samples, a, b, c)) {
+			triangles.push_back ({ a, b, c });
+		    }
 		}
-		any = true;
-		const glm::vec3 shares = within (at, samples[a].at, samples[b].at, samples[c].at);
-		if (std::min ({ shares.x, shares.y, shares.z }) >= -1e-5f) {
-		    std::ranges::fill (weights, 0.0f);
-		    weights[a] = shares.x;
-		    weights[b] = shares.y;
-		    weights[c] = shares.z;
-		    return weights;
-		}
-		alongLine (a, b);
-		alongLine (b, c);
-		alongLine (a, c);
 	    }
 	}
     }
-    if (!any) {
+    for (const auto& [a, b, c] : *blend.triangles) {
+	const glm::vec3 shares = within (at, samples[a].at, samples[b].at, samples[c].at);
+	if (std::min ({ shares.x, shares.y, shares.z }) >= -1e-5f) {
+	    std::ranges::fill (weights, 0.0f);
+	    weights[a] = shares.x;
+	    weights[b] = shares.y;
+	    weights[c] = shares.z;
+	    return weights;
+	}
+	alongLine (a, b);
+	alongLine (b, c);
+	alongLine (a, c);
+    }
+    if (blend.triangles->empty ()) {
 	// all on one line, or fewer than three
 	alongLine (0, 0);
 	for (size_t a = 0; a < samples.size (); a++) {
@@ -499,7 +502,9 @@ std::vector<MotionPlayer::Part> MotionPlayer::parts () const {
 	    if (length <= 0.0f) {
 		return 0.0f;
 	    }
-	    return track->ended ? 1.0f : std::fmod (time, length) / length;
+	    // It runs backwards at a negative rate
+	    const float into = std::fmod (time, length);
+	    return track->ended ? 1.0f : (into < 0.0f ? into + length : into) / length;
 	};
 	for (const auto& [clip, weight] : this->mix (*track)) {
 	    const auto found = this->m_motion.clips.find (clip);

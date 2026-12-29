@@ -244,14 +244,25 @@ const ControlPointData& CParticle::controlPoint (const int index) const {
 const ParticlePath* CParticle::path () {
     if (this->m_pathTime != this->m_time) {
 	this->m_pathTime = this->m_time;
-	this->m_path = {};
 	const auto id = this->rootSystem ()->m_particle.pathId;
 	const auto* object = id.has_value () ? this->getScene ().getObject (*id) : nullptr;
 	if (object != nullptr && object->is<CPath> ()) {
-	    const auto place = object->getTransform ();
-	    this->m_path = ParticlePath (object->as<CPath> ()->getCurve (), [this, &place] (const glm::vec3& point) {
-		return this->sceneToSystem (place.origin + place.rotation * (point * place.scale));
-	    });
+	    const auto transform = object->getTransform ();
+	    const auto place = [this, &transform] (const glm::vec3& point) {
+		return this->sceneToSystem (transform.origin + transform.rotation * (point * transform.scale));
+	    };
+	    const auto& curve = object->as<CPath> ()->getCurve ();
+	    // Measured again only when the curve changed, or where it is, which these four points tell
+	    const PathPlace now { object->as<CPath> ()->getVersion (), place (glm::vec3 (0.0f)),
+				  place (glm::vec3 (1.0f, 0.0f, 0.0f)), place (glm::vec3 (0.0f, 1.0f, 0.0f)),
+				  place (glm::vec3 (0.0f, 0.0f, 1.0f)) };
+	    if (now != this->m_pathPlace) {
+		this->m_pathPlace = now;
+		this->m_path = ParticlePath (curve, place);
+	    }
+	} else {
+	    this->m_path = {};
+	    this->m_pathPlace = {};
 	}
     }
     return this->m_path.empty () ? nullptr : &this->m_path;
@@ -580,12 +591,17 @@ PlaceFunc CParticle::createImagePlace (const ParticleFields& emitter) {
 	double time = -1.0;
 	ResolvedTransform now {}, before {};
     };
-    return [this, pixels, image, colored, carried, scattered, slow, fast, low, high,
+    // A script may remove the picture
+    return [this, pixels, id = image->getId (), colored, carried, scattered, slow, fast, low, high,
 	    layer = Layer {}] (ParticleInstance& p, const glm::vec3& anchor) mutable {
 	if (pixels->empty ()) {
 	    return false;
 	}
 	if (layer.time != this->m_time) {
+	    const CObject* image = this->getScene ().getObject (id);
+	    if (image == nullptr) {
+		return false;
+	    }
 	    layer.before = layer.now;
 	    layer.now = image->getTransform ();
 	    if (layer.time < 0.0) {

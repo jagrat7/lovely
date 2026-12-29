@@ -27,14 +27,14 @@
 
     function fill(self, first, args) {
       if (first === undefined) return;
-      const parts = typeof first === 'string' ? numbers(first) : args;
+      const parts = typeof first === 'string' && args[1] === undefined ? numbers(first) : args;
       if (first !== null && typeof first === 'object') {
         for (const key of keys) self[key] = first[key] ?? 0;
         return;
       }
       // One number fills every component; fewer than all of them leave the rest at zero
-      const spread = typeof first === 'number' && typeof args[1] !== 'number';
-      for (let i = 0; i < size; i++) self[keys[i]] = spread ? first : (parts[i] ?? 0);
+      const spread = typeof first === 'number' && args[1] === undefined;
+      for (let i = 0; i < size; i++) self[keys[i]] = spread ? first : +(parts[i] ?? 0);
     }
 
     const make = (component) => {
@@ -50,7 +50,7 @@
       length() { return Math.sqrt(this.dot(this)); },
       distanceSqr(o) { return this.subtract(o).lengthSqr(); },
       distance(o) { return Math.sqrt(this.distanceSqr(o)); },
-      normalize() { return this.divide(this.length()); },
+      normalize() { return this.divide(this.length() || 1); },
       equals(o) { return o instanceof Vector && keys.every((k) => close(this[k], o[k])); },
       isFinite() { return keys.every((k) => Number.isFinite(this[k])); },
       negate() { return make((k) => -this[k]); },
@@ -163,7 +163,7 @@
           });
           return result;
         }
-        if (!(value instanceof Matrix)) return undefined;
+        if (!(value instanceof Matrix)) return this.transformPoint(value);
         const product = new Array(cells);
         for (let col = 0; col < n; col++) {
           for (let row = 0; row < n; row++) {
@@ -196,7 +196,7 @@
       let pivot = i;
       for (let col = i + 1; col < n; col++) if (Math.abs(a[col * n + i]) > Math.abs(a[pivot * n + i])) pivot = col;
       const scale = a[pivot * n + i];
-      if (scale === 0) return { determinant: 0, inverse: new Array(n * n).fill(NaN) };
+      if (scale === 0) return { determinant: 0, inverse: identity(n) };
       determinant *= pivot === i ? scale : -scale;
       for (let row = 0; row < n; row++) {
         for (const m of [a, inverse]) {
@@ -272,10 +272,12 @@
     fromTranslation: (v) => new Mat4([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, v.x, v.y, v.z ?? 0, 1]),
     fromScale: (v) => {
       const s = new Vec3(v);
+      if (v instanceof Vec2) s.z = 1;
       return new Mat4([s.x, 0, 0, 0, 0, s.y, 0, 0, 0, 0, s.z, 0, 0, 0, 0, 1]);
     },
     fromRotation: (angle, axis) => {
       const { x, y, z } = axis.normalize();
+      if (x === 0 && y === 0 && z === 0) return new Mat4();
       const c = Math.cos(angle / DEGREES), s = Math.sin(angle / DEGREES), t = 1 - c;
       return new Mat4([
         t * x * x + c, t * x * y + s * z, t * x * z - s * y, 0,
@@ -316,11 +318,11 @@
     },
     transformPoint(v) { return this.transformDirection(v).add(column(this, 4, 3)); },
     transformDirection(v) {
-      const m = this.m;
+      const m = this.m, z = v.z ?? 0;
       return new Vec3(
-        m[0] * v.x + m[4] * v.y + m[8] * v.z,
-        m[1] * v.x + m[5] * v.y + m[9] * v.z,
-        m[2] * v.x + m[6] * v.y + m[10] * v.z,
+        m[0] * v.x + m[4] * v.y + m[8] * z,
+        m[1] * v.x + m[5] * v.y + m[9] * z,
+        m[2] * v.x + m[6] * v.y + m[10] * z,
       );
     },
     normalMatrix() { return Mat3.fromMat4(this).inverse().transpose(); },

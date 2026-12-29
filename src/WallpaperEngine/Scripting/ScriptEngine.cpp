@@ -425,7 +425,6 @@ void ScriptEngine::queueScript (
 }
 
 void ScriptEngine::load (LoadedModule& script) {
-    script.loaded = true;
     const auto& source = *script.value.getScriptSource ();
     JSValue compiled = JS_Eval (
 	this->m_context, source.c_str (), source.size (), script.key.c_str (),
@@ -501,7 +500,7 @@ void ScriptEngine::start () {
     const std::string maker = running != nullptr ? running->key : "";
     std::vector<std::string> fresh;
     this->eachScript ([&fresh] (auto& script) {
-	if (!script.loaded) {
+	if (!std::exchange (script.started, true)) {
 	    fresh.push_back (script.key);
 	}
     });
@@ -512,11 +511,7 @@ void ScriptEngine::start () {
 	    }
 	}
     };
-    each ([this] (auto& script) {
-	if (!script.loaded) {
-	    this->load (script);
-	}
-    });
+    each ([this] (auto& script) { this->load (script); });
     each ([this] (auto& script) { this->callWithValue (script, "init"); });
     each ([this] (auto& script) { this->notifySettings (script); });
     this->runJobs ();
@@ -556,6 +551,7 @@ void ScriptEngine::end (const size_t index) {
     auto& script = *this->m_scripts[index];
     JS_FreeValue (this->m_context, this->call (script, "destroy", {}));
     this->m_engineObject->forgetTimers (script.key);
+    ScriptPropertiesObject::forget (script.value);
     if (this->m_runningModule == &script) {
 	this->m_runningModule = nullptr;
     }
@@ -597,6 +593,11 @@ void ScriptEngine::tick () {
 
     for (const auto& [layer, clip] : std::exchange (this->m_ended, {})) {
 	this->callApi ("clipEnded", { JS_NewInt32 (this->m_context, layer), JS_NewInt32 (this->m_context, clip) });
+    }
+    for (const auto& [layer, event] : std::exchange (this->m_animationEvents, {})) {
+	if (const auto* object = this->m_scene.getObject (layer); object != nullptr) {
+	    this->notifyAnimationEvent (object, event);
+	}
     }
     this->m_engineObject->tick ();
     this->callApi ("tick", { JS_NewFloat64 (this->m_context, this->m_scene.getDeltaTime ()) });

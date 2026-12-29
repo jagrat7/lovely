@@ -257,7 +257,8 @@ void LocalStorageObject::Location::save () const {
 	sLog.error ("localStorage: cannot write ", tmp);
 	return;
     }
-    out << json.dump (1);
+    // a script may store text cut in the middle of a character
+    out << json.dump (1, ' ', false, nlohmann::json::error_handler_t::replace);
     out.close ();
     // a failed write (ENOSPC) must not rename a truncated file over the good store
     if (!out.good ()) {

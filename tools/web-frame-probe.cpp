@@ -675,6 +675,8 @@ static int runVerbProof (
 		numbers++;
 		break;
 	    case PropertyValue::Kind::String:
+	    case PropertyValue::Kind::Folder:
+	    case PropertyValue::Kind::File:
 		strings++;
 		break;
 	}

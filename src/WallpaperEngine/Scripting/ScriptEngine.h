@@ -49,7 +49,8 @@ public:
 	JSValue bound = JS_UNDEFINED;
 	/** Scripts see angles in degrees, the engine keeps radians */
 	bool degrees = false;
-	bool loaded = false;
+	/** A start() has it, so one inside that leaves it alone */
+	bool started = false;
 	bool reportedTypeError = false;
 	int reportedErrors = 0;
 	bool updates = false;
@@ -102,6 +103,11 @@ public:
     /** Calls cameraEvent(event) in every script on a camera layer. */
     void notifyCameraEvent (const Render::CObject& camera, const char* type);
 
+    /** The same before the next frame, for what happens while a frame is drawn, when scripts can't change layers */
+    void queueAnimationEvent (const int layer, AnimationEvent event) {
+	this->m_animationEvents.emplace_back (layer, std::move (event));
+    }
+
     /** Runs the callbacks of a puppet's animation layer that reached its end, before the next frame. */
     void notifyEnded (int layer, int clip) { this->m_ended.emplace_back (layer, clip); }
 
@@ -117,7 +123,6 @@ public:
 
 private:
     void installApi ();
-    void addScript (std::unique_ptr<LoadedModule> script);
     void load (LoadedModule& script);
     void unload (const LoadedModule& script);
     /** Calls a script's destroy() and lets go of it */
@@ -171,6 +176,7 @@ private:
     LoadedModule* m_runningModule = nullptr;
     /** Animation layers that ended while the frame was drawn, when scripts can't change layers */
     std::vector<std::pair<int, int>> m_ended = {};
+    std::vector<std::pair<int, AnimationEvent>> m_animationEvents = {};
     bool m_finished = false;
 
     Media::MediaSource& m_mediaSource;

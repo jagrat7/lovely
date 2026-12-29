@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <functional>
 #include <map>
 #include <optional>
@@ -35,6 +36,8 @@ struct ModelMotion {
 	std::string name;
 	std::vector<int> parameters;
 	std::vector<Sample> samples;
+	/** The samples' Delaunay triangles, worked out when they are first needed */
+	mutable std::optional<std::vector<std::array<size_t, 3>>> triangles = std::nullopt;
     };
     struct State {
 	int id = 0;

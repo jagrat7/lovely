@@ -51,6 +51,7 @@ private:
     int m_streamId = 0;
     /** When random mode plays the next sound, on the scene's clock */
     float m_nextTime = 0.0f;
+    float m_startTime = 0.0f;
     std::mt19937 m_random;
 };
 } // namespace WallpaperEngine::Render::Objects
