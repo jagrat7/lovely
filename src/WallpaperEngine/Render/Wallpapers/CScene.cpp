@@ -701,28 +701,27 @@ void CScene::simulateParticles () {
     constexpr double PARALLEL_COST_FLOOR_US = 1000.0;
     std::vector<std::function<void ()>> tasks;
     std::vector<double> costs;
+    std::vector<Objects::CParticle*> systems;
 
     for (const auto& cur : this->m_objectsByRenderOrder) {
-	if (dynamic_cast<Objects::CParticle*> (cur) != nullptr) {
-	    costs.push_back (0.0);
+	// One in a hidden group stands still, like a hidden one
+	if (auto* system = dynamic_cast<Objects::CParticle*> (cur);
+	    system != nullptr && this->groupAncestorsVisible (cur->getObject ())) {
+	    systems.push_back (system);
 	}
     }
 
-    if (costs.empty ()) {
+    if (systems.empty ()) {
 	return;
     }
 
-    size_t slot = 0;
-
-    for (const auto& cur : this->m_objectsByRenderOrder) {
-	if (auto* system = dynamic_cast<Objects::CParticle*> (cur); system != nullptr) {
-	    double* cost = &costs[slot++];
-	    tasks.emplace_back ([system, cost] {
-		const auto start = std::chrono::steady_clock::now ();
-		system->simulate ();
-		*cost = std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now () - start).count ();
-	    });
-	}
+    costs.resize (systems.size ());
+    for (size_t slot = 0; slot < systems.size (); slot++) {
+	tasks.emplace_back ([system = systems[slot], cost = &costs[slot]] {
+	    const auto start = std::chrono::steady_clock::now ();
+	    system->simulate ();
+	    *cost = std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now () - start).count ();
+	});
     }
 
     if (s_serial || tasks.size () < 2 || this->m_particleSimCostUs < PARALLEL_COST_FLOOR_US) {

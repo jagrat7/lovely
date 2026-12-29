@@ -1620,5 +1620,16 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
 	const auto unknown = [&] (const uint32_t part) { return part >= model.parts.size (); };
 	return std::ranges::any_of (mask.clipped, unknown) || std::ranges::any_of (mask.by, unknown);
     });
+    // Every entry is drawn, so a part named over and over would be too
+    for (auto& mask : model.masks) {
+	for (auto* list : { &mask.clipped, &mask.by }) {
+	    std::vector<bool> seen (model.parts.size (), false);
+	    std::erase_if (*list, [&seen] (const uint32_t part) {
+		const bool again = seen[part];
+		seen[part] = true;
+		return again;
+	    });
+	}
+    }
     return model;
 }

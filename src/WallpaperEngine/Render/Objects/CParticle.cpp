@@ -184,14 +184,22 @@ CParticle::CParticle (
 	m_maxParticles = static_cast<uint32_t> (std::min<uint64_t> (pool, 4096));
     }
 
+    // What a file asks for is all set aside at once, so a system and all its children share a limit
+    auto* root = this;
+    while (root->m_parentSystem != nullptr) {
+	root = root->m_parentSystem;
+    }
+    auto& room = root->m_room;
+    uint32_t strips = 1;
     if (m_useRopeRenderer) {
-	// What a file asks for is all set aside at once, 58 MB at most
-	constexpr uint32_t most = 1u << 18;
 	m_ropeSubdivision = std::min (m_ropeSubdivision, 64);
 	m_ropeSegments = std::min (m_ropeSegments, 256);
-	const int strips = std::max (1, m_ropeSubdivision) * (m_useTrailRenderer ? std::max (1, m_ropeSegments) : 1);
-	m_maxParticles = std::min (m_maxParticles, most / static_cast<uint32_t> (strips));
+	strips = static_cast<uint32_t> (
+	    std::max (1, m_ropeSubdivision) * (m_useTrailRenderer ? std::max (1, m_ropeSegments) : 1)
+	);
     }
+    m_maxParticles = std::min (m_maxParticles, room / strips);
+    room -= m_maxParticles * strips;
 
     m_particles.resize (m_maxParticles);
 
@@ -358,14 +366,12 @@ bool CParticle::simulate () {
 	    // A heavy one shows with what it has by then, rather than holding up every screen
 	    const auto deadline = std::chrono::steady_clock::now () + std::chrono::milliseconds (250);
 	    for (int i = 0; i < steps && std::chrono::steady_clock::now () < deadline; i++) {
-		m_sysTime += step;
 		update (step);
 	    }
 	}
 	m_prewarmDone = true;
 	m_dtReal = std::min (dt, 0.1f);
 	dt = m_dtReal * std::min (playbackRate, 1.0f);
-	m_sysTime += dt;
 	update (dt);
     }
 
@@ -425,6 +431,7 @@ void CParticle::renderAsChild () {
 
 void CParticle::update (float dt) {
     m_time = g_Time;
+    m_sysTime += dt;
 
     // Inherit the current multipliers before emitting, including animated overrides.
     if (m_parentSystem != nullptr) {
@@ -739,7 +746,8 @@ void CParticle::emitAsChild (float dt) {
 	return !instance.emitting && instance.liveCount == 0;
     });
 
-    const auto instanceCap = static_cast<size_t> (std::max (1, m_link->maxCount));
+    // Each one keeps its own emitters
+    const auto instanceCap = static_cast<size_t> (std::clamp (m_link->maxCount, 1, 1024));
 
     if (type == "eventspawn" || type == "eventdeath") {
 	const auto& events = (type == "eventspawn") ? m_parentSystem->m_frameSpawns : m_parentSystem->m_frameDeaths;

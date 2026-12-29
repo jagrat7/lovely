@@ -886,6 +886,8 @@ void CText::fitLayer () {
 
 void CText::drawLayer (const glm::mat4& mvp, const ResolvedTransform& transform) {
     fitLayer ();
+    // Other layers can read a hidden text, so the layer may have been made while it was hidden
+    m_text.layer->visible->value->update (m_text.visible->value->getBool (), DynamicValue::UpdateSource::Animation);
 
     glBindFramebuffer (GL_FRAMEBUFFER, m_layerFBO->getFramebuffer ());
     glViewport (

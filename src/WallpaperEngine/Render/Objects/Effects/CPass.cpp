@@ -159,10 +159,6 @@ CPass::~CPass () {
     glDeleteVertexArrays (1, &m_vao);
     this->m_vao = GL_NONE;
 
-    // freed before the early return below, which the invalid-program path takes
-    delete this->m_shader;
-    this->m_shader = nullptr;
-
     // destroy shader programs
     if (!glIsProgram (this->m_programID)) {
 	return; // program already invalid or deleted
@@ -1084,7 +1080,7 @@ const MaterialPass& CPass::getPass () const { return this->m_pass; }
 
 std::optional<std::reference_wrapper<std::string>> CPass::getTarget () const { return this->m_target; }
 
-Render::Shaders::Shader* CPass::getShader () const { return this->m_shader; }
+Render::Shaders::Shader* CPass::getShader () const { return this->m_shader.get (); }
 
 GLuint CPass::getProgramID () const { return this->m_programID; }
 
@@ -1124,6 +1120,7 @@ GLuint CPass::compileShader (const char* shader, GLuint type) {
 
 	if (result == GL_FALSE) {
 	    // shader compilation failed completely, throw an exception
+	    glDeleteShader (shaderID);
 	    sLog.exception (buffer.str ());
 	} else {
 	    // some warning was emitted, log the error and keep chuging along
@@ -1241,7 +1238,7 @@ void CPass::setupShaders () {
     };
     collectFlags (passTextures);
     collectFlags (overrideTextures);
-    this->m_shader = new Render::Shaders::Shader (
+    this->m_shader = std::make_unique<Render::Shaders::Shader> (
 	this->m_renderable.getAssetLocator (), shaderName, this->m_combos, this->m_override.combos, passTextures,
 	overrideTextures, this->m_override.constants, this->m_pass.constants, textureFlags
     );
@@ -1316,7 +1313,13 @@ void CPass::setupShaders () {
 
     // compile the shaders
     const GLuint vertexShaderID = compileShader (vertex.c_str (), GL_VERTEX_SHADER);
-    const GLuint fragmentShaderID = compileShader (fragment.c_str (), GL_FRAGMENT_SHADER);
+    GLuint fragmentShaderID = GL_NONE;
+    try {
+	fragmentShaderID = compileShader (fragment.c_str (), GL_FRAGMENT_SHADER);
+    } catch (...) {
+	glDeleteShader (vertexShaderID);
+	throw;
+    }
     // create the final program
     this->m_programID = glCreateProgram ();
     // link the shaders together
@@ -1341,7 +1344,10 @@ void CPass::setupShaders () {
 	// free the buffer
 	delete[] logBuffer;
 	if (result == GL_FALSE) {
-	    // shader compilation failed completely, throw an exception
+	    // The destructor does not run for a pass that was never finished
+	    glDeleteProgram (std::exchange (this->m_programID, GL_NONE));
+	    glDeleteShader (vertexShaderID);
+	    glDeleteShader (fragmentShaderID);
 	    sLog.exception (message);
 	} else {
 	    // some warning was emitted, log the error and keep chuging along

@@ -1,0 +1,55 @@
+{
+  "material": "materials/trail.json",
+  "maxcount": 1,
+  "emitter": [],
+  "initializer": [
+    {
+      "id": 2,
+      "name": "lifetimerandom",
+      "min": 60,
+      "max": 60
+    },
+    {
+      "id": 3,
+      "name": "sizerandom",
+      "min": 12,
+      "max": 12
+    },
+    {
+      "id": 4,
+      "name": "velocityrandom",
+      "min": "100 0 0",
+      "max": "100 0 0"
+    },
+    {
+      "id": 5,
+      "name": "colorrandom",
+      "min": "51 255 102",
+      "max": "51 255 102"
+    }
+  ],
+  "operator": [
+    {
+      "id": 6,
+      "name": "movement",
+      "gravity": "0 0 0",
+      "drag": 0
+    }
+  ],
+  "renderer": [
+    {
+      "id": 7,
+      "name": "ropetrail",
+      "length": 10,
+      "segments": 4,
+      "subdivision": 1
+    }
+  ],
+  "children": [
+    {
+      "id": 8,
+      "type": "static",
+      "name": "particles/trail.json"
+    }
+  ]
+}
