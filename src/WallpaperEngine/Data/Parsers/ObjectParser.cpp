@@ -191,6 +191,13 @@ int pathSource (const JSON& it, const char* key) {
 }
 
 /** Older scenes call the horizontal alignment just "alignment" */
+/** A setting that is text whatever it looks like: a font's file name can have spaces, as a vector does */
+UserSettingUniquePtr parseWords (const JSON& it, const std::string& key, const Project& project) {
+    const auto value = it.optional (key);
+    return value.has_value () ? UserSettingParser::parse (*value, project.properties, false, true)
+			      : Builders::UserSettingBuilder::fromValue (std::string ());
+}
+
 UserSettingUniquePtr parseAlignment (const JSON& it, const Project& project) {
     const char* key = it.contains ("horizontalalign") ? "horizontalalign" : "alignment";
     return it.user (key, project.properties, std::string ("center"));
@@ -357,7 +364,7 @@ TextUniquePtr ObjectParser::parseText (const JSON& it, const Project& project, O
 	std::move (base),
 	TextData {
 	    .text = std::move (text),
-	    .font = it.user ("font", project.properties, std::string ()),
+	    .font = parseWords (it, "font", project),
 	    .pointSize = it.user ("pointsize", project.properties, 32.0f),
 	    .size = it.optional ("size", glm::vec2 (0.0f)),
 	    .scale = it.user ("scale", project.properties, glm::vec3 (1.0f)),

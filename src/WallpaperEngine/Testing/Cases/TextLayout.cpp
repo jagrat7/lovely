@@ -121,3 +121,13 @@ TEST_CASE ("Kerning lets a row hold more before it wraps") {
     CHECK (rows (0.0f).front ().text == U"AVA");
     CHECK (rows (-1.0f).front ().text == U"AVAV");
 }
+
+TEST_CASE ("a font keeps its name, also with spaces and numbers in it", "[text]") {
+    using namespace WallpaperEngine::Data;
+    const Model::Project project {};
+    for (const std::string name : { "fonts/Steelfish Rg.ttf", "fonts/Tourner (592).ttf", "1 2 3", "007" }) {
+	const JSON::JSON text = { { "id", 1 }, { "name", "caption" }, { "text", "a" }, { "font", name } };
+	const auto parsed = Parsers::ObjectParser::parse (text, project);
+	CHECK (parsed->as<Model::Text> ()->font->value->getString () == name);
+    }
+}
