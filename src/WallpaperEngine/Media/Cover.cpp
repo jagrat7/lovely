@@ -15,6 +15,8 @@ using namespace WallpaperEngine::Media;
 namespace {
 /** More than a wallpaper shows of it */
 constexpr int MAX_LENGTH = 1024;
+/** Room for 5000 x 5000, larger than shops sell them; a small download can hold far more */
+constexpr int64_t MAX_PIXELS = int64_t { 1 } << 25;
 
 /** The path of a file:// address, whose spaces and such are written as %20 */
 std::filesystem::path pathOf (const std::string_view url) {
@@ -37,7 +39,7 @@ std::filesystem::path pathOf (const std::string_view url) {
 }
 
 std::shared_ptr<const Cover> read (const std::filesystem::path& path) {
-    auto picture = WallpaperEngine::Data::Assets::PictureFile::open (path);
+    auto picture = WallpaperEngine::Data::Assets::PictureFile::open (path, MAX_PIXELS);
 
     if (!picture.has_value () || *picture == nullptr) {
 	throw std::runtime_error (picture.has_value () ? "it is a video" : picture.error ());

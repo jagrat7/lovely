@@ -16,6 +16,9 @@ class PictureDecoder;
  */
 class PictureFile {
 public:
+    /** Room for a 200 megapixel photo; more would take gigabytes to decode. */
+    static constexpr int64_t MAX_PIXELS = int64_t { 1 } << 28;
+
     /** A part of the picture, in its own pixels. */
     struct Part {
 	int x;
@@ -26,9 +29,10 @@ public:
 
     /**
      * Reads the file by its content, never by its name. Null for a video, which mpv plays;
-     * the error says why a file can't be shown.
+     * the error says why a file can't be shown. One with more than maxPixels is refused before it is decoded.
      */
-    static std::expected<std::shared_ptr<PictureFile>, std::string> open (const std::filesystem::path& path);
+    static std::expected<std::shared_ptr<PictureFile>, std::string>
+    open (const std::filesystem::path& path, int64_t maxPixels = MAX_PIXELS);
 
     [[nodiscard]] const std::filesystem::path& path () const { return this->m_path; }
     [[nodiscard]] int width () const { return this->m_width; }
@@ -55,11 +59,12 @@ public:
     void dropPixels ();
 
 private:
-    explicit PictureFile (std::filesystem::path path);
+    PictureFile (std::filesystem::path path, int64_t maxPixels);
     /** decodes the first frame; empty on success, else why not */
     std::string load ();
 
     std::filesystem::path m_path;
+    int64_t m_maxPixels;
     std::shared_ptr<PictureDecoder> m_decoder;
     int m_width = 0;
     int m_height = 0;
