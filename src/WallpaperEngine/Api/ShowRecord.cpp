@@ -23,6 +23,10 @@ Fit WallpaperEngine::Api::fitFromJson (const nlohmann::json& j) {
     return fit;
 }
 
+nlohmann::json WallpaperEngine::Api::toJson (const Fit& fit) {
+    return { { "zoom", fit.zoom }, { "pan_x", fit.panX }, { "pan_y", fit.panY } };
+}
+
 nlohmann::json WallpaperEngine::Api::toJson (const ShowRecord& record) {
     return { { "id", record.id }, { "ui_id", record.uiId }, { "args", record.args } };
 }
@@ -70,22 +74,4 @@ ShowRecord WallpaperEngine::Api::showRecordFromJson (const nlohmann::json& j) {
 
     migrateRes (record.args);
     return record;
-}
-
-void WallpaperEngine::Api::keepTitle (
-    ShownTitle& kept, const std::string& id, const std::optional<std::string>& loaded
-) {
-    if (loaded.has_value ()) {
-	kept = { .id = id, .title = *loaded };
-    }
-}
-
-std::string WallpaperEngine::Api::statusTitle (
-    const ShownTitle& kept, const std::string& id, const std::optional<std::string>& loaded
-) {
-    if (loaded.has_value ()) {
-	return *loaded;
-    }
-
-    return kept.id == id ? kept.title : "";
 }

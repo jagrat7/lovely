@@ -87,6 +87,7 @@ public:
 
     [[nodiscard]] int getWidth () const override;
     [[nodiscard]] int getHeight () const override;
+    void setAudioVolume (int volume) override;
 
     // LWE_SSFACTOR resolution clamp for the scene target and composition layers; the cap is the largest output times
     // the scene factor (the show's ssfactor, else LWE_SSFACTOR, default 1). The size keeps its aspect and never grows:

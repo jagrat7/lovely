@@ -897,9 +897,6 @@ void ApplicationContext::loadSettingsFromArgv () {
 
 	// setup application state
 	this->state.general.keepRunning = true;
-	this->state.audio.enabled = this->settings.audio.enabled;
-	this->state.audio.volume = this->settings.audio.volume;
-	this->state.mouse.enabled = this->settings.mouse.enabled;
 
 #if DEMOMODE
 	sLog.error ("WARNING: RUNNING IN DEMO MODE WILL STOP WALLPAPERS AFTER 5 SECONDS SO VIDEO CAN BE RECORDED");

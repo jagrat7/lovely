@@ -388,6 +388,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Application/HelpText.h
     src/WallpaperEngine/Application/LweCommand.cpp
     src/WallpaperEngine/Application/LweCommand.h
+    src/WallpaperEngine/Application/Screens.cpp
+    src/WallpaperEngine/Application/Screens.h
     src/WallpaperEngine/Application/WallpaperApplication.cpp
     src/WallpaperEngine/Application/WallpaperApplication.h
 
@@ -686,7 +688,6 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/Config.cpp
         src/WallpaperEngine/Testing/Cases/Version.cpp
         src/WallpaperEngine/Testing/Cases/StatePaths.cpp
-        src/WallpaperEngine/Testing/Cases/MirrorOwner.cpp
         src/WallpaperEngine/Testing/Cases/FitWindow.cpp
         src/WallpaperEngine/Testing/Cases/CommandDispatcher.cpp
         src/WallpaperEngine/Testing/Cases/FlagValues.cpp
