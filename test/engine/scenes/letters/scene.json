@@ -24,7 +24,7 @@
       "origin": "160 160 0",
       "scale": "1 1 1",
       "angles": "0 0 0",
-      "color": "1 1 1",
+      "color": "0.55 0.55 0.6",
       "alpha": 1,
       "visible": true,
       "horizontalalign": "center",
@@ -33,7 +33,7 @@
       "padding": 0,
       "outline": true,
       "outlinethickness": 2,
-      "outlinecolor": "0.8 0.1 0.1"
+      "outlinecolor": "0.45 0.1 0.15"
     },
     {
       "id": 2,
@@ -46,7 +46,7 @@
       "origin": "160 70 0",
       "scale": "1 1 1",
       "angles": "0 0 0",
-      "color": "1 1 1",
+      "color": "0.55 0.55 0.6",
       "alpha": 1,
       "visible": true,
       "horizontalalign": "center",
@@ -55,7 +55,7 @@
       "padding": 0,
       "outline": true,
       "outlinethickness": 2,
-      "outlinecolor": "0.8 0.1 0.1"
+      "outlinecolor": "0.45 0.1 0.15"
     }
   ]
 }
