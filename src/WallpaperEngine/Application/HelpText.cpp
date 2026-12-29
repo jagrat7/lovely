@@ -35,9 +35,10 @@ const char* engineHelpText () {
                                         Placed and inherited the same way as --scaling. Default
                                         linear.
   --padding-color <"#rrggbb">           The color of what the wallpaper leaves empty on the screen,
-                                        as with --scaling fit; placed and inherited the same way as
-                                        --scaling. Sets --edge blank, the only one that leaves
-                                        anything empty. Default black.
+                                        as with --scaling fit, and behind see-through parts of a
+                                        picture; placed and inherited the same way as --scaling.
+                                        Sets --edge blank, the only one that leaves anything empty.
+                                        Default black.
   --layer <background|bottom|top|overlay>
                                         Wayland only: which desktop layer the wallpaper sits on; on
                                         niri, background together with its place-within-backdrop

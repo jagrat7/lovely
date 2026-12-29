@@ -84,6 +84,28 @@ Axis nearestAxis (
     return result;
 }
 
+uint32_t composite (const uint32_t pixel, const uint32_t padding) {
+    const uint32_t alpha = pixel >> 24;
+
+    if (alpha == 255) {
+	return pixel;
+    }
+
+    if (alpha == 0) {
+	return 0xFF000000 | padding;
+    }
+
+    const uint32_t inverse = 255 - alpha;
+    uint32_t result = 0xFF000000;
+
+    for (const int shift : { 0, 8, 16 }) {
+	const uint32_t channel = (pixel >> shift & 0xFF) + ((padding >> shift & 0xFF) * inverse + 127) / 255;
+	result |= std::min<uint32_t> (channel, 255) << shift;
+    }
+
+    return result;
+}
+
 /** the arithmetic of the present shader in CWallpaper::setupShaders */
 uint32_t correct (const uint32_t pixel, const glm::vec4& cc, const glm::mat3& hue) {
     glm::vec3 c = glm::vec3 (pixel >> 16 & 0xFF, pixel >> 8 & 0xFF, pixel & 0xFF) / 255.0f;
@@ -120,6 +142,7 @@ void WallpaperEngine::Render::drawStillPicture (
     const Axis y = place (window.vstart, window.vend, picture.height (), height, repeat, border);
     const auto pixels
 	= picture.draw ({ .x = x.from, .y = y.from, .width = x.count, .height = y.count }, x.size, y.size);
+    const bool blend = picture.hasAlpha ();
 
     for (int line = 0; line < height; line++) {
 	const int fromLine = y.pixels[line];
@@ -134,7 +157,7 @@ void WallpaperEngine::Render::drawStillPicture (
 
 	for (int column = 0; column < width; column++) {
 	    const int fromColumn = x.pixels[column];
-	    row[column] = fromColumn < 0 ? empty : from[fromColumn];
+	    row[column] = fromColumn < 0 ? empty : blend ? composite (from[fromColumn], padding) : from[fromColumn];
 	}
     }
 

@@ -76,6 +76,9 @@ public:
     /** Whether the last render drew the wallpaper itself rather than the blank before it is ready */
     [[nodiscard]] virtual bool hasPicture () const { return true; }
 
+    /** Whether the wallpaper texture carries premultiplied alpha to blend over the padding colour */
+    [[nodiscard]] virtual bool hasAlpha () const { return false; }
+
     /**
      * @return The container to resolve files for this wallpaper
      */
@@ -99,7 +102,7 @@ public:
     /** Brightness, contrast, saturation and hue (radians) of the next present pass */
     void setColorCorrection (const glm::vec4& cc);
 
-    /** The color, 0xRRGGBB, around the wallpaper in the next present pass; only a border clamp shows it */
+    /** The color, 0xRRGGBB, around the wallpaper with a border clamp and behind see-through pixels */
     void setPadding (uint32_t color);
 
     /**
@@ -230,6 +233,7 @@ private:
     GLint g_SrgbOut = GL_NONE;
     GLint g_Border = GL_NONE;
     GLint g_Nearest = GL_NONE;
+    GLint g_Alpha = GL_NONE;
     GLint g_Padding = GL_NONE;
     /** The framebuffer to draw the background to */
     GLuint m_destFramebuffer = GL_NONE;

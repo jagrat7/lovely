@@ -36,11 +36,13 @@ public:
     [[nodiscard]] bool animated () const { return this->m_animated; }
     /** Whether it has no pixels of its own and is drawn sharp at any size; its size then only gives its shape */
     [[nodiscard]] bool scalable () const { return this->m_scalable; }
+    /** Whether any pixel can be see-through */
+    [[nodiscard]] bool hasAlpha () const { return this->m_hasAlpha; }
 
     /**
-     * The part of the picture scaled to width x height, one 0xFFRRGGBB per pixel and over the
-     * background colour where it is transparent. Decodes again after dropPixels, and throws
-     * when the file can't be read any more.
+     * The part of the picture scaled to width x height, one 0xAARRGGBB per pixel with premultiplied
+     * colour (0xFFRRGGBB when opaque). Decodes again after dropPixels, and throws when the file
+     * can't be read any more.
      */
     [[nodiscard]] std::vector<uint32_t> draw (const Part& part, int width, int height);
 
@@ -63,5 +65,6 @@ private:
     int m_height = 0;
     bool m_animated = false;
     bool m_scalable = false;
+    bool m_hasAlpha = false;
 };
 } // namespace WallpaperEngine::Data::Assets

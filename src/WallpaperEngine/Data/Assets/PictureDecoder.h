@@ -25,6 +25,7 @@ public:
     int height = 0;
     bool animated = false;
     bool scalable = false;
+    bool hasAlpha = false;
 };
 
 /** Loads lwe-picture.so if no other decoder has */

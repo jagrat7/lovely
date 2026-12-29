@@ -806,7 +806,24 @@ void WallpaperApplication::takeScreenshot (const std::filesystem::path& filename
 
 	// read the FBO data into the pixel buffer
 	glPixelStorei (GL_PACK_ALIGNMENT, 1);
-	if (GLEW_VERSION_4_5) {
+	if (wallpaper->hasAlpha ()) {
+	    const auto rgbaSize = readWidth * readHeight * 4;
+	    std::vector<uint8_t> rgba (static_cast<size_t> (rgbaSize));
+	    if (GLEW_VERSION_4_5) {
+		glReadnPixels (0, 0, readWidth, readHeight, GL_RGBA, GL_UNSIGNED_BYTE, rgbaSize, rgba.data ());
+	    } else {
+		glReadPixels (0, 0, readWidth, readHeight, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data ());
+	    }
+	    const uint32_t padding = shown->look.padding;
+	    const uint32_t pad[3] = { padding >> 16 & 0xFF, padding >> 8 & 0xFF, padding & 0xFF };
+	    for (int i = 0; i < readWidth * readHeight; i++) {
+		const uint32_t inverse = 255 - rgba[static_cast<size_t> (i) * 4 + 3];
+		for (int c = 0; c < 3; c++) {
+		    const uint32_t channel = rgba[static_cast<size_t> (i) * 4 + c] + (pad[c] * inverse + 127) / 255;
+		    buffer[static_cast<size_t> (i) * 3 + c] = static_cast<uint8_t> (std::min<uint32_t> (channel, 255));
+		}
+	    }
+	} else if (GLEW_VERSION_4_5) {
 	    glReadnPixels (0, 0, readWidth, readHeight, GL_RGB, GL_UNSIGNED_BYTE, bufferSize, buffer);
 	} else {
 	    glReadPixels (0, 0, readWidth, readHeight, GL_RGB, GL_UNSIGNED_BYTE, buffer);

@@ -162,9 +162,9 @@ named just before it; given before any screen, it sets the window and the
 starting value for the screens named after it.
 
 `--padding-color "#1e2a3b"` colors what the wallpaper leaves empty, as with
-`--scaling fit`. It is placed like `--edge` and sets `--edge blank`; an `--edge` after
-it wins. `--filter nearest`, placed the same way, keeps the pixels of pixel art
-sharp.
+`--scaling fit`, and shows behind see-through parts of a picture. It is placed like `--edge`
+and sets `--edge blank`; an `--edge` after it wins. `--filter nearest`, placed the same way,
+keeps the pixels of pixel art sharp.
 
 ## When an app is fullscreen
 

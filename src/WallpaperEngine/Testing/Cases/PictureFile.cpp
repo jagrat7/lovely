@@ -25,6 +25,7 @@ constexpr uint32_t BLUE = 0xFF2846D2;
 constexpr uint32_t YELLOW = 0xFFF0C828;
 constexpr uint32_t WHITE = 0xFFFFFFFF;
 constexpr uint32_t BLACK = 0xFF000000;
+constexpr uint32_t CLEAR = 0x00000000;
 
 std::filesystem::path file (const std::string& name) {
     return std::filesystem::path (LWE_SOURCE_DIR) / "test" / "engine" / "files" / name;
@@ -40,8 +41,8 @@ std::shared_ptr<PictureFile> open (const std::filesystem::path& path) {
 
 /** the letter of the colour, as JPEG only keeps it roughly */
 char letter (const uint32_t pixel) {
-    const std::pair<uint32_t, char> colors[]
-	= { { RED, 'r' }, { GREEN, 'g' }, { BLUE, 'b' }, { YELLOW, 'y' }, { WHITE, 'w' }, { BLACK, '.' } };
+    const std::pair<uint32_t, char> colors[] = { { RED, 'r' },    { GREEN, 'g' }, { BLUE, 'b' }, { YELLOW, 'y' },
+						 { WHITE, 'w' },  { BLACK, '.' }, { CLEAR, '_' } };
 
     for (const auto& [color, name] : colors) {
 	const auto near = [&] (const int shift) {
@@ -134,16 +135,20 @@ TEST_CASE ("every picture type is read by its content", "[picture]") {
 	CHECK (picture->width () == 96);
 	CHECK (picture->height () == 64);
 	CHECK_FALSE (picture->animated ());
+	CHECK_FALSE (picture->hasAlpha ());
 	CHECK (look (*picture) == "rrggbbyy");
     }
 
-    // green is half see-through over black, blue wholly so
+    // green is half see-through, blue wholly so
     for (const auto* name : { "see-through.png", "see-through.webp", "see-through.avif", "see-through.jxl" }) {
 	INFO (name);
-	const auto pixels = open (file (name))->draw ({ .x = 0, .y = 0, .width = 96, .height = 64 }, 96, 64);
+	const auto picture = open (file (name));
+	CHECK (picture->hasAlpha ());
+	const auto pixels = picture->draw ({ .x = 0, .y = 0, .width = 96, .height = 64 }, 96, 64);
 	CHECK (letter (pixels[10 * 96 + 10]) == 'r');
+	CHECK_THAT (static_cast<double> (pixels[10 * 96 + 80] >> 24), WithinAbs (128, 4));
 	CHECK_THAT (static_cast<double> (pixels[10 * 96 + 80] >> 8 & 0xFF), WithinAbs (90, 4));
-	CHECK (letter (pixels[50 * 96 + 10]) == '.');
+	CHECK (letter (pixels[50 * 96 + 10]) == '_');
 	CHECK (letter (pixels[50 * 96 + 80]) == 'y');
     }
 }
@@ -335,4 +340,75 @@ TEST_CASE ("a still picture is placed and corrected like one OpenGL draws", "[pi
     draw (0.0f, 1.0f, TextureFlags_ClampUVs, { 1.0f, 1.0f, 0.0f, 0.0f });
     CHECK ((pixels[0] & 0xFF) == (pixels[0] >> 8 & 0xFF));
     CHECK ((pixels[0] & 0xFF) == (pixels[0] >> 16 & 0xFF));
+}
+
+TEST_CASE ("see-through pixels show the padding color and blend with it", "[picture]") {
+    const auto checkRgb = [] (const uint32_t pixel, const int r, const int g, const int b, const int tolerance) {
+	CHECK ((pixel >> 24 & 0xFF) == 0xFF);
+	CHECK_THAT (static_cast<double> (pixel >> 16 & 0xFF), WithinAbs (r, tolerance));
+	CHECK_THAT (static_cast<double> (pixel >> 8 & 0xFF), WithinAbs (g, tolerance));
+	CHECK_THAT (static_cast<double> (pixel & 0xFF), WithinAbs (b, tolerance));
+    };
+    const WallpaperEngine::Render::WallpaperState::TextureUVs whole { 0.0f, 1.0f, 0.0f, 1.0f };
+    const glm::vec4 plain (1.0f, 1.0f, 1.0f, 0.0f);
+    std::vector<uint32_t> pixels (96 * 64);
+
+    for (const auto* name : { "see-through.png", "see-through.webp", "see-through.avif", "see-through.jxl" }) {
+	INFO (name);
+	const auto picture = open (file (name));
+	const int tol = std::string_view (name) == "see-through.png" ? 1 : 4;
+
+	drawStillPicture (*picture, whole, TextureFlags_ClampUVs, 0x3A6EA5, plain, pixels, 96, 64);
+	checkRgb (pixels[10 * 96 + 10], 220, 40, 40, tol);
+	checkRgb (pixels[10 * 96 + 80], 49, 145, 112, tol);
+	checkRgb (pixels[50 * 96 + 10], 58, 110, 165, tol);
+	checkRgb (pixels[50 * 96 + 80], 240, 200, 40, tol);
+
+	drawStillPicture (*picture, whole, TextureFlags_ClampUVs, 0xC04020, plain, pixels, 96, 64);
+	checkRgb (pixels[50 * 96 + 10], 192, 64, 32, tol);
+
+	drawStillPicture (*picture, whole, TextureFlags_ClampUVs, 0, plain, pixels, 96, 64);
+	checkRgb (pixels[50 * 96 + 10], 0, 0, 0, tol);
+	checkRgb (pixels[10 * 96 + 80], 20, 90, 30, tol);
+
+	drawStillPicture (
+	    *picture, whole, TextureFlags_ClampUVs | TextureFlags_NoInterpolation, 0x3A6EA5, plain, pixels, 96, 64
+	);
+	checkRgb (pixels[50 * 96 + 10], 58, 110, 165, tol);
+
+	drawStillPicture (*picture, whole, TextureFlags_ClampUVs, 0x204060, { 2.0f, 1.0f, 1.0f, 0.0f }, pixels, 96, 64);
+	checkRgb (pixels[50 * 96 + 10], 64, 128, 192, tol * 2);
+	checkRgb (pixels[10 * 96 + 80], 72, 244, 156, tol * 2 + 2);
+    }
+
+    {
+	const auto svg = open (file ("see-through.svg"));
+	drawStillPicture (*svg, whole, TextureFlags_ClampUVs, 0x3A6EA5, plain, pixels, 96, 64);
+	checkRgb (pixels[5 * 96 + 5], 139, 75, 103, 2);
+	checkRgb (pixels[58 * 96 + 5], 58, 110, 165, 0);
+	checkRgb (pixels[32 * 96 + 48], 40, 180, 60, 0);
+
+	drawStillPicture (*svg, whole, TextureFlags_ClampUVs, 0, plain, pixels, 96, 64);
+	checkRgb (pixels[58 * 96 + 5], 0, 0, 0, 0);
+    }
+
+    {
+	// 2x1 GIF89a: pixel 0 is opaque red (220,40,40), pixel 1 is transparent (index 1)
+	const std::string gif (
+	    "\x47\x49\x46\x38\x39\x61\x02\x00\x01\x00\x80\x00\x00\xDC\x28\x28\x00\x00\x00"
+	    "\x21\xF9\x04\x01\x00\x00\x01\x00"
+	    "\x2C\x00\x00\x00\x00\x02\x00\x01\x00\x00\x02\x02\x44\x0A\x00\x3B",
+	    43
+	);
+	const TemporaryFile file (gif);
+	const auto picture = open (file.path);
+	CHECK (picture->hasAlpha ());
+	std::vector<uint32_t> two (2);
+	drawStillPicture (*picture, whole, TextureFlags_ClampUVs, 0x3A6EA5, plain, two, 2, 1);
+	checkRgb (two[0], 220, 40, 40, 0);
+	checkRgb (two[1], 58, 110, 165, 0);
+
+	drawStillPicture (*picture, whole, TextureFlags_ClampUVs, 0, plain, two, 2, 1);
+	checkRgb (two[1], 0, 0, 0, 0);
+    }
 }

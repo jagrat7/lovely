@@ -131,6 +131,7 @@ void CWallpaper::setupShaders () {
 		    "uniform float g_SrgbOut;\n"
 		    "uniform bool g_Border;\n"
 		    "uniform bool g_Nearest;\n"
+		    "uniform bool g_Alpha;\n"
 		    "uniform vec3 g_Padding;\n"
 		    "in vec2 v_TexCoord;\n"
 		    "out vec4 out_FragColor;\n"
@@ -145,6 +146,7 @@ void CWallpaper::setupShaders () {
 		    "vec4 src = g_Nearest ? textureLod (g_Texture0, uv, 0.0) : texture (g_Texture0, uv);\n"
 		    "if (g_Border && (any (lessThan (v_TexCoord, vec2 (0.0)))\n"
 		    "    || any (greaterThan (v_TexCoord, vec2 (1.0))))) { src = vec4 (g_Padding, 1.0); }\n"
+		    "else if (g_Alpha) { src = vec4 (src.rgb + g_Padding * (1.0 - src.a), 1.0); }\n"
 		    "vec3 c = src.rgb;\n"
 		    "c *= g_CC.x;\n" // brightness
 		    "c = (c - 0.5) * g_CC.y + 0.5;\n" // contrast around mid-grey
@@ -227,6 +229,7 @@ void CWallpaper::setupShaders () {
     this->g_SrgbOut = glGetUniformLocation (this->m_shader, "g_SrgbOut");
     this->g_Border = glGetUniformLocation (this->m_shader, "g_Border");
     this->g_Nearest = glGetUniformLocation (this->m_shader, "g_Nearest");
+    this->g_Alpha = glGetUniformLocation (this->m_shader, "g_Alpha");
     this->g_Padding = glGetUniformLocation (this->m_shader, "g_Padding");
 }
 
@@ -368,6 +371,7 @@ void CWallpaper::render (
     }
     glUniform1i (this->g_Border, (this->m_state.getClampingMode () & TextureFlags_ClampUVsBorder) != 0);
     glUniform1i (this->g_Nearest, (this->m_state.getClampingMode () & TextureFlags_NoInterpolation) != 0);
+    glUniform1i (this->g_Alpha, this->hasAlpha () ? 1 : 0);
     glUniform3f (
 	this->g_Padding, static_cast<float> (this->m_padding >> 16 & 0xFF) / 255.0f,
 	static_cast<float> (this->m_padding >> 8 & 0xFF) / 255.0f, static_cast<float> (this->m_padding & 0xFF) / 255.0f

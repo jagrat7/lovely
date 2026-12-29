@@ -71,6 +71,43 @@ test("the command line takes a plain color and a padding color", async () => {
   }
 }, 60_000);
 
+const pixelAt = (picture: PNG, fx: number, fy: number): [number, number, number] => {
+  const x = Math.min(picture.width - 1, Math.max(0, Math.floor(fx * picture.width)));
+  const y = Math.min(picture.height - 1, Math.max(0, Math.floor(fy * picture.height)));
+  const o = (y * picture.width + x) * 4;
+  return [picture.data[o]!, picture.data[o + 1]!, picture.data[o + 2]!];
+};
+
+const expectNear = (actual: [number, number, number], expected: [number, number, number], tolerance = 3) => {
+  for (let i = 0; i < 3; i++) {
+    expect(Math.abs(actual[i]! - expected[i]!)).toBeLessThanOrEqual(tolerance);
+  }
+};
+
+test("--padding-color shows behind see-through pixels on the command line", async () => {
+  const seeThrough = join(HERE, "files", "see-through.png");
+  const svg = join(HERE, "files", "see-through.svg");
+
+  const filled = PNG.sync.read(await draw(seeThrough, ["--scaling", "fill", "--padding-color", "#3a6ea5"]));
+  expectNear(pixelAt(filled, 0.15, 0.15), [220, 40, 40], 2);
+  expectNear(pixelAt(filled, 0.85, 0.15), [49, 145, 112], 2);
+  expectNear(pixelAt(filled, 0.15, 0.85), [58, 110, 165], 1);
+  expectNear(pixelAt(filled, 0.85, 0.85), [240, 200, 40], 2);
+
+  const extended = PNG.sync.read(await draw(seeThrough, ["--scaling", "stretch", "--padding-color", "#3a6ea5", "--edge", "extend"]));
+  expectNear(pixelAt(extended, 0.15, 0.85), [58, 110, 165], 1);
+  expectNear(pixelAt(extended, 0.85, 0.15), [49, 145, 112], 2);
+
+  const plain = PNG.sync.read(await draw(seeThrough, ["--scaling", "stretch"]));
+  expectNear(pixelAt(plain, 0.15, 0.85), [0, 0, 0], 1);
+  expectNear(pixelAt(plain, 0.85, 0.15), [20, 90, 30], 2);
+
+  const drawnSvg = PNG.sync.read(await draw(svg, ["--scaling", "stretch", "--padding-color", "#3a6ea5"]));
+  expectNear(pixelAt(drawnSvg, 0.05, 0.05), [139, 75, 103], 3);
+  expectNear(pixelAt(drawnSvg, 0.05, 0.90), [58, 110, 165], 1);
+  expectNear(pixelAt(drawnSvg, 0.50, 0.50), [40, 180, 60], 1);
+}, 60_000);
+
 describe("a still picture on a screen", () => {
   const [ONE, TWO] = SCREENS;
   let engine: Engine;
@@ -197,6 +234,112 @@ describe("a still picture on a screen", () => {
     expect(await drawnIn(592, 333, "default", ["#ffffff"])).toEqual([1, 1, 1, 1]);
     // enlarged this much, a padding blended into the picture would be wide
     for (const share of await drawnIn(4, 4, "fit", ["#ffffff", "#ff00ff"])) expect(share).toBeCloseTo(1, 6);
+  }, 60_000);
+
+  test.skipIf(!Bun.which("grim"))("see-through pictures show the padding color on both paths with any scaling", async () => {
+    const comparePaths = async (args: Record<string, unknown>) => {
+      await drawn("show", args);
+      const still = look();
+      await drawn("set-overlay", { text: " " });
+      const opengl = look();
+      await drawn("set-overlay", { text: "" });
+      return { still, opengl };
+    };
+
+    for (const file of ["see-through.png", "see-through.webp", "see-through.avif", "see-through.jxl"] as const) {
+      const tol = file === "see-through.png" ? 2 : 5;
+      const scalings = file === "see-through.png" ? ["fill", "stretch", "fit"] : ["stretch"];
+      for (const scaling of scalings) {
+        const { still, opengl } = await comparePaths({ path: engine.file(file), scaling, padding_color: "#3a6ea5" });
+        for (const i of SCREENS.keys()) {
+          for (const screen of [still[i]!, opengl[i]!]) {
+            expectNear(pixelAt(screen, 0.15, 0.85), [58, 110, 165], tol);
+            if (scaling !== "fit") {
+              expectNear(pixelAt(screen, 0.15, 0.15), [220, 40, 40], tol);
+              expectNear(pixelAt(screen, 0.85, 0.15), [49, 145, 112], tol);
+              expectNear(pixelAt(screen, 0.85, 0.85), [240, 200, 40], tol);
+            }
+          }
+          // 96x64 upscaled to the screen: Lanczos (CPU) and GL_LINEAR (OpenGL) differ only along the inner color seams
+          expect(difference(opengl[i]!, still[i]!).changed).toBeLessThanOrEqual(8 * (still[i]!.width + still[i]!.height));
+        }
+      }
+    }
+
+    const svg = await comparePaths({ path: engine.file("see-through.svg"), scaling: "stretch", padding_color: "#3a6ea5" });
+    for (const i of SCREENS.keys()) {
+      for (const screen of [svg.still[i]!, svg.opengl[i]!]) {
+        expectNear(pixelAt(screen, 0.05, 0.05), [139, 75, 103], 3);
+        expectNear(pixelAt(screen, 0.05, 0.90), [58, 110, 165], 2);
+        expectNear(pixelAt(screen, 0.50, 0.50), [40, 180, 60], 2);
+      }
+      expect(difference(svg.opengl[i]!, svg.still[i]!).changed).toBeLessThanOrEqual(4 * (WIDTH + HEIGHT));
+    }
+
+    const plain = await comparePaths({ path: engine.file("see-through.png"), scaling: "stretch" });
+    for (const i of SCREENS.keys()) {
+      for (const screen of [plain.still[i]!, plain.opengl[i]!]) {
+        expectNear(pixelAt(screen, 0.15, 0.85), [0, 0, 0], 1);
+        expectNear(pixelAt(screen, 0.85, 0.15), [20, 90, 30], 2);
+      }
+    }
+  }, 60_000);
+
+  test.skipIf(!Bun.which("grim"))("see-through padding applies cc once, varies per screen, and keeps scaled edges clean", async () => {
+    await drawn("show", { path: engine.file("see-through.png"), scaling: "stretch", padding_color: "#204060", cc: [2, 1, 1, 0] });
+    const ccStill = look();
+    await drawn("set-overlay", { text: " " });
+    const ccOpengl = look();
+    await drawn("set-overlay", { text: "" });
+    for (const i of SCREENS.keys()) {
+      for (const screen of [ccStill[i]!, ccOpengl[i]!]) {
+        expectNear(pixelAt(screen, 0.15, 0.85), [64, 128, 192], 2);
+        expectNear(pixelAt(screen, 0.85, 0.15), [72, 244, 156], 4);
+      }
+      expect(difference(ccOpengl[i]!, ccStill[i]!).changed).toBeLessThanOrEqual(8 * (ccStill[i]!.width + ccStill[i]!.height));
+    }
+
+    await send("show", { path: engine.file("see-through.png"), scaling: "stretch", padding_color: "#c02040", screens: [ONE] });
+    await send("show", { path: engine.file("see-through.png"), scaling: "stretch", padding_color: "#2060c0", screens: [TWO] });
+    await looksLike("per-screen padding on CPU", ([one, two]) =>
+      pixelAt(one!, 0.15, 0.85)[0] > 180 && pixelAt(two!, 0.15, 0.85)[2] > 180);
+    await drawn("set-overlay", { text: " " });
+    let screens = look();
+    expectNear(pixelAt(screens[0]!, 0.15, 0.85), [192, 32, 64], 2);
+    expectNear(pixelAt(screens[1]!, 0.15, 0.85), [32, 96, 192], 2);
+    await send("show", { path: engine.file("see-through.png"), scaling: "stretch", padding_color: "#20a040", screens: [ONE] });
+    await looksLike("updated padding on OpenGL", ([one, two]) =>
+      pixelAt(one!, 0.15, 0.85)[1] > 150 && pixelAt(two!, 0.15, 0.85)[2] > 180);
+    await drawn("set-overlay", { text: "" });
+    screens = look();
+    expectNear(pixelAt(screens[0]!, 0.15, 0.85), [32, 160, 64], 2);
+    expectNear(pixelAt(screens[1]!, 0.15, 0.85), [32, 96, 192], 2);
+
+    await drawn("show", { path: engine.file("see-through.png"), scaling: "stretch", filter: "nearest", padding_color: "#3a6ea5" });
+    const nearestStill = look();
+    await drawn("set-overlay", { text: " " });
+    const nearestOpengl = look();
+    await drawn("set-overlay", { text: "" });
+    for (const i of SCREENS.keys()) {
+      expect(difference(nearestOpengl[i]!, nearestStill[i]!).changed).toBe(0);
+      expectNear(pixelAt(nearestStill[i]!, 0.15, 0.85), [58, 110, 165], 0);
+    }
+
+    const edge = new PNG({ width: 2, height: 1 });
+    edge.data.set([255, 0, 0, 255, 0, 255, 0, 0]);
+    writeFileSync(engine.file("hidden-green.png"), PNG.sync.write(edge));
+    await drawn("show", { path: engine.file("hidden-green.png"), scaling: "stretch", padding_color: "#0000ff" });
+    const edgeStill = look();
+    await drawn("set-overlay", { text: " " });
+    const edgeOpengl = look();
+    await drawn("set-overlay", { text: "" });
+    for (const screen of [...edgeStill, ...edgeOpengl]) {
+      expectNear(pixelAt(screen, 0.05, 0.5), [255, 0, 0], 1);
+      expectNear(pixelAt(screen, 0.95, 0.5), [0, 0, 255], 1);
+      let maxGreen = 0;
+      for (let i = 1; i < screen.data.length; i += 4) maxGreen = Math.max(maxGreen, screen.data[i]!);
+      expect(maxGreen).toBeLessThanOrEqual(2);
+    }
   }, 60_000);
 
   test.skipIf(!Bun.which("grim"))("a plain color fills one screen, needs no OpenGL and is back after a restart", async () => {

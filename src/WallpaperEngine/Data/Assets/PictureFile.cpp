@@ -78,6 +78,7 @@ std::string PictureFile::load () {
 	this->m_height = decoder->height;
 	this->m_animated = decoder->animated;
 	this->m_scalable = decoder->scalable;
+	this->m_hasAlpha = decoder->hasAlpha;
 	this->m_decoder = std::move (decoder);
     }
 

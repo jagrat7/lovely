@@ -65,7 +65,7 @@ with `--span` can't be named, and a `show` leaves them with the wallpaper they s
 
 An `id` is looked up in `$XDG_DATA_HOME/lwe/wallpapers`, then
 `~/.local/share/lwe/wallpapers`, then your Steam Workshop folders. A file is known by what
-is in it, not by its name. See-through parts of a picture are black.
+is in it, not by its name. See-through parts of a picture show `padding_color` (black without one).
 
 ```
 {"id":2,"cmd":"show","args":{"path":"/path/to/photo.avif","scaling":"fit","padding_color":"#1e2a3b"}}
@@ -81,7 +81,7 @@ engine was started, not to what the last `show` said.
 | `screens` | a list of screen names | all screens |
 | `scaling` | `stretch`, `fit` (all of it shows), `fill` (covers the screen) or `default` | `--scaling`, else `default` |
 | `clamp` | what is past the wallpaper's edge: `clamp` stretches the edge out, `border` leaves it empty, `repeat` tiles | `--edge`, else `clamp` |
-| `padding_color` | the color of what is left empty, as `#rrggbb`. It sets `clamp` to `border` unless you give one | `--padding-color`, else black |
+| `padding_color` | the color of what is left empty and behind see-through parts of a picture, as `#rrggbb`. It sets `clamp` to `border` unless you give one | `--padding-color`, else black |
 | `filter` | `linear`, or `nearest` to keep pixel art sharp (no effect on SVG) | `--filter`, else `linear` |
 | `fit` | `{"zoom": 1 to 2, "pan_x": -1 to 1, "pan_y": -1 to 1}` | no zoom, centered |
 | `cc` | `[brightness, contrast, saturation, hue]`: the first three 0 to 4, hue in radians from -6.4 to 6.4 | `--color`, else `[1,1,1,0]` |
