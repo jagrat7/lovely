@@ -195,7 +195,7 @@ int pathSource (const JSON& it, const char* key) {
 UserSettingUniquePtr parseWords (const JSON& it, const std::string& key, const Project& project) {
     const auto value = it.optional (key);
     return value.has_value () ? UserSettingParser::parse (*value, project.properties, false, true)
-			      : Builders::UserSettingBuilder::fromValue (std::string ());
+			      : WallpaperEngine::Data::Builders::UserSettingBuilder::fromValue (std::string ());
 }
 
 UserSettingUniquePtr parseAlignment (const JSON& it, const Project& project) {
