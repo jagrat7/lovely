@@ -25,6 +25,12 @@ CVideo::CVideo (
 	this->getContext (), this->CWallpaper::getWallpaperTexture (), videopath, 64, 64,
 	this->CWallpaper::getWallpaperFramebuffer ()
     );
+    if ((clampMode & TextureFlags_NoInterpolation) == 0) {
+	const glm::ivec2 screen = this->getContext ().getOutput ().largestScreenSize ();
+	if (screen.x > 0 && screen.y > 0) {
+	    this->m_player->setTargetCap (screen.x, screen.y);
+	}
+    }
     // --silent disables audio (audio.enabled = false) and must mute video wallpapers too;
     // a volume of 0 mutes the mpv backend (matching what --volume 0 already does).
     const auto& audioSettings = this->getContext ().getApp ().getContext ().settings.audio;
@@ -56,7 +62,27 @@ void CVideo::renderFrame (const glm::ivec4& viewport) {
 	}
     }
 
+    if ((this->getState ().getClampingMode () & TextureFlags_NoInterpolation) == 0
+	&& this->m_passCap.x > 0 && this->m_passCap.y > 0
+	&& this->getContext ().getDriver ().getPassCounter () != this->m_capPass) {
+	this->m_player->setTargetCap (this->m_passCap.x, this->m_passCap.y);
+    }
+
     this->m_player->render ();
+}
+
+void CVideo::notePresentedSize (const glm::ivec2& size) {
+    if (!this->hasPicture () || (this->getState ().getClampingMode () & TextureFlags_NoInterpolation) != 0) {
+	return;
+    }
+
+    const uint32_t pass = this->getContext ().getDriver ().getPassCounter ();
+    if (pass != this->m_capPass) {
+	this->m_capPass = pass;
+	this->m_passCap = size;
+    } else {
+	this->m_passCap = glm::max (this->m_passCap, size);
+    }
 }
 
 const Data::Model::Video& CVideo::getVideo () const { return *this->getWallpaperData ().as<Data::Model::Video> (); }

@@ -4,6 +4,7 @@
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <format>
@@ -13,6 +14,18 @@
 #include <thread>
 
 using namespace WallpaperEngine::VideoPlayback::MPV;
+
+static std::pair<int64_t, int64_t>
+targetSize (const int64_t videoW, const int64_t videoH, const int64_t capW, const int64_t capH) {
+    if (videoW <= 0 || videoH <= 0 || capW <= 0 || capH <= 0 || (capW >= videoW && capH >= videoH)) {
+	return { videoW, videoH };
+    }
+    const double sx = static_cast<double> (capW) / static_cast<double> (videoW);
+    const double sy = static_cast<double> (capH) / static_cast<double> (videoH);
+    const double scale = std::min (1.0, std::max (sx, sy));
+    return { std::max<int64_t> (1, std::lround (videoW * scale)),
+	     std::max<int64_t> (1, std::lround (videoH * scale)) };
+}
 
 static bool isGifFile (const std::filesystem::path& path) {
     std::ifstream file (path, std::ios::binary);
@@ -51,7 +64,9 @@ static void* get_proc_address (void* ctx, const char* name) {
 GLPlayer::GLPlayer (
     RenderContext& context, GLuint outputTexture, const std::filesystem::path& file, const int64_t baseWidth,
     const int64_t baseHeight, const GLuint fbo
-) : ContextAware (context), m_outputTexture (outputTexture), m_width (baseWidth), m_height (baseHeight) {
+) :
+    ContextAware (context), m_outputTexture (outputTexture), m_width (baseWidth), m_height (baseHeight),
+    m_texWidth (baseWidth), m_texHeight (baseHeight) {
     this->m_fbo = fbo;
     this->m_doWeOwnFramebuffer = this->m_fbo == GL_NONE;
 
@@ -62,7 +77,9 @@ GLPlayer::GLPlayer (
 GLPlayer::GLPlayer (
     RenderContext& context, const GLuint outputTexture, MemoryStreamProtocolUniquePtr stream, const int64_t baseWidth,
     const int64_t baseHeight, const GLuint fbo
-) : ContextAware (context), m_outputTexture (outputTexture), m_width (baseWidth), m_height (baseHeight) {
+) :
+    ContextAware (context), m_outputTexture (outputTexture), m_width (baseWidth), m_height (baseHeight),
+    m_texWidth (baseWidth), m_texHeight (baseHeight) {
     this->m_fbo = fbo;
     this->m_doWeOwnFramebuffer = this->m_fbo == GL_NONE;
 
@@ -165,6 +182,11 @@ void GLPlayer::clearPaused () {
     }
 }
 
+void GLPlayer::setTargetCap (const int64_t width, const int64_t height) {
+    this->m_targetCapWidth = std::max<int64_t> (0, width);
+    this->m_targetCapHeight = std::max<int64_t> (0, height);
+}
+
 void GLPlayer::render () const {
     // rendering should only happen if the texture is in use
     if (this->m_handle == nullptr) {
@@ -226,18 +248,8 @@ void GLPlayer::render () const {
 	}
 
 	this->m_opened = true;
-
-	// the same size again is a video that goes on after a stop, and its last picture stays until the next
-	if (this->m_hasPicture && width == this->m_width && height == this->m_height) {
-	    continue;
-	}
-
 	this->m_width = width;
 	this->m_height = height;
-	resized = true;
-	// reconfigure the texture
-	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
-	glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA8, this->m_width, this->m_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     }
 
     if (this->m_awaitingFrame) {
@@ -262,11 +274,25 @@ void GLPlayer::render () const {
 	return;
     }
 
-    // render the next
-    glViewport (0, 0, this->m_width, this->m_height);
+    const auto [texW, texH] = targetSize (this->m_width, this->m_height, this->m_targetCapWidth, this->m_targetCapHeight);
+    if (texW <= 0 || texH <= 0) {
+	return;
+    }
+    if (texW != this->m_texWidth || texH != this->m_texHeight) {
+	this->m_texWidth = texW;
+	this->m_texHeight = texH;
+	resized = true;
+	glBindTexture (GL_TEXTURE_2D, this->m_outputTexture);
+	glTexImage2D (
+	    GL_TEXTURE_2D, 0, GL_RGBA8, this->m_texWidth, this->m_texHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr
+	);
+    }
 
-    mpv_opengl_fbo fbo { static_cast<int> (this->m_fbo), static_cast<int> (this->m_width),
-			 static_cast<int> (this->m_height), GL_RGBA8 };
+    // render the next
+    glViewport (0, 0, this->m_texWidth, this->m_texHeight);
+
+    mpv_opengl_fbo fbo { static_cast<int> (this->m_fbo), static_cast<int> (this->m_texWidth),
+			 static_cast<int> (this->m_texHeight), GL_RGBA8 };
 
     // no need to flip as it'll be handled by the wallpaper rendering code
     int flip_y = 0;

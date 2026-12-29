@@ -202,6 +202,7 @@ public:
 protected:
     /** Gives back what only playing needs, or with false gets it again; for a long pause and its end */
     virtual void setResting (bool) { }
+    virtual void notePresentedSize (const glm::ivec2&) { }
 
     CWallpaper (
 	const Wallpaper& wallpaperData, RenderContext& context, AudioContext& audioContext,

@@ -322,6 +322,13 @@ void CWallpaper::render (
 	}
     }
 
+    const float du = std::abs (uend - ustart);
+    const float dv = std::abs (vend - vstart);
+    if (du > 1e-4f && dv > 1e-4f) {
+	this->notePresentedSize ({ static_cast<int> (std::ceil (viewport.z / du)),
+				   static_cast<int> (std::ceil (viewport.w / dv)) });
+    }
+
     const GLfloat texCoords[] = {
 	ustart, vstart, uend, vstart, ustart, vend, ustart, vend, uend, vstart, uend, vend,
     };

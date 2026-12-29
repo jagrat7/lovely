@@ -96,7 +96,7 @@ test.skipIf(!amdCard || !existsSync(`${VENDORS}/50_mesa.json`))(
       expect((await engine.status()).screens[SCREENS[0]].video_decoding).toMatchObject({ using: "vaapi" });
       expect(amd(engine.pid)).toBeGreaterThan(before + 100);
       expect(await engine.send("pause")).toMatchObject({ ok: true });
-      await until("the memory to go back", () => amd(engine.pid) < before + 60 || undefined);
+      await until("the memory to go back", () => amd(engine.pid) < before + 25 || undefined);
     } finally {
       await engine.close();
     }

@@ -124,3 +124,57 @@ test("a video inside a paused scene stands still during the first 10 seconds", a
   await Bun.sleep(2500);
   expect(Math.abs(now() - stopped)).toBeLessThanOrEqual(2);
 });
+
+const stripeContrast = (picture: Buffer): number => {
+  const { width, height, data } = PNG.sync.read(picture);
+  const row = (height >> 1) * width;
+  let lo = 255;
+  let hi = 0;
+  for (let x = width >> 2; x < (width * 3) >> 2; x++) {
+    const v = data[4 * (row + x)]!;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return hi - lo;
+};
+
+test("a video sized to its screen stays sharp under zoom, spans, and a bigger screen", async () => {
+  const stripes = fileURLToPath(new URL("./videos/stripes.mp4", import.meta.url));
+  const sharp = (screen: typeof ONE) =>
+    until(`${screen} to show sharp stripes`, () => {
+      const c = stripeContrast(engine.screenshot(screen));
+      return c > 180 ? c : undefined;
+    });
+
+  // 1. Zoom 2x on a 320x180 screen + mirrored onto a bigger 640x360 screen
+  engine = await Engine.open(
+    (dir) => {
+      writeFileSync(
+        join(dir, "sway.conf"),
+        `output ${ONE} resolution 320x180 position 0 0\noutput ${TWO} resolution 640x360 position 320 0\nxwayland disable\n`,
+      );
+    },
+    { GALLIUM_DRIVER: "softpipe" },
+  );
+  await ok("show", { path: stripes, screens: [ONE] });
+  await ok("set-fit", { zoom: 2, screens: [ONE] });
+  await sharp(ONE);
+  await ok("set-fit", { zoom: 1, screens: [ONE] });
+  await ok("show", { path: stripes, screens: [ONE, TWO] });
+  await sharp(TWO);
+  await engine.close();
+
+  // 2. Spanned across two 320x180 screens (total 640x180)
+  engine = await Engine.open(
+    (dir) => {
+      writeFileSync(
+        join(dir, "sway.conf"),
+        `output ${ONE} resolution 320x180 position 0 0\noutput ${TWO} resolution 320x180 position 320 0\nxwayland disable\n`,
+      );
+    },
+    { GALLIUM_DRIVER: "softpipe" },
+    () => ["--screen-span", `${ONE},${TWO}`, "--scaling", "fill", "--bg", stripes],
+  );
+  await sharp(ONE);
+  await sharp(TWO);
+});

@@ -30,6 +30,7 @@ public:
 protected:
     void renderFrame (const glm::ivec4& viewport) override;
     void setResting (bool resting) override;
+    void notePresentedSize (const glm::ivec2& size) override;
 
     friend class CWallpaper;
 
@@ -37,5 +38,7 @@ private:
     GLPlayerUniquePtr m_player;
 
     bool m_muted = false;
+    uint32_t m_capPass = UINT32_MAX;
+    glm::ivec2 m_passCap { 0, 0 };
 };
 } // namespace WallpaperEngine::Render::Wallpapers

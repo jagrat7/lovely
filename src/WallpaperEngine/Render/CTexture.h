@@ -123,6 +123,7 @@ private:
     glm::vec4 m_resolution {};
     /** The video player in use */
     GLPlayerUniquePtr m_player;
+    glm::ivec2 m_videoCap { 0, 0 };
 };
 
 /** Demand trigger, called per image per frame with the size its texture is drawn at: finds the
