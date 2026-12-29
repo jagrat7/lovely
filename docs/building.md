@@ -15,7 +15,7 @@ This is for working on the engine. To use Lovely, take the ready-made
 ```
 sudo pacman -S --needed base-devel cmake git pkgconf mesa glu glew glfw glm \
     libx11 libxext libxrandr libxi libxmu libsm libice wayland wayland-protocols dbus \
-    lz4 freetype2 sdl2-compat ffmpeg mpv libpulse librsvg python ispc
+    lz4 freetype2 harfbuzz sdl2-compat ffmpeg mpv libpulse librsvg python ispc
 ```
 
 **Ubuntu 24.04:** the list is in

@@ -100,6 +100,9 @@ and whether it came from a flag, the environment or the default.
 | `--audiosmoothing` | `LWE_AUDIOSMOOTH` | 0 to 500 milliseconds, as 90 or 90ms | 90 | How smoothly the sound levels wallpapers react to change. |
 | `--socket` | `LWE_SOCKET` | a path | `$XDG_RUNTIME_DIR/lwe/engine.sock`, else `/tmp/lwe-<uid>/engine.sock` | Where the engine listens for commands. |
 
+`--lighting-quality` takes low, medium, high or ultra (default medium), and has no variable. It sets how much
+work shadows, darker corners and light in the air may take in 3D scenes.
+
 Apart from `--watchdog`, number flags take plain decimal numbers: a sign, a
 decimal point and an exponent such as 1e3 are fine, but not hex, inf or nan, and
 -0 means 0.

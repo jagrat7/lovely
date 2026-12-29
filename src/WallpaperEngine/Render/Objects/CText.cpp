@@ -1,7 +1,9 @@
 #include "CText.h"
+#include "CPath.h"
 #include "Effects/EngineUniforms.h"
 
 #include "CImage.h"
+#include "Kerning.h"
 #include "TextLayout.h"
 
 #include <algorithm>
@@ -159,11 +161,66 @@ CText::CText (Wallpapers::CScene& scene, const Text& text) :
     this->registerProperty ("angles", *text.groupAngles->value);
     this->registerProperty ("scale", *text.scale->value);
     this->registerProperty ("visible", *text.visible->value);
-    this->registerProperty ("pointSize", *text.pointSize->value);
+    this->registerProperty ("pointSize", *text.pointSize->value, "pointsize");
     this->registerProperty ("text", *text.text->value);
+    this->registerProperty ("backgroundcolor", *text.backgroundcolor->value);
+    this->registerProperty ("backgroundbrightness", *text.backgroundBrightness->value);
+    this->registerProperty ("anchor", *text.anchor->value);
+    this->registerProperty ("outline", *text.outline->value);
+    this->registerProperty ("outlinethickness", *text.outlineThickness->value);
+    this->registerProperty ("outlinecolor", *text.outlineColor->value);
+    this->registerProperty ("blur", *text.blur->value);
+    this->registerProperty ("blursize", *text.blurSize->value);
+    this->registerProperty ("dropshadow", *text.dropShadow->value);
+    this->registerProperty ("dropshadowsize", *text.dropShadowSize->value);
+    this->registerProperty ("dropshadowopacity", *text.dropShadowOpacity->value);
+    this->registerProperty ("dropshadowcolor", *text.dropShadowColor->value);
+    this->registerProperty ("dropshadowoffset", *text.dropShadowOffset->value);
+    // The rest decides where the glyphs go
+    const std::pair<const char*, DynamicValue*> layout[] = {
+	{ "horizontalalign", text.alignment->value.get () },
+	{ "verticalalign", text.verticalalign->value.get () },
+	{ "opaquebackground", text.opaquebackground->value.get () },
+	{ "padding", text.padding->value.get () },
+	{ "limitwidth", text.limitwidth->value.get () },
+	{ "maxwidth", text.maxwidth->value.get () },
+	{ "limitrows", text.limitrows->value.get () },
+	{ "maxrows", text.maxrows->value.get () },
+	{ "limituseellipsis", text.limituseellipsis->value.get () },
+	{ "spacing", text.spacing->value.get () },
+	{ "blockalign", text.blockalign->value.get () },
+	{ "msdf", text.msdf->value.get () },
+    };
+    // A script may write the value it already has every frame
+    const auto onChange = [this] (DynamicValue& value, bool& changed) {
+	m_listeners.push_back (value.listen ([&changed, last = value.toString ()] (const auto& now, auto) mutable {
+	    if (auto text = now.toString (); text != last) {
+		last = std::move (text);
+		changed = true;
+	    }
+	}));
+    };
+    for (const auto& [name, value] : layout) {
+	this->registerProperty (name, *value);
+	onChange (*value, m_moved);
+    }
+    this->registerProperty ("font", *text.font->value);
+    onChange (*text.font->value, m_fontChanged);
+    if (text.layer != nullptr) {
+	this->registerEffects (*text.layer);
+    }
+    if (text.layer != nullptr && text.layer->pathDeform != nullptr) {
+	this->registerPathDeform (*text.layer->pathDeform);
+	this->registerProperty ("pathdeformalign", *text.layer->pathDeform->align->value);
+    }
 }
 
 CText::~CText () {
+    for (const auto& forget : m_listeners) {
+	forget ();
+    }
+    m_layer.reset ();
+    getScene ().remove (m_layerFBO);
     if (m_vbo != 0) {
 	glDeleteBuffers (1, &m_vbo);
     }
@@ -184,19 +241,11 @@ CText::~CText () {
 void CText::setup () {
     const auto& text = m_text.text->value->getString ();
 
-    m_fonts = std::make_unique<Fonts::FontSet> (getAssetLocator (), m_text.font, kFieldSpread, kFieldEmPixels);
-
-    if (!m_fonts->ready ()) {
+    if (!openFonts ()) {
 	return;
     }
 
-    if (m_text.layer != nullptr) {
-	m_usesLayer = m_text.layer->colorBlendMode->value->getInt () > 0
-	    || std::ranges::any_of (m_text.layer->effects, [] (const auto& effect) {
-		   return effect->visible->value->getBool ();
-	       });
-    }
-
+    m_usesLayer = wantsLayer ();
     applyPointSize ();
     m_usesFields = wantsFields ();
 
@@ -212,6 +261,52 @@ void CText::setup () {
     }
 }
 
+bool CText::openFonts () {
+    auto fonts = std::make_unique<Fonts::FontSet> (
+	getAssetLocator (), m_text.font->value->getString (), kFieldSpread, kFieldEmPixels
+    );
+    if (!fonts->ready ()) {
+	return false;
+    }
+    m_kernings.clear ();
+    m_fonts = std::move (fonts);
+    m_pointSize = 0.0f;
+    // The distance fields are the old font's
+    m_fields.clear ();
+    m_fieldPixels.clear ();
+    m_fieldShelf = { 0, 0 };
+    m_fieldShelfHeight = 0;
+    return true;
+}
+
+float CText::kerning (const char32_t before, const char32_t after) {
+    if (before == 0) {
+	return 0.0f;
+    }
+    const FT_Face face = m_fonts->faceFor (after).face;
+    if (m_fonts->faceFor (before).face != face) {
+	return 0.0f;
+    }
+    auto& known = m_kernings[face];
+    if (known == nullptr) {
+	known = std::make_unique<Kerning> (face);
+    }
+    return known->between (before, after);
+}
+
+void CText::effectsChanged () {
+    if (m_layer != nullptr) {
+	m_layer->effectsChanged ();
+    }
+}
+
+std::optional<glm::vec3> CText::cursorLocalPosition (const glm::vec3& position) const {
+    if (!m_valid || !m_text.visible->value->getBool () || bendsAlong (m_text) != nullptr) {
+	return std::nullopt;
+    }
+    return this->onPlane (position, m_alignOffset * glm::vec2 (1.0f, -1.0f), m_quadSize);
+}
+
 bool CText::applyPointSize () {
     // Wallpaper Engine rasterizes text at 300 DPI whatever the canvas size, and clamps the size
     // (wallpaper64.exe 2.8.52, FUN_1401ac4e0 and FUN_1401a8bc0)
@@ -222,6 +317,9 @@ bool CText::applyPointSize () {
     }
     m_pointSize = pointSize;
     m_fonts->setSize (pointSize, kDpi);
+    for (const auto& known : m_kernings) {
+	known.second->resized ();
+    }
     return true;
 }
 
@@ -254,11 +352,31 @@ glm::vec2 computeTextAlignmentOffset (
 }
 } // namespace
 
+glm::vec3 CText::backgroundColor () const {
+    // Only an HDR scene can show more than full brightness (wallpaper64.exe 2.9.74, FUN_140288bf0)
+    const bool hdr = this->getScene ().getScene ().camera.bloom.hdr->value->getBool ();
+    return m_text.backgroundcolor->value->getVec3 () * (hdr ? m_text.backgroundBrightness->value->getFloat () : 1.0f);
+}
+
+bool CText::goesAlongPath () const {
+    return bendsAlong (m_text) != nullptr && m_text.layer->pathDeform->getMode () >= PathDeformMode::Characters;
+}
+
+bool CText::wantsLayer () const {
+    if (m_text.layer == nullptr || goesAlongPath ()) {
+	return false;
+    }
+    return m_text.layer->colorBlendMode->value->getInt () > 0 || bendsAlong (m_text) != nullptr
+	|| std::ranges::any_of (m_text.layer->effects, [] (const auto& effect) {
+	       return effect->visible->value->getBool ();
+	   });
+}
+
 bool CText::wantsFields () const {
     // Any font effect draws from the fields; bitmap fonts have no outlines to make them from
     return FT_IS_SCALABLE (m_fonts->main ().face)
-	&& (m_text.msdf || m_text.outline->value->getBool () || m_text.blur->value->getBool ()
-	    || m_text.dropShadow->value->getBool ());
+	&& (m_text.msdf->value->getBool () || goesAlongPath () || m_text.outline->value->getBool ()
+	    || m_text.blur->value->getBool () || m_text.dropShadow->value->getBool ());
 }
 
 void CText::rebuildTextureFrom (const std::string& text) {
@@ -274,17 +392,19 @@ void CText::rebuildTextureFrom (const std::string& text) {
 	slot = face->glyph;
 	return FT_Load_Char (face, code == U'\t' ? U' ' : code, flags | FT_LOAD_COLOR) == 0;
     };
-    const auto advance = [&] { return static_cast<float> (slot->advance.x >> 6) + m_text.spacing.x; };
-    const auto measure = [&] (const char32_t code) -> GlyphExtent {
+    const auto advance
+	= [&] { return static_cast<float> (slot->advance.x >> 6) + m_text.spacing->value->getVec2 ().x; };
+    const auto measure = [&] (const char32_t code, const char32_t before) -> GlyphExtent {
 	if (!load (code, FT_LOAD_DEFAULT)) {
 	    return { 0.0f, 0.0f };
 	}
 	const auto& metrics = slot->metrics;
-	return { advance (), static_cast<float> ((metrics.horiBearingX + metrics.width) >> 6) };
+	return { advance (), static_cast<float> ((metrics.horiBearingX + metrics.width) >> 6),
+		 kerning (before, code) };
     };
 
     const std::u32string ellipsis = FT_Get_Char_Index (m_fonts->main ().face, U'\u2026') != 0 ? U"\u2026" : U"...";
-    const float maxWidth = m_text.limitwidth ? m_text.maxwidth : 0.0f;
+    const float maxWidth = m_text.limitwidth->value->getBool () ? m_text.maxwidth->value->getFloat () : 0.0f;
     auto characters = decodeUtf8 (text);
     // they join or vary the characters around them and have no picture of their own
     std::erase_if (characters, [] (const char32_t code) {
@@ -293,15 +413,17 @@ void CText::rebuildTextureFrom (const std::string& text) {
     const auto rows = layoutTextRows (
 	characters,
 	{ .maxWidth = maxWidth,
-	  .maxRows = m_text.limitrows ? static_cast<size_t> (std::max (m_text.maxrows, 0)) : 0,
-	  .ellipsis = m_text.limituseellipsis ? ellipsis : U"" },
+	  .maxRows = m_text.limitrows->value->getBool ()
+	      ? static_cast<size_t> (std::max (m_text.maxrows->value->getInt (), 0))
+	      : 0,
+	  .ellipsis = m_text.limituseellipsis->value->getBool () ? ellipsis : U"" },
 	measure
     );
 
     const auto& metrics = m_fonts->main ().text->metrics;
     const float ascender = static_cast<float> (metrics.ascender >> 6);
     const float descender = static_cast<float> (metrics.descender >> 6);
-    const float lineSpacing = static_cast<float> (metrics.height >> 6) + m_text.spacing.y;
+    const float lineSpacing = static_cast<float> (metrics.height >> 6) + m_text.spacing->value->getVec2 ().y;
 
     // Ink bounds relative to the first row's pen start, y up. Accents and swashes reach past the font's own box
     float left = 0.0f, right = 0.0f, top = ascender;
@@ -310,7 +432,9 @@ void CText::rebuildTextureFrom (const std::string& text) {
     for (size_t row = 0; row < rows.size (); row++) {
 	const float baseline = -static_cast<float> (row) * lineSpacing;
 	float pen = 0.0f, rowLeft = 0.0f, rowRight = 0.0f;
+	char32_t before = 0;
 	for (const char32_t code : rows[row].text) {
+	    pen += kerning (std::exchange (before, code), code);
 	    if (!load (code, FT_LOAD_RENDER)) {
 		continue;
 	    }
@@ -322,7 +446,8 @@ void CText::rebuildTextureFrom (const std::string& text) {
 	    bottom = std::min (bottom, glyphTop - static_cast<float> (slot->bitmap.rows));
 	    pen += advance ();
 	}
-	const float gap = m_text.blockalign ? justifyBlanks (rows[row], rowRight - rowLeft, maxWidth) : 0.0f;
+	const float gap
+	    = m_text.blockalign->value->getBool () ? justifyBlanks (rows[row], rowRight - rowLeft, maxWidth) : 0.0f;
 	if (gap != 0.0f) {
 	    rowRight = rowLeft + maxWidth;
 	}
@@ -334,45 +459,53 @@ void CText::rebuildTextureFrom (const std::string& text) {
     const float widest = *std::ranges::max_element (rowWidths);
 
     // Padding only grows the background, and the room effects have around the text. It never moves the text
-    const glm::ivec2 padding
-	= m_text.opaquebackground || m_usesLayer ? glm::ivec2 (glm::clamp (m_text.padding, 0.0f, 512.0f)) : glm::ivec2 (0);
+    const glm::ivec2 padding = m_text.opaquebackground->value->getBool () || m_usesLayer
+	? glm::ivec2 (glm::clamp (m_text.padding->value->getVec2 (), 0.0f, 512.0f))
+	: glm::ivec2 (0);
     GLint maxTextureSize = 0;
     glGetIntegerv (GL_MAX_TEXTURE_SIZE, &maxTextureSize);
     const glm::ivec2 size = glm::clamp (
 	glm::ivec2 (glm::ceil (glm::vec2 (right - left, top - bottom))) + padding * 2, 1, maxTextureSize
     );
 
+    const auto& alignment = m_text.alignment->value->getString ();
     std::vector<PlacedGlyph> glyphs;
+    size_t word = 0;
     for (size_t row = 0; row < rows.size (); row++) {
 	const float slack = widest - rowWidths[row];
-	const float indent = m_text.alignment == "right" ? slack
-	    : m_text.alignment == "left"                 ? 0.0f
-							 : std::floor (slack / 2.0f);
+	const float indent = alignment == "right" ? slack : alignment == "left" ? 0.0f : std::floor (slack / 2.0f);
 	const float baseline = static_cast<float> (padding.y) + top + static_cast<float> (row) * lineSpacing;
 	float pen = static_cast<float> (padding.x) - left + indent;
+	char32_t before = 0;
 	for (const char32_t code : rows[row].text) {
+	    pen += kerning (std::exchange (before, code), code);
 	    if (!load (code, FT_LOAD_DEFAULT)) {
 		continue;
 	    }
 	    const bool blank = code == U' ' || code == U'\t';
-	    if (!blank) {
-		glyphs.push_back ({ code, { pen, baseline } });
+	    if (blank) {
+		word++;
+	    } else {
+		glyphs.push_back ({ code, { pen, baseline }, advance (), word });
 	    }
 	    pen += advance () + (blank ? gaps[row] : 0.0f);
 	}
+	word++;
     }
 
     m_quadSize = glm::vec2 (size);
     m_lastRenderedText = text;
 
     const glm::vec2 aligned = computeTextAlignmentOffset (
-	m_text.alignment, m_text.verticalalign, { left, bottom, right, top }, ascender, descender, lineSpacing,
-	rows.size ()
+	alignment, m_text.verticalalign->value->getString (), { left, bottom, right, top }, ascender, descender,
+	lineSpacing, rows.size ()
     );
     m_alignOffset = { aligned.x, -aligned.y };
 
     if (m_usesFields) {
-	uploadVertices (fieldVertices (glyphs));
+	m_fieldVertices = fieldVertices (glyphs);
+	uploadVertices (m_fieldVertices);
+	m_glyphs = std::move (glyphs);
     } else {
 	rasterize (glyphs, size);
 	uploadVertices ({});
@@ -387,7 +520,8 @@ void CText::rasterize (const std::vector<PlacedGlyph>& glyphs, const glm::ivec2&
     const size_t channels = colored ? 4 : 1;
     std::vector<uint8_t> pixels (static_cast<size_t> (size.x) * size.y * channels, 0);
 
-    for (const auto& [code, pen] : glyphs) {
+    for (const auto& glyph : glyphs) {
+	const auto& [code, pen] = std::tie (glyph.code, glyph.pen);
 	const FT_Face face = m_fonts->faceFor (code).face;
 	const FT_GlyphSlot slot = face->glyph;
 	if (FT_Load_Char (face, code, FT_LOAD_RENDER | FT_LOAD_COLOR) != 0) {
@@ -512,10 +646,8 @@ std::vector<CText::Vertex> CText::fieldVertices (const std::vector<PlacedGlyph>&
     vertices.reserve (glyphs.size () * 6);
     for (const auto& glyph : glyphs) {
 	const auto& [cell, bearing] = m_fields[glyph.code];
+	// Six corners for every glyph, also for one without ink, so verticesAlongPath finds a glyph's own
 	const glm::vec2 size (cell.z - cell.x, cell.w - cell.y);
-	if (size.x <= 0.0f) {
-	    continue;
-	}
 	for (const glm::vec2 at : { glm::vec2 (0, 0), { 1, 0 }, { 1, 1 }, { 0, 0 }, { 1, 1 }, { 0, 1 } }) {
 	    vertices.push_back ({ .position = corner + glyph.pen + (bearing + at * size) * scale,
 				  .uv = glm::vec2 (cell) + at * size,
@@ -523,6 +655,60 @@ std::vector<CText::Vertex> CText::fieldVertices (const std::vector<PlacedGlyph>&
 	}
     }
     return vertices;
+}
+
+std::vector<CText::Vertex> CText::verticesAlongPath () const {
+    const auto* path = bendsAlong (m_text);
+    if (path == nullptr || m_glyphs.empty ()) {
+	return {};
+    }
+    const auto& bend = *m_text.layer->pathDeform;
+    const auto& curve = path->getCurve ();
+    const float total = curve.getLength ();
+    const float corner = m_alignOffset.x - m_quadSize.x * 0.5f;
+    const auto from = [&] (const PlacedGlyph& glyph) { return corner + glyph.pen.x; };
+    const auto to = [&] (const PlacedGlyph& glyph) { return corner + glyph.pen.x + glyph.advance; };
+
+    float left = from (m_glyphs.front ()), right = to (m_glyphs.front ());
+    for (const auto& glyph : m_glyphs) {
+	left = std::min (left, from (glyph));
+	right = std::max (right, to (glyph));
+    }
+    const float start = curve.span (
+	bend.progress->value->getFloat (), right - left, bend.stayAtStart->value->getBool (),
+	bend.stayAtEnd->value->getBool ()
+    ).x;
+    const bool words = bend.getMode () == PathDeformMode::Words;
+    const bool turns = bend.align->value->getBool ();
+
+    // As FUN_1401c1040 of wallpaper64.exe 2.9.74 places them: the middle of each piece on the path, and none
+    // that would hang over the end of an open one
+    std::vector<Vertex> result;
+    for (size_t first = 0, last = 0; first < m_glyphs.size (); first = last) {
+	for (last = first + 1; words && last < m_glyphs.size () && m_glyphs[last].word == m_glyphs[first].word;) {
+	    last++;
+	}
+	const float begin = from (m_glyphs[first]), end = to (m_glyphs[last - 1]);
+	const float middle = (begin + end) * 0.5f;
+	const float place = start + begin - left;
+	if (total <= 0.0f || (!curve.isClosed () && (place < -0.01f || place + end - begin > total + 0.01f))) {
+	    continue;
+	}
+	const auto pose = curve.at ((start + middle - left) / total);
+	const glm::vec2 ahead = glm::vec2 (pose.tangent);
+	const glm::vec2 up (-ahead.y, ahead.x);
+	const float row = m_quadSize.y * 0.5f - m_alignOffset.y - m_glyphs[first].pen.y;
+	for (size_t i = first * 6; i < last * 6; i++) {
+	    auto vertex = m_fieldVertices[i];
+	    // Positions count y down and the path counts it up
+	    const glm::vec2 offset (vertex.position.x - middle, -vertex.position.y - row);
+	    const glm::vec2 at = glm::vec2 (pose.position) + up * row
+		+ (turns ? ahead * offset.x + up * offset.y : offset);
+	    vertex.position = { at.x, -at.y };
+	    result.push_back (vertex);
+	}
+    }
+    return result;
 }
 
 void CText::buildShader () {
@@ -625,8 +811,8 @@ void CText::draw (const glm::mat4& mvp) const {
     glActiveTexture (GL_TEXTURE0);
     glBindVertexArray (m_vao);
 
-    if (m_text.opaquebackground && !m_usesLayer) {
-	const glm::vec3 background = m_text.backgroundcolor->value->getVec3 ();
+    if (m_text.opaquebackground->value->getBool () && !m_usesLayer && !goesAlongPath ()) {
+	const glm::vec3 background = this->backgroundColor ();
 	glUniform4f (m_uColor, background.r, background.g, background.b, alpha);
 	glUniform1i (m_uMode, DrawMode_Background);
 	glDrawArrays (GL_TRIANGLES, 0, 6);
@@ -691,6 +877,9 @@ void CText::fitLayer () {
     image.size = size;
     image.visible->value->update (m_text.visible->value->getBool (), DynamicValue::UpdateSource::Animation);
     image.scale->value->update (m_text.scale->value->getVec3 (), DynamicValue::UpdateSource::Animation);
+    if (!getScene ().getCamera ().isOrthogonal ()) {
+	image.model->material->passes.front ()->depthtest = DepthtestMode_Enabled;
+    }
     m_layer = std::make_unique<CImage> (getScene (), image);
     m_layer->setup ();
 }
@@ -710,8 +899,8 @@ void CText::drawLayer (const glm::mat4& mvp, const ResolvedTransform& transform)
 
     // Like Wallpaper Engine (FUN_140253d10), start from the background, or else from what is behind the text,
     // see-through: effects that spread the text's edge mix it with that instead of black
-    if (m_text.opaquebackground) {
-	const glm::vec4 background (m_text.backgroundcolor->value->getVec3 (), m_text.alpha->value->getFloat ());
+    if (m_text.opaquebackground->value->getBool ()) {
+	const glm::vec4 background (this->backgroundColor (), m_text.alpha->value->getFloat ());
 	glClearBufferfv (GL_COLOR, 0, glm::value_ptr (background));
     } else {
 	glDisable (GL_BLEND);
@@ -733,6 +922,14 @@ void CText::drawLayer (const glm::mat4& mvp, const ResolvedTransform& transform)
 
     auto& image = *m_text.layer;
     image.size = m_quadSize;
+    if (bendsAlong (m_text) != nullptr) {
+	// The image finds the path by itself, so it takes the text's own place on it
+	image.origin->value->update (m_text.origin->value->getVec3 (), DynamicValue::UpdateSource::Animation);
+	image.scale->value->update (m_text.scale->value->getVec3 (), DynamicValue::UpdateSource::Animation);
+	image.angles->value->update (m_text.groupAngles->value->getVec3 (), DynamicValue::UpdateSource::Animation);
+	m_layer->render ();
+	return;
+    }
     image.scale->value->update (transform.scale, DynamicValue::UpdateSource::Animation);
     glm::vec3 angles;
     glm::extractEulerAngleZYX (glm::mat4 (transform.rotation), angles.z, angles.y, angles.x);
@@ -764,10 +961,19 @@ void CText::render () {
     const auto& current = m_text.text->value->getString ();
     const std::string renderedText = current.empty () ? " " : current;
 
+    const bool changedFont = std::exchange (m_fontChanged, false) && openFonts ();
     const bool resized = applyPointSize ();
     const bool usedFields = std::exchange (m_usesFields, wantsFields ());
-    if (resized || usedFields != m_usesFields || renderedText != m_lastRenderedText) {
+    const bool usedLayer = std::exchange (m_usesLayer, wantsLayer ());
+    if (changedFont || std::exchange (m_moved, false) || resized || usedFields != m_usesFields
+	|| usedLayer != m_usesLayer || renderedText != m_lastRenderedText) {
 	rebuildTextureFrom (renderedText);
+    }
+    const bool wasAlongPath = std::exchange (m_alongPath, m_usesFields && goesAlongPath ());
+    if (m_alongPath) {
+	uploadVertices (verticesAlongPath ());
+    } else if (wasAlongPath && m_usesFields) {
+	uploadVertices (m_fieldVertices);
     }
 
     const auto transform = resolveTransform (m_text);
@@ -780,21 +986,22 @@ void CText::render () {
 	sLog.out (
 	    "LWE-TEXTDUMP id=", this->getId (), " resolvedOrigin=(", origin.x, ",", origin.y, ",", origin.z,
 	    ") parent=", m_text.parent.has_value () ? *m_text.parent : -1, " quadW=", m_quadSize.x,
-	    " maxwidth=", m_text.maxwidth, " limitwidth=", m_text.limitwidth, " text='", m_lastRenderedText, "'"
+	    " maxwidth=", m_text.maxwidth->value->getFloat (), " limitwidth=", m_text.limitwidth->value->getBool (),
+	    " text='", m_lastRenderedText, "'"
 	);
     }
 
     // The canvas, not the camera's view: zoom narrows the view, and the origin is in canvas pixels
     const float scene_w = static_cast<float> (getScene ().getWidth ());
     const float scene_h = static_cast<float> (getScene ().getHeight ());
-    {
+    if (bendsAlong (m_text) == nullptr) {
 	const auto uvs = getScene ().getState ().getTextureUVs ();
 	const auto [vtop, vbottom] = std::minmax (uvs.vstart, uvs.vend);
 	const glm::vec4 cropped = glm::max (
 	    glm::vec4 { uvs.ustart * scene_w, vtop * scene_h, (1.0f - uvs.uend) * scene_w, (1.0f - vbottom) * scene_h },
 	    0.0f
 	);
-	origin += glm::vec3 (screenAnchorOffset (m_text.anchor, cropped), 0.0f);
+	origin += glm::vec3 (screenAnchorOffset (m_text.anchor->value->getString (), cropped), 0.0f);
     }
     const glm::vec3 gl_origin = {
 	origin.x - scene_w * 0.5f,
@@ -807,8 +1014,8 @@ void CText::render () {
     model = glm::scale (model, transform.scale);
     const glm::mat4 mvp = layerProjection (m_text.perspective) * model;
 
-    glDisable (GL_DEPTH_TEST);
     glDisable (GL_CULL_FACE);
+    glDisable (GL_DEPTH_TEST);
     if (m_usesLayer) {
 	drawLayer (mvp, { origin, transform.scale, transform.rotation });
 #if !NDEBUG
@@ -826,7 +1033,18 @@ void CText::render () {
     glEnable (GL_BLEND);
     glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
+    // in a 3D scene what is nearer covers it
+    const bool inDepth = !getScene ().getCamera ().isOrthogonal ();
+    if (inDepth) {
+	glEnable (GL_DEPTH_TEST);
+	glDepthFunc (GL_LEQUAL);
+	glDepthMask (GL_FALSE);
+    }
     draw (mvp);
+    if (inDepth) {
+	glDepthMask (GL_TRUE);
+	glDisable (GL_DEPTH_TEST);
+    }
 #if !NDEBUG
     glPopDebugGroup ();
 #endif /* DEBUG */

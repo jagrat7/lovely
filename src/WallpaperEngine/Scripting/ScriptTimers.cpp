@@ -92,11 +92,9 @@ uint32_t ScriptTimers::stopTarget (JSContext* context, int, JSValueConst*, JSVal
 
 bool ScriptTimers::runTimerCallback (JSValueConst callback, const bool report, const char* context, std::string owner) {
     if (!owner.empty ()) {
-	auto it = m_engine->m_scriptModules.find (owner);
-	if (it == m_engine->m_scriptModules.end ()) {
+	if (!m_engine->activate (owner)) {
 	    return false;
 	}
-	m_engine->activateModule (it->second);
 	context = owner.c_str ();
     }
     const JSValue result = JS_Call (this->m_context, callback, JS_NULL, 0, nullptr);

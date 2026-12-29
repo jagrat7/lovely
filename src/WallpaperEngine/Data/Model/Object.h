@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <map>
 #include <optional>
 #include <string>
@@ -8,13 +9,16 @@
 
 #include <glm/glm.hpp>
 
+#include "AnimationTimeline.h"
 #include "DynamicValue.h"
 #include "Effect.h"
 #include "Material.h"
 #include "Model.h"
+#include "ParticleFields.h"
 #include "Types.h"
 #include "UserSetting.h"
 #include "WallpaperEngine/Data/Utils/TypeCaster.h"
+#include "WallpaperEngine/Render/MotionPlayer.h"
 #include <memory>
 
 namespace WallpaperEngine::Render::Objects {
@@ -23,17 +27,61 @@ class PuppetModel;
 namespace WallpaperEngine::Data::Model {
 using namespace WallpaperEngine::Data::Utils;
 
+/** Keeps an object on the curve of a path layer (scene.json's pathsource, pathfollow, pathprogress, pathalign) */
+struct PathFollow {
+    /** The path layer's id */
+    int source;
+    UserSettingUniquePtr enabled;
+    UserSettingUniquePtr progress;
+    /** Turns the object to face along the path */
+    UserSettingUniquePtr align;
+};
+
+/** What becomes of a layer that bends along a path, as scene.json numbers it */
+enum class PathDeformMode { FixedLength = 0, Stretch = 1, Reveal = 2, Characters = 3, Words = 4 };
+
+/** Bends a picture or a text along the curve of a path layer (scene.json's pathdeform*) */
+struct PathDeform {
+    int source;
+    UserSettingUniquePtr enabled;
+    UserSettingUniquePtr mode;
+    UserSettingUniquePtr progress;
+    /** On an open path, stays on it from 0% and up to 100% instead of sliding in and out */
+    UserSettingUniquePtr stayAtStart;
+    UserSettingUniquePtr stayAtEnd;
+    /** Across the path and along it, in pixels; 0 = the layer's own height and width */
+    UserSettingUniquePtr width;
+    UserSettingUniquePtr length;
+    /** Softens the end of a layer that is being revealed, in pixels */
+    UserSettingUniquePtr feather;
+    /** Turns characters and words to face along the path */
+    UserSettingUniquePtr align;
+
+    [[nodiscard]] PathDeformMode getMode () const { return static_cast<PathDeformMode> (mode->value->getInt ()); }
+};
+
 struct ObjectData {
     int id;
     std::string name;
     std::vector<int> dependencies;
-    std::optional<int> parent;
+    /** Scripts can move a layer to another parent */
+    mutable std::optional<int> parent;
+    /** A named point on the parent's bones it moves with, instead of the parent itself. */
+    mutable std::string attachment;
     /** The point of origin of the object */
     UserSettingUniquePtr origin;
     /** Transform fields for generic scene/group objects. Typed objects keep their own transform fields. */
     UserSettingUniquePtr groupScale;
     UserSettingUniquePtr groupAngles;
     UserSettingUniquePtr groupVisible;
+    std::unique_ptr<PathFollow> pathFollow = nullptr;
+    /** Whether the cursor meets the layer, and whether it goes on to the ones below */
+    UserSettingUniquePtr solid = nullptr;
+    UserSettingUniquePtr disablePropagation = nullptr;
+    /** Its place in scenes that sort layers themselves, low to high */
+    UserSettingUniquePtr sortOrder = nullptr;
+    /** The layer's entry in scene.json, which scripts can read and copy. Empty for the engine's own layers */
+    std::string config = {};
 };
 
 /**
@@ -94,6 +142,8 @@ struct ImageEffect {
  */
 struct ImageAnimationLayer {
     int id;
+    /** What scripts know it by */
+    std::string name;
     UserSettingUniquePtr rate;
     UserSettingUniquePtr visible;
     UserSettingUniquePtr blend;
@@ -106,6 +156,12 @@ struct ImageAnimationLayer {
     float blendTime;
     /** Holds a frame, from 0 up; an editor's preview sets it, scenes have no such field */
     UserSettingUniquePtr frame;
+    /** What it plays instead of a clip: one of the model's blend animations, or its state machines */
+    std::optional<int> blendAnimation, stateMachine;
+    /** The target a state machine starts at, by its id; -1 leaves that to the machine */
+    UserSettingUniquePtr target;
+    /** Values for blend parameters, by their id */
+    std::map<std::string, UserSettingUniquePtr> parameters;
 };
 
 struct ImageData {
@@ -121,7 +177,7 @@ struct ImageData {
     UserSettingUniquePtr color;
     // TODO: WRITE A COUPLE OF ENUMS FOR THIS
     /** The alignment of the image */
-    std::string alignment;
+    UserSettingUniquePtr alignment;
     /** The size of the image in pixels */
     glm::vec2 size;
     /** Whether the scene gives it a size of zero, unlike one it doesn't give a size */
@@ -140,6 +196,8 @@ struct ImageData {
     /** The animation layers used in the puppet warp */
     std::vector<ImageAnimationLayerUniquePtr> animationLayers;
     bool perspective;
+    /** Shared with the text whose layer this is, if it is one */
+    std::shared_ptr<PathDeform> pathDeform = nullptr;
 };
 
 class Image : public Object, public ImageData {
@@ -149,14 +207,46 @@ public:
     ~Image () override = default;
 };
 
+/** A curve for other layers to follow, bend along or send particles down. It draws nothing itself. */
+struct PathData {
+    struct Point {
+	/** 0 auto, 1 mirror, 2 independent, 3 corner */
+	int handles;
+	/** Relative to the layer, y up; the handles relative to the position */
+	UserSettingUniquePtr position;
+	UserSettingUniquePtr incoming;
+	UserSettingUniquePtr outgoing;
+	/** Names the point's properties, as in `point3_position` */
+	std::string id;
+    };
+    std::vector<Point> points;
+    bool closed;
+    /** 0 to 2 */
+    UserSettingUniquePtr quality;
+};
+
+class Path : public Object, public PathData {
+public:
+    explicit Path (ObjectData data, PathData pathData) noexcept :
+	Object (std::move (data)), PathData (std::move (pathData)) { };
+    ~Path () override = default;
+};
+
 struct SoundData {
-    /** Playback mode, loop, */
-    // TODO: WRITE AN ENUM FOR THIS
+    /** "loop", "random" or "single"; anything else plays once too */
     std::optional<std::string> playbackmode;
+    /** One of these is picked at random each time the layer plays */
     std::vector<std::string> sounds;
     UserSettingUniquePtr volume;
-    /** Waits for a script to play it */
+    /** Seconds of silence between two sounds in random mode */
+    float mintime = 1.0f;
+    float maxtime = 5.0f;
+    /** Waits for a script to start it */
     bool startsilent = false;
+    /** Plays a mono sound from where the layer is */
+    bool spatialization = false;
+    float attenuation = 1.0f;
+    float mindistance = 1.0f;
 };
 
 class Sound : public Object, public SoundData {
@@ -176,37 +266,7 @@ struct ParticleControlPoint {
     bool lockToPointer;
     /** Mirror the parent system's control point at this index (child systems; -1 = none) */
     int parentControlPoint;
-};
-
-/**
- * Particle emitter configuration
- */
-struct ParticleEmitter {
-    int id;
-    std::string name;
-    glm::vec3 directions;
-    glm::vec3 distanceMin;
-    glm::vec3 distanceMax;
-    glm::vec3 origin;
-    glm::ivec3 sign;
-    uint32_t instantaneous;
-    float speedMin;
-    float speedMax;
-    float rate;
-    int controlPoint;
-    uint32_t flags;
-    float cone;
-    float delay;
-    float duration;
-    glm::vec2 audioProcessingBounds;
-    int audioProcessingExponent;
-    int audioProcessingFrequencyStart;
-    int audioProcessingFrequencyEnd;
-    int audioProcessingMode;
-    float minPeriodicDelay;
-    float maxPeriodicDelay;
-    float minPeriodicDuration;
-    float maxPeriodicDuration;
+    glm::vec3 angles;
 };
 
 /**
@@ -219,10 +279,11 @@ public:
 
 class ColorRandomInitializer : public ParticleInitializerBase {
 public:
-    ColorRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max) :
-	min (std::move (min)), max (std::move (max)) { }
+    ColorRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max, UserSettingUniquePtr exponent) :
+	min (std::move (min)), max (std::move (max)), exponent (std::move (exponent)) { }
     UserSettingUniquePtr min;
     UserSettingUniquePtr max;
+    UserSettingUniquePtr exponent;
 };
 
 class SizeRandomInitializer : public ParticleInitializerBase {
@@ -236,34 +297,38 @@ public:
 
 class AlphaRandomInitializer : public ParticleInitializerBase {
 public:
-    AlphaRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max) :
-	min (std::move (min)), max (std::move (max)) { }
+    AlphaRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max, UserSettingUniquePtr exponent) :
+	min (std::move (min)), max (std::move (max)), exponent (std::move (exponent)) { }
     UserSettingUniquePtr min;
     UserSettingUniquePtr max;
+    UserSettingUniquePtr exponent;
 };
 
 class LifetimeRandomInitializer : public ParticleInitializerBase {
 public:
-    LifetimeRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max) :
-	min (std::move (min)), max (std::move (max)) { }
+    LifetimeRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max, UserSettingUniquePtr exponent) :
+	min (std::move (min)), max (std::move (max)), exponent (std::move (exponent)) { }
     UserSettingUniquePtr min;
     UserSettingUniquePtr max;
+    UserSettingUniquePtr exponent;
 };
 
 class VelocityRandomInitializer : public ParticleInitializerBase {
 public:
-    VelocityRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max) :
-	min (std::move (min)), max (std::move (max)) { }
+    VelocityRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max, UserSettingUniquePtr exponent) :
+	min (std::move (min)), max (std::move (max)), exponent (std::move (exponent)) { }
     UserSettingUniquePtr min;
     UserSettingUniquePtr max;
+    UserSettingUniquePtr exponent;
 };
 
 class RotationRandomInitializer : public ParticleInitializerBase {
 public:
-    RotationRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max) :
-	min (std::move (min)), max (std::move (max)) { }
+    RotationRandomInitializer (UserSettingUniquePtr min, UserSettingUniquePtr max, UserSettingUniquePtr exponent) :
+	min (std::move (min)), max (std::move (max)), exponent (std::move (exponent)) { }
     UserSettingUniquePtr min;
     UserSettingUniquePtr max;
+    UserSettingUniquePtr exponent;
 };
 
 class AngularVelocityRandomInitializer : public ParticleInitializerBase {
@@ -297,18 +362,11 @@ public:
     UserSettingUniquePtr right;
 };
 
-class MapSequenceAroundControlPointInitializer : public ParticleInitializerBase {
+/** An initializer read by the names of its fields; see CParticleElements.cpp */
+class FieldsInitializer : public ParticleInitializerBase {
 public:
-    MapSequenceAroundControlPointInitializer (
-	UserSettingUniquePtr controlPoint, UserSettingUniquePtr count, UserSettingUniquePtr speedMin,
-	UserSettingUniquePtr speedMax
-    ) :
-	controlPoint (std::move (controlPoint)), count (std::move (count)), speedMin (std::move (speedMin)),
-	speedMax (std::move (speedMax)) { }
-    UserSettingUniquePtr controlPoint;
-    UserSettingUniquePtr count;
-    UserSettingUniquePtr speedMin;
-    UserSettingUniquePtr speedMax;
+    explicit FieldsInitializer (ParticleFields fields) : fields (std::move (fields)) { }
+    ParticleFields fields;
 };
 
 using ParticleInitializerUniquePtr = std::unique_ptr<ParticleInitializerBase>;
@@ -319,7 +377,12 @@ using ParticleInitializerUniquePtr = std::unique_ptr<ParticleInitializerBase>;
 class ParticleOperatorBase : public TypeCaster {
 public:
     virtual ~ParticleOperatorBase () = default;
+    /** The operator as the file writes it; its blend times are read from here */
+    ParticleFields fields;
 };
+
+/** An operator read by the names of its fields; see CParticleElements.cpp */
+class FieldsOperator : public ParticleOperatorBase { };
 
 class MovementOperator : public ParticleOperatorBase {
 public:
@@ -417,68 +480,6 @@ public:
     UserSettingUniquePtr audioProcessingFrequencyEnd;
 };
 
-class VortexOperator : public ParticleOperatorBase {
-public:
-    VortexOperator (
-	int controlPoint, int flags, UserSettingUniquePtr axis, UserSettingUniquePtr offset,
-	UserSettingUniquePtr distanceInner, UserSettingUniquePtr distanceOuter, UserSettingUniquePtr speedInner,
-	UserSettingUniquePtr speedOuter, UserSettingUniquePtr centerForce, UserSettingUniquePtr ringRadius,
-	UserSettingUniquePtr ringWidth, UserSettingUniquePtr ringPullDistance, UserSettingUniquePtr ringPullForce,
-	UserSettingUniquePtr audioProcessingMode, UserSettingUniquePtr audioProcessingBounds
-    ) :
-	controlPoint (controlPoint), flags (flags), axis (std::move (axis)), offset (std::move (offset)),
-	distanceInner (std::move (distanceInner)), distanceOuter (std::move (distanceOuter)),
-	speedInner (std::move (speedInner)), speedOuter (std::move (speedOuter)), centerForce (std::move (centerForce)),
-	ringRadius (std::move (ringRadius)), ringWidth (std::move (ringWidth)),
-	ringPullDistance (std::move (ringPullDistance)), ringPullForce (std::move (ringPullForce)),
-	audioProcessingMode (std::move (audioProcessingMode)),
-	audioProcessingBounds (std::move (audioProcessingBounds)) { }
-    int controlPoint;
-    int flags; // 1 = infinite axis, 2 = maintain distance to center, 4 = ring shape
-    UserSettingUniquePtr axis;
-    UserSettingUniquePtr offset;
-    UserSettingUniquePtr distanceInner; // Standard vortex inner radius
-    UserSettingUniquePtr distanceOuter; // Standard vortex outer radius
-    UserSettingUniquePtr speedInner;
-    UserSettingUniquePtr speedOuter;
-    UserSettingUniquePtr centerForce; // Strength to pull particles toward center
-    UserSettingUniquePtr ringRadius; // Ring mode: radius of the ring
-    UserSettingUniquePtr ringWidth; // Ring mode: width of the ring
-    UserSettingUniquePtr ringPullDistance; // Ring mode: distance at which ring attracts particles
-    UserSettingUniquePtr ringPullForce; // Ring mode: strength of ring attraction
-    UserSettingUniquePtr audioProcessingMode;
-    UserSettingUniquePtr audioProcessingBounds;
-};
-
-class ControlPointAttractOperator : public ParticleOperatorBase {
-public:
-    ControlPointAttractOperator (
-	int controlPoint, UserSettingUniquePtr origin, UserSettingUniquePtr scale, UserSettingUniquePtr threshold
-    ) :
-	controlPoint (controlPoint), origin (std::move (origin)), scale (std::move (scale)),
-	threshold (std::move (threshold)) { }
-    int controlPoint;
-    UserSettingUniquePtr origin;
-    UserSettingUniquePtr scale;
-    UserSettingUniquePtr threshold;
-};
-
-class CollisionPlaneOperator : public ParticleOperatorBase {
-public:
-    CollisionPlaneOperator (
-	int controlPoint, int flags, std::string behavior, UserSettingUniquePtr plane, UserSettingUniquePtr distance,
-	UserSettingUniquePtr bounceFactor
-    ) :
-	controlPoint (controlPoint), flags (flags), behavior (std::move (behavior)), plane (std::move (plane)),
-	distance (std::move (distance)), bounceFactor (std::move (bounceFactor)) { }
-    int controlPoint;
-    int flags;
-    std::string behavior;
-    UserSettingUniquePtr plane;
-    UserSettingUniquePtr distance;
-    UserSettingUniquePtr bounceFactor;
-};
-
 class OscillateAlphaOperator : public ParticleOperatorBase {
 public:
     OscillateAlphaOperator (
@@ -549,6 +550,8 @@ struct ParticleRenderer {
     bool uvSmoothing; // rope only: reduces flickering when lifetimes are identical
     bool fadeAlpha; // ropetrail: fade alpha along trail
     bool fadeSize; // ropetrail: fade size along trail
+    std::string orientation; // screen, upright or fixed
+    glm::vec3 axis; // the way fixed particles face
 };
 
 struct ParticleChild {
@@ -560,6 +563,8 @@ struct ParticleChild {
     glm::vec3 angles;
     glm::vec3 origin;
     glm::vec3 scale;
+    /** 1 places this child's control points on the parent's particles, 2 restarts it with the parent's emission */
+    uint32_t flags;
     std::string particleFile;
     /** Fully parsed child system definition (null when the file failed to resolve) */
     ParticleUniquePtr definition;
@@ -579,6 +584,9 @@ struct ParticleInstanceOverride {
     UserSettingUniquePtr color;
     UserSettingUniquePtr colorn;
     bool colornAuthored { false };
+    /** Where the layer puts each control point, and its angles; null where the definition decides */
+    std::array<UserSettingUniquePtr, 8> controlPoints {};
+    std::array<UserSettingUniquePtr, 8> controlPointAngles {};
 };
 
 struct ParticleData {
@@ -604,12 +612,16 @@ struct ParticleData {
     ModelUniquePtr material;
 
     /** Emitters, initializers, operators, renderers */
-    std::vector<ParticleEmitter> emitters;
+    std::vector<ParticleFields> emitters;
     std::vector<ParticleInitializerUniquePtr> initializers;
     std::vector<ParticleOperatorUniquePtr> operators;
     std::vector<ParticleRenderer> renderers;
     std::vector<ParticleControlPoint> controlPoints;
     std::vector<ParticleChild> children;
+
+    /** The path and picture layers its elements use, by object id */
+    std::optional<int> pathId;
+    std::optional<int> imageId;
 
     /** Instance override */
     ParticleInstanceOverride instanceOverride;
@@ -631,7 +643,7 @@ struct TextData {
     /** Initial text content to render (for scripted text, this is the `value` placeholder) */
     UserSettingUniquePtr text;
     /** Font reference from scene (e.g. "fonts/VCR_OSD_MONO.ttf" or "systemfont_arial") */
-    std::string font;
+    UserSettingUniquePtr font;
     /** Font size in points, optionally bound to a user setting or script */
     UserSettingUniquePtr pointSize;
     /** Bounding box size */
@@ -645,29 +657,31 @@ struct TextData {
     /** Whether the text is visible */
     UserSettingUniquePtr visible;
     /** Horizontal alignment: "left", "center", "right" */
-    std::string alignment;
+    UserSettingUniquePtr alignment;
     /** Vertical alignment: "top", "center", "bottom" */
-    std::string verticalalign;
+    UserSettingUniquePtr verticalalign;
     /** Screen edge the text keeps its distance to: "none", "center", "top", "topright", ... */
-    std::string anchor;
+    UserSettingUniquePtr anchor;
     /** Draws backgroundcolor behind the text, padding pixels past it on every side */
-    bool opaquebackground;
+    UserSettingUniquePtr opaquebackground;
     UserSettingUniquePtr backgroundcolor;
-    glm::vec2 padding;
+    /** How bright the background is in an HDR scene */
+    UserSettingUniquePtr backgroundBrightness;
+    UserSettingUniquePtr padding;
     /** Wrap rows at maxwidth pixels, before the object's scale */
-    bool limitwidth;
-    float maxwidth;
+    UserSettingUniquePtr limitwidth;
+    UserSettingUniquePtr maxwidth;
     /** Draw at most maxrows rows, ending cut text with an ellipsis if limituseellipsis is set */
-    bool limitrows;
-    int maxrows;
-    bool limituseellipsis;
+    UserSettingUniquePtr limitrows;
+    UserSettingUniquePtr maxrows;
+    UserSettingUniquePtr limituseellipsis;
     bool perspective = false;
     /** Pixels added after every glyph and between rows */
-    glm::vec2 spacing;
+    UserSettingUniquePtr spacing;
     /** Widens the blanks of wrapped rows until they fill maxwidth */
-    bool blockalign;
+    UserSettingUniquePtr blockalign;
     /** Draws glyphs from a distance field, which stays sharp at any scale and is what the font effects below use */
-    bool msdf;
+    UserSettingUniquePtr msdf;
     UserSettingUniquePtr outline;
     UserSettingUniquePtr outlineThickness;
     UserSettingUniquePtr outlineColor;
@@ -701,23 +715,74 @@ inline const Image* effectImage (const Object& object) {
     return dynamic_cast<const Image*> (&object);
 }
 
-struct AnimationKey {
-    float frame;
-    float value;
-    /** bezier handle x components (y ignored until a scene authors nonzero) */
-    float frontX;
-    float backX;
+/** A flat picture in a 3D scene that turns towards the viewer. */
+struct SpriteData {
+    MaterialUniquePtr material;
+    /** Its width before the layer's scale; its height follows its picture */
+    UserSettingUniquePtr size;
+    UserSettingUniquePtr color;
+    UserSettingUniquePtr alpha;
+    UserSettingUniquePtr brightness;
+    /** 0 faces the screen, 1 turns about `axis` only, 2 faces along it */
+    UserSettingUniquePtr orientation;
+    UserSettingUniquePtr axis;
+    /** The point of the picture that is where the layer is */
+    UserSettingUniquePtr pivot;
+    /** Degrees, about where it faces */
+    UserSettingUniquePtr rotation;
+    /** `axis` stays put when the layer turns */
+    bool worldSpace = true;
+    /** Goes where the camera goes, as if infinitely far */
+    bool cameraRelative = false;
+    /** Its top points to the middle of the screen */
+    bool towardsCenter = false;
+    /** Shrinks and fades as models cover it */
+    bool occlusion = true;
+    UserSettingUniquePtr occlusionScale;
 };
 
-struct AnimationChannel {
-    std::vector<AnimationKey> keys;
+class SpriteObject : public Object, public SpriteData {
+public:
+    explicit SpriteObject (ObjectData data, SpriteData spriteData) noexcept :
+	Object (std::move (data)), SpriteData (std::move (spriteData)) { };
+    ~SpriteObject () override = default;
 };
 
-/** Keyframe animation over a vec3 property: channels[0..2] = x/y/z. */
-struct PropertyAnimation {
-    AnimationChannel channels[3];
-    float maxFrame = 0.0f;
-    static constexpr float FPS = 30.0f;
+/** One shot of a camera. A channel without keys keeps the camera's own value. */
+struct CameraPath {
+    std::string id;
+    std::string name;
+    bool visible = true;
+    float rate = 1.0f;
+    AnimationTimeline center;
+    AnimationTimeline eye;
+    AnimationTimeline up;
+    AnimationTimeline zoom;
+    AnimationTimeline fov;
+    /** Carries the length, speed, mode and events every channel shares */
+    AnimationTimeline clock;
+};
+
+/** A camera layer. Its place and turn live in the ObjectData base. */
+struct CameraObjectData {
+    /** Degrees, for 3D scenes */
+    UserSettingUniquePtr fov;
+    /** For 2D scenes */
+    UserSettingUniquePtr zoom;
+    std::vector<CameraPath> paths;
+    /** Plays the paths in their order rather than at random */
+    bool sequential = false;
+    bool repeatSequence = true;
+    bool disableAfterCompletion = false;
+    /** Paths go on while another camera has the view */
+    bool backgroundPlay = true;
+};
+
+class CameraObject : public Object, public CameraObjectData {
+public:
+    explicit CameraObject (ObjectData data, CameraObjectData cameraData) noexcept :
+	Object (std::move (data)), CameraObjectData (std::move (cameraData)) { };
+    ~CameraObject () override = default;
 };
 
 struct ModelObjectData {
@@ -734,8 +799,11 @@ struct ModelObjectData {
     /** Materials of submeshes 1..N-1 (multi-submesh .mdl; empty for single-mesh models) */
     std::vector<MaterialUniquePtr> extraMaterials;
     bool perspective;
-    /** keyframed angles animation (Starscape statue: 360deg/60s on Y); null = static */
-    std::unique_ptr<PropertyAnimation> anglesAnimation;
+    bool castShadow = true;
+    /** Blends and state machines its animation layers can play; null without */
+    std::unique_ptr<Render::ModelMotion> motion;
+    /** Moves the whole model the way its root bone goes */
+    UserSettingUniquePtr rootMotion;
 };
 
 class ModelObject : public Object, public ModelObjectData {
@@ -755,15 +823,25 @@ struct LightData {
     UserSettingUniquePtr color;
     UserSettingUniquePtr intensity;
     /** Falloff radius (world units) */
-    float radius;
-    float exponent;
+    UserSettingUniquePtr radius;
+    UserSettingUniquePtr exponent;
     /** Spot inner cone (degrees) */
-    float innercone;
+    UserSettingUniquePtr innercone;
     /** Spot outer cone (degrees) */
-    float outercone;
+    UserSettingUniquePtr outercone;
     glm::vec3 controlPoint;
     glm::vec3 cascadeDistances;
     bool castShadow;
+    /** Nothing nearer to a point light than this shades it */
+    float sourceSize;
+    /** The texture a spot light projects; empty without */
+    std::string cookie;
+    bool castVolumetrics;
+    UserSettingUniquePtr density;
+    UserSettingUniquePtr volumetricsScattering;
+    UserSettingUniquePtr volumetricsExponent;
+    /** How far off a directional light shows in the air */
+    UserSettingUniquePtr volumetricsDistance;
 };
 
 class Light : public Object, public LightData {

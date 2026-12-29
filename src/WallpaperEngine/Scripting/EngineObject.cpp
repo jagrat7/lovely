@@ -1,16 +1,23 @@
 #include "EngineObject.h"
 #include "ScriptEngine.h"
 #include "WallpaperEngine/Audio/Drivers/Recorders/PlaybackRecorder.h"
+#include "WallpaperEngine/Data/Model/Project.h"
+#include "WallpaperEngine/Data/Model/Property.h"
+#include "WallpaperEngine/Data/Model/Wallpaper.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 
 #include <cstdlib>
+#include <fstream>
 #include <ranges>
+#include <sstream>
+#include <sys/wait.h>
+#include <unistd.h>
 
+using namespace WallpaperEngine::Data::Model;
 using namespace WallpaperEngine::Scripting;
 
 extern float g_Time;
-extern float g_TimeLast;
 extern float g_Daytime;
 
 static uint32_t EngineInstanceId = 0;
@@ -20,13 +27,101 @@ JSValue engine_set_value (JSContext* ctx, JSValueConst this_val, int argc, JSVal
     return JS_ThrowTypeError (ctx, "property is read-only");
 }
 
-JSValue engine_open_user_shortcut (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    return JS_UNDEFINED;
+/** A binary or a script; some drives mark every file as executable */
+static bool isProgram (const std::string& path) {
+    char magic[4] = {};
+    std::ifstream file (path, std::ios::binary);
+    file.read (magic, sizeof (magic));
+    const std::string_view start (magic, static_cast<size_t> (file.gcount ()));
+    return access (path.c_str (), X_OK) == 0 && (start == "\x7f""ELF" || start.starts_with ("#!"));
 }
 
+/** Starts a shortcut's program on its own, so that it outlives the engine */
+static bool openShortcut (const UserShortcut& shortcut) {
+    std::vector<std::string> command;
+
+    if (shortcut.type == "cmd") {
+	command = { "/bin/sh", "-c", shortcut.path };
+    } else if (shortcut.type == "file" && !shortcut.path.ends_with (".desktop")
+	       && isProgram (shortcut.path)) {
+	command = { shortcut.path };
+	std::istringstream arguments (shortcut.arguments);
+	for (std::string argument; arguments >> argument;) {
+	    command.push_back (argument);
+	}
+    } else if (shortcut.path.ends_with (".desktop")) {
+	command = { "gio", "launch", shortcut.path };
+    } else {
+	command = { "xdg-open", shortcut.path };
+    }
+
+    std::vector<char*> args;
+    for (auto& part : command) {
+	args.push_back (part.data ());
+    }
+    args.push_back (nullptr);
+
+    // the child in between exits at once, which leaves the program to init
+    const pid_t child = fork ();
+
+    if (child == 0) {
+	setsid ();
+	if (fork () == 0) {
+	    // execvp hands a file the kernel rejects to the shell
+	    args[0][0] == '/' ? execv (args[0], args.data ()) : execvp (args[0], args.data ());
+	    _exit (127);
+	}
+	_exit (0);
+    }
+
+    int status = 0;
+    return child > 0 && waitpid (child, &status, 0) == child;
+}
+
+JSValue engine_open_user_shortcut (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    JSClassID classId;
+    auto* container = static_cast<EngineObject*> (JS_GetAnyOpaque (this_val, &classId));
+    const char* name = argc > 0 ? JS_ToCString (ctx, argv[0]) : nullptr;
+
+    if (container == nullptr || name == nullptr) {
+	return JS_ThrowTypeError (ctx, "openUserShortcut takes the key of a user property");
+    }
+
+    const std::string key = name;
+    JS_FreeCString (ctx, name);
+
+    if (!container->getEngine ().takeShortcut ()) {
+	return JS_ThrowTypeError (ctx, "a click can open one user shortcut, from its own event");
+    }
+
+    const auto& properties = container->getScene ().getScene ().project.properties;
+    const auto property = properties.find (key);
+    const auto* user = property != properties.end ()
+	? dynamic_cast<const PropertyUserShortcut*> (property->second.get ())
+	: nullptr;
+
+    if (user == nullptr || !user->getShortcut ().has_value ()) {
+	return JS_FALSE;
+    }
+
+    return JS_NewBool (ctx, openShortcut (*user->getShortcut ()));
+}
+
+namespace {
+EngineObject* engineOf (JSValueConst value) {
+    JSClassID classId;
+    return static_cast<EngineObject*> (JS_GetAnyOpaque (value, &classId));
+}
+} // namespace
+
 JSValue engine_get_frametime (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    const float delta = g_Time - g_TimeLast;
-    return JS_NewFloat64 (ctx, delta > 0.0f ? delta : 1.0f / 60.0f);
+    const auto* engine = engineOf (this_val);
+    if (engine == nullptr) {
+	return JS_UNDEFINED;
+    }
+    // Scripts divide by it, also when they start and no time has passed
+    const double delta = engine->getScene ().getDeltaTime ();
+    return JS_NewFloat64 (ctx, delta > 0.0 ? delta : 1.0 / 60.0);
 }
 
 JSValue engine_get_runtime (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
@@ -34,59 +129,23 @@ JSValue engine_get_runtime (JSContext* ctx, JSValueConst this_val, int argc, JSV
 }
 
 JSValue engine_get_screenresolution (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    // canvas dims: the space script-visible coordinates live in (the 3D-camera
-    // script only uses this for mouse sensitivity scaling and must not throw)
-    JSClassID classId;
-    auto* container = static_cast<EngineObject*> (JS_GetAnyOpaque (this_val, &classId));
-    if (container == nullptr) {
+    const auto* engine = engineOf (this_val);
+    if (engine == nullptr) {
 	return JS_UNDEFINED;
     }
-    JSValue out = JS_NewObject (ctx);
-    JS_SetPropertyStr (ctx, out, "x", JS_NewFloat64 (ctx, container->getScene ().getWidth ()));
-    JS_SetPropertyStr (ctx, out, "y", JS_NewFloat64 (ctx, container->getScene ().getHeight ()));
-    return out;
+    return engine->getEngine ().makeVector (glm::vec4 (engine->getScene ().getScreenSize (), 0.0f, 0.0f), 2);
 }
 
 JSValue engine_get_canvassize (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    JSClassID classId;
-    auto* container = static_cast<EngineObject*> (JS_GetAnyOpaque (this_val, &classId));
-
-    if (container == nullptr || !container->getScene ().getCamera ().isOrthogonal ()) {
+    const auto* engine = engineOf (this_val);
+    if (engine == nullptr) {
 	return JS_UNDEFINED;
     }
-
-    JSValue out = JS_NewObject (ctx);
-    JS_SetPropertyStr (ctx, out, "x", JS_NewFloat64 (ctx, container->getScene ().getWidth ()));
-    JS_SetPropertyStr (ctx, out, "y", JS_NewFloat64 (ctx, container->getScene ().getHeight ()));
-    return out;
-}
-
-/** Where the wallpaper runs: magic is the answer, as it is the same for every one of ours */
-JSValue engine_runs_as (JSContext* ctx, JSValueConst, int, JSValueConst*, const int magic) {
-    return JS_NewBool (ctx, magic != 0);
-}
-
-JSValue engine_is_portrait (JSContext* ctx, JSValueConst this_val, int, JSValueConst*, const int magic) {
-    JSClassID classId;
-    const auto* container = static_cast<EngineObject*> (JS_GetAnyOpaque (this_val, &classId));
-
-    if (container == nullptr) {
-	return JS_UNDEFINED;
-    }
-
-    const auto& output = container->getScene ().getContext ().getOutput ();
-    return JS_NewBool (ctx, (output.getFullHeight () > output.getFullWidth ()) == (magic != 0));
-}
-
-JSValue engine_get_user_properties (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    JSClassID classId;
-    const auto* container = static_cast<EngineObject*> (JS_GetAnyOpaque (this_val, &classId));
-
-    if (container == nullptr) {
-	return JS_UNDEFINED;
-    }
-
-    return container->getEngine ().buildUserPropertiesObject (container->getScene ().getScene ().project.properties);
+    // A 3D scene has no canvas
+    const auto& scene = engine->getScene ();
+    const glm::vec2 size
+	= scene.getCamera ().isOrthogonal () ? glm::vec2 (scene.getWidth (), scene.getHeight ()) : glm::vec2 (0.0f);
+    return engine->getEngine ().makeVector (glm::vec4 (size, 0.0f, 0.0f), 2);
 }
 
 JSValue engine_get_daytime (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
@@ -235,11 +294,6 @@ EngineObject::EngineObject (ScriptEngine& engine, Render::Wallpapers::CScene& sc
 	JS_NewCFunction (this->m_engine.getContext (), engine_get_daytime, "get", 0),
 	JS_NewCFunction (this->m_engine.getContext (), engine_set_value, "set", 1), JS_PROP_ENUMERABLE
     );
-    JS_DefinePropertyGetSet (
-	this->m_engine.getContext (), this->m_instance, JS_NewAtom (this->m_engine.getContext (), "userProperties"),
-	JS_NewCFunction (this->m_engine.getContext (), engine_get_user_properties, "get", 0),
-	JS_NewCFunction (this->m_engine.getContext (), engine_set_value, "set", 1), JS_PROP_ENUMERABLE
-    );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "AUDIO_RESOLUTION_16",
 	JS_NewInt32 (this->m_engine.getContext (), 16), JS_PROP_ENUMERABLE
@@ -281,21 +335,7 @@ EngineObject::EngineObject (ScriptEngine& engine, Render::Wallpapers::CScene& sc
 	JS_NewCFunction (this->m_engine.getContext (), engine_open_user_shortcut, "openUserShortcut", 0),
 	JS_PROP_ENUMERABLE
     );
-    const auto question = [this] (const char* name, JSCFunctionMagic* function, const int magic) {
-	JS_DefinePropertyValueStr (
-	    this->m_engine.getContext (), this->m_instance, name,
-	    JS_NewCFunctionMagic (this->m_engine.getContext (), function, name, 0, JS_CFUNC_generic_magic, magic),
-	    JS_PROP_ENUMERABLE
-	);
-    };
-    question ("isWallpaper", engine_runs_as, 1);
-    question ("isDesktopDevice", engine_runs_as, 1);
-    question ("isScreensaver", engine_runs_as, 0);
-    question ("isMobileDevice", engine_runs_as, 0);
-    question ("isRunningInEditor", engine_runs_as, 0);
-    question ("isPortrait", engine_is_portrait, 1);
-    question ("isLandscape", engine_is_portrait, 0);
-    // TODO: ADD THE REST OF THE DEFINITION!
+    // scene-api.js adds the rest
 }
 
 EngineObject::~EngineObject () {

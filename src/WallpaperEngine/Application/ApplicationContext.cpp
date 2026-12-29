@@ -436,6 +436,14 @@ void ApplicationContext::loadSettingsFromArgv () {
 
     auto& engineGroup = program.add_group ("Engine settings");
 
+    engineGroup.add_argument ("--lighting-quality")
+	.help ("Shadows, ambient occlusion and lit air in 3D scenes: low, medium, high or ultra")
+	.default_value (std::string ("medium"))
+	.choices ("low", "medium", "high", "ultra")
+	.action ([this] (const std::string& value) -> std::string {
+	    return this->settings.render.quality.lighting = value;
+	});
+
     engineGroup.add_argument ("--resclamp")
 	.help ("Scene size cap, a multiple of the largest screen, up to 4; 0 is no cap")
 	.action ([&flags] (const std::string& text) -> void {

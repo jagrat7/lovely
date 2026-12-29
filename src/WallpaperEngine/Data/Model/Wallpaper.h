@@ -88,13 +88,13 @@ struct SceneData {
 	    UserSettingUniquePtr threshold;
 	    /** Bloom's tint color (g_BloomTint in the downsample shaders) */
 	    UserSettingUniquePtr tint;
-	    bool hdr;
+	    UserSettingUniquePtr hdr;
 	    /** bloomhdr* knobs (defaults = the editor's untouched values) */
-	    int hdrIterations;
-	    float hdrScatter;
-	    float hdrFeather;
+	    UserSettingUniquePtr hdrIterations;
+	    UserSettingUniquePtr hdrScatter;
+	    UserSettingUniquePtr hdrFeather;
 	    UserSettingUniquePtr hdrStrength;
-	    float hdrThreshold;
+	    UserSettingUniquePtr hdrThreshold;
 	} bloom;
 	/**
 	 * Parallax effect configuration
@@ -120,9 +120,11 @@ struct SceneData {
 	 * Position configuration
 	 */
 	struct {
-	    glm::vec3 center;
-	    glm::vec3 eye;
-	    glm::vec3 up;
+	    UserSettingUniquePtr center;
+	    UserSettingUniquePtr eye;
+	    UserSettingUniquePtr up;
+	    /** The paths older 3D scenes list beside the view, which the camera plays with no camera layer */
+	    std::vector<CameraPath> paths;
 	} configuration;
 
 	/**
@@ -145,6 +147,19 @@ struct SceneData {
     } camera;
 
     bool transparentSorting = false;
+    /** Draws layers by their sortorder instead of their place in the scene */
+    bool customSortOrder = false;
+    /** Clocks that animations anywhere in the scene share, by their ids */
+    std::map<int, AnimationTimeline> globalAnimations;
+
+    /** What pulls on the ropes of puppets and models */
+    struct {
+	UserSettingUniquePtr gravityDirection;
+	UserSettingUniquePtr gravityStrength;
+	UserSettingUniquePtr windEnabled;
+	UserSettingUniquePtr windDirection;
+	UserSettingUniquePtr windStrength;
+    } physics;
 
     ObjectList objects;
 };

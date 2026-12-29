@@ -6,36 +6,34 @@
 
 using namespace WallpaperEngine::Scripting;
 
-JSValue get_cursor_world_position (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+namespace {
+const InputObject* inputOf (JSValueConst value) {
     JSClassID classId;
-    auto* input = static_cast<InputObject*> (JS_GetAnyOpaque (this_val, &classId));
+    return static_cast<const InputObject*> (JS_GetAnyOpaque (value, &classId));
+}
+} // namespace
+
+JSValue get_cursor_world_position (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    const auto* input = inputOf (this_val);
     if (input == nullptr) {
 	return JS_UNDEFINED;
     }
-
-    // TODO: PROPERLY IMPLEMENT THIS
-    return input->getScene ().getScriptEngine ().getAdapters ().vec3->instantiate ();
+    const auto& scene = input->getScene ();
+    return scene.getScriptEngine ().makeVector (glm::vec4 (scene.getCursorScenePosition (), 0.0f), 3);
 }
 
 JSValue get_cursor_screen_position (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    JSClassID classId;
-    auto* input = static_cast<InputObject*> (JS_GetAnyOpaque (this_val, &classId));
+    const auto* input = inputOf (this_val);
     if (input == nullptr) {
 	return JS_UNDEFINED;
     }
-    auto position = input->getScene ().getMousePositionNormalized ();
-
-    JSValue result = input->getScene ().getScriptEngine ().getAdapters ().vec2->instantiate ();
-
-    JS_SetPropertyStr (ctx, result, "x", JS_NewFloat64 (ctx, position->x));
-    JS_SetPropertyStr (ctx, result, "y", JS_NewFloat64 (ctx, position->y));
-
-    return result;
+    const auto& scene = input->getScene ();
+    return scene.getScriptEngine ().makeVector (glm::vec4 (scene.getCursorScreenPosition (), 0.0f, 0.0f), 2);
 }
 
 JSValue get_cursor_left_down (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    // TODO: IMPLEMENT THIS
-    return JS_NewBool (ctx, false);
+    const auto* input = inputOf (this_val);
+    return JS_NewBool (ctx, input != nullptr && input->getScene ().isCursorDown ());
 }
 
 JSValue input_set_value (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {

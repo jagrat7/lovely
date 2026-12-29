@@ -45,6 +45,14 @@ and documentation.
   effect conditions, functions and animated constants are evaluated; and the
   shader translation keeps names and formats Wallpaper Engine's HLSL relies on.
   Captions and particles are placed from the canvas size, not the zoomed view.
+- **What Wallpaper Engine 2.9 added.** Layers that follow or bend along a path, particles
+  along one, state machines and blends on 3D models, camera layers with their own paths,
+  and the material blend modes. A 3D scene has soft shadows, fog, light in the air and
+  sprites.
+- **The scene API of Wallpaper Engine 2.9.74** for scripts: making, moving and removing
+  layers, their timelines and animation layers, effect values, cameras and `engine.animate`.
+- **A user's own files.** Pictures, videos and folders picked in a wallpaper's settings, and
+  shortcuts a click opens. A page can read only what was picked.
 - **Puppets.** Bones are resolved by name, model files are parsed with bounds
   checks so every animation clip loads, and animation layers blend as authored:
   additive and override layers, with their weights.

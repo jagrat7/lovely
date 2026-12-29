@@ -410,7 +410,7 @@ the engine entirely.) Anchors in section 2.6.
 | `src/WallpaperEngine/Render/Objects/` | renderables; **new**: CModel, CLight, PuppetModel |
 | `src/WallpaperEngine/Render/Shaders/` | GLSL assembly incl. the generated LightingV1 module |
 | `src/WallpaperEngine/Data/` | parsers, models, BinaryReader/MemoryStream; **new**: AnimationTimeline, Sha256 |
-| `src/WallpaperEngine/Scripting/` | QuickJS engine, modules, builtins.js; **new**: LocalStorageObject, VectorModule |
+| `src/WallpaperEngine/Scripting/` | QuickJS engine; **new**: SceneBridge and resources/ (the script API in JavaScript), LocalStorageObject |
 | `src/WallpaperEngine/Audio/`, `Input/`, `VideoPlayback/` | drivers; **new**: NullAudioDriver, PointerMoveGate |
 | `src/WallpaperEngine/PlaybackLibraries.cpp` | **new** - opens `lwe-video.so` (mpv), `lwe-sound.so` and `lwe-picture.so` (FFmpeg) when a wallpaper first needs one, so other wallpapers don't hold their 200 libraries in memory. Only the picture library is closed again, once the picture is drawn |
 | `src/WallpaperEngine/Logging/` | logging base (`Log.h`/`.cpp`); **new**: InstrumentRegistry (runtime-toggleable log gates) |

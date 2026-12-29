@@ -20,6 +20,14 @@ CLight::CLight (Wallpapers::CScene& scene, const Light& light) :
     this->registerProperty ("visible", *light.groupVisible->value);
     this->registerProperty ("color", *light.color->value);
     this->registerProperty ("intensity", *light.intensity->value);
+    this->registerProperty ("radius", *light.radius->value);
+    this->registerProperty ("exponent", *light.exponent->value);
+    this->registerProperty ("innercone", *light.innercone->value);
+    this->registerProperty ("outercone", *light.outercone->value);
+    this->registerProperty ("density", *light.density->value);
+    this->registerProperty ("volumetricsscattering", *light.volumetricsScattering->value);
+    this->registerProperty ("volumetricsexponent", *light.volumetricsExponent->value);
+    this->registerProperty ("distance", *light.volumetricsDistance->value);
 }
 
 void CLight::render () { }
@@ -143,9 +151,11 @@ glm::mat4 CLight::calculateDirectionalShadowViewProjection (
     return lightProjection * lightView;
 }
 
-std::array<glm::mat4, 6> CLight::calculatePointShadowViewProjections (const glm::vec3& origin, const float radius) {
+std::array<glm::mat4, 6> CLight::calculatePointShadowViewProjections (
+    const glm::vec3& origin, const float radius, const float sourceSize
+) {
     const float farPlane = std::max (std::abs (radius), 1.01f);
-    const float nearPlane = std::clamp (farPlane * 0.001f, 0.01f, farPlane * 0.1f);
+    const float nearPlane = std::clamp (std::max (sourceSize, farPlane * 0.001f), 0.01f, farPlane * 0.5f);
     const glm::mat4 projection = glm::perspective (glm::half_pi<float> (), 1.0f, nearPlane, farPlane);
 
     // This is the face order hard-coded by CalculateProjectedCoordsPoint:

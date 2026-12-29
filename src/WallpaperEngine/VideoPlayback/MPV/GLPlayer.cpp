@@ -167,17 +167,22 @@ void GLPlayer::setSpeed (const double speed) {
 
 void GLPlayer::setPaused () {
     this->m_paused = true;
-
-    if (this->m_handle) {
-	mpv_set_property_string (this->m_handle, "pause", "yes");
-    }
+    this->applyPause ();
 }
 
 void GLPlayer::clearPaused () {
     this->m_paused = false;
+    this->applyPause ();
+}
 
-    if (this->m_handle) {
-	mpv_set_property_string (this->m_handle, "pause", "no");
+void GLPlayer::setHeld (const bool held) {
+    this->m_held = held;
+    this->applyPause ();
+}
+
+void GLPlayer::applyPause () const {
+    if (this->m_handle != nullptr) {
+	mpv_set_property_string (this->m_handle, "pause", this->m_paused || this->m_held ? "yes" : "no");
     }
 }
 
@@ -261,6 +266,15 @@ void GLPlayer::render () const {
 	}
 
 	this->m_opened = true;
+	if (this->m_aspect.has_value () && width > 0 && height > 0) {
+	    const auto own = static_cast<float> (width) / static_cast<float> (height);
+	    if (own > *this->m_aspect) {
+		width = std::max<int64_t> (1, std::lround (height * *this->m_aspect));
+	    } else {
+		height = std::max<int64_t> (1, std::lround (width / *this->m_aspect));
+	    }
+	}
+
 	this->m_width = width;
 	this->m_height = height;
     }
@@ -366,6 +380,54 @@ void GLPlayer::prepareGL () {
     glClearColor (previousClearColor[0], previousClearColor[1], previousClearColor[2], previousClearColor[3]);
 }
 
+namespace {
+double readNumber (mpv_handle* handle, const char* name) {
+    double value = 0.0;
+    return handle != nullptr && mpv_get_property (handle, name, MPV_FORMAT_DOUBLE, &value) >= 0 ? value : 0.0;
+}
+bool atEnd (mpv_handle* handle) {
+    int reached = 0;
+    return handle != nullptr && mpv_get_property (handle, "eof-reached", MPV_FORMAT_FLAG, &reached) >= 0 && reached;
+}
+} // namespace
+
+void GLPlayer::setLoop (const bool loop) {
+    this->m_loop = loop;
+    if (this->m_handle != nullptr) {
+	mpv_set_property_string (this->m_handle, "loop", loop ? "inf" : "no");
+    }
+}
+
+double GLPlayer::getDuration () const { return readNumber (this->m_handle, "duration"); }
+
+double GLPlayer::getTime () const { return readNumber (this->m_handle, "time-pos"); }
+
+void GLPlayer::setTime (const double seconds) {
+    if (this->m_handle == nullptr) {
+	return;
+    }
+    const std::string target = std::to_string (std::max (0.0, seconds));
+    const char* command[] = { "seek", target.c_str (), "absolute+exact", nullptr };
+    mpv_command_async (this->m_handle, 0, command);
+    this->m_lastTime = 0.0;
+    this->m_wasAtEnd = false;
+}
+
+bool GLPlayer::isPlaying () const {
+    return this->m_handle != nullptr && !this->m_paused && !this->m_held && !atEnd (this->m_handle);
+}
+
+bool GLPlayer::takeEnded () {
+    const double now = this->getTime ();
+    const bool end = atEnd (this->m_handle);
+    // A loop starts over without saying so: near the end before, and near the start now
+    const bool wrapped = this->m_loop && now<this->m_lastTime&& this->m_lastTime> this->getDuration () * 0.5;
+    const bool ended = wrapped || (end && !this->m_wasAtEnd);
+    this->m_lastTime = now;
+    this->m_wasAtEnd = end;
+    return ended;
+}
+
 void GLPlayer::init () {
     this->m_handle = mpv_create ();
 
@@ -389,6 +451,9 @@ void GLPlayer::init () {
     mpv_set_option_string (this->m_handle, "profile", "fast");
     // by default frames come 50 ms early, for render to wait out; it doesn't
     mpv_set_option_string (this->m_handle, "video-timing-offset", "0");
+    if (this->m_aspect.has_value ()) {
+	mpv_set_option_string (this->m_handle, "panscan", "1.0");
+    }
     mpv_set_option_string (this->m_handle, "untimed", this->m_untimed ? "yes" : "no");
     // looping local files need no deep read-ahead; the default ~200MB demuxer cache
     // is pure RAM cost and heap churn here. Override with LWE_MPV_DEMUX_MB.
@@ -475,7 +540,10 @@ void GLPlayer::init () {
     const char* efMode = getenv ("LWE_MPV_EXTRA_FRAMES");
     const char* spareFrames = efMode && *efMode ? efMode : nvdec ? "1" : "2";
     mpv_set_property_string (this->m_handle, "hwdec-extra-frames", spareFrames);
-    mpv_set_property_string (this->m_handle, "loop", "inf");
+    // Kept open at its end, so a video that doesn't loop holds its last frame
+    mpv_set_property_string (this->m_handle, "keep-open", "yes");
+    mpv_set_property_string (this->m_handle, "keep-open-pause", "no");
+    mpv_set_property_string (this->m_handle, "loop", this->m_loop ? "inf" : "no");
     mpv_set_property (this->m_handle, "volume", MPV_FORMAT_DOUBLE, &this->m_volume);
     // playback rate set before init (a set-speed may have landed pre-creation)
     mpv_set_property (this->m_handle, "speed", MPV_FORMAT_DOUBLE, &this->m_speed);
@@ -494,8 +562,10 @@ void GLPlayer::init () {
     // mute the video if required
     mpv_set_property_string (this->m_handle, "mute", this->m_muted ? "yes" : "no");
     // ensure play/pause status is respected too
-    mpv_set_property_string (this->m_handle, "pause", this->m_paused ? "yes" : "no");
+    this->applyPause ();
 }
+
+void GLPlayer::setAspect (const float aspect) { this->m_aspect = aspect; }
 
 void GLPlayer::setSource (const std::filesystem::path& file) {
     this->m_file = file;

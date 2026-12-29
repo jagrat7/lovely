@@ -196,7 +196,6 @@ const std::vector<Row>& table () {
 	  "LWE_CROPOFF",
 	  "off | normal | reverse",
 	  { { "off", std::nullopt }, { "normal", "1" }, { "reverse", "2" } } },
-	{ "cursorscripts", "LWE_CURSORDBG", "on | off", { { "on", "1" }, { "off", std::nullopt } } },
 	{ "surfacesizes", "LWE_EGLDEBUG", "on | off", { { "on", "1" }, { "off", std::nullopt } } },
 	{ "sceneimage", "LWE_FBDUMP", "a path | off", { { "off", std::nullopt } }, Rule::Text },
 	{ "sceneimageframe",
@@ -290,7 +289,6 @@ const std::vector<Row>& table () {
 	{ "buffersharingstats", "LWE_POOL_HWM", "on | off", { { "on", "1" }, { "off", std::nullopt } } },
 	{ "screentrace", "LWE_PRESENTTRACE", "on | off", { { "on", "1" }, { "off", std::nullopt } } },
 	{ "ropetrailprobe", "LWE_ROPETRAILPROBE", "on | off", { { "on", "1" }, { "off", std::nullopt } } },
-	{ "scriptregistration", "LWE_SCRIPTDBG", "on | off", { { "on", "1" }, { "off", std::nullopt } } },
 	{ "shaderdump", "LWE_SHADERDUMP", "on | off", { { "on", "1" }, { "off", std::nullopt } } },
 	{ "shadersource", "LWE_SHADERDUMP_MATCH", "text | off", { { "off", std::nullopt } }, Rule::Text },
 	{ "shapes", "LWE_SHAPES", "on | off", { { "on", std::nullopt }, { "off", "0" } } },
@@ -396,8 +394,6 @@ Each name is an alias; the engine's own variable still works.
                                             is built and for its first three frames.
   cropoffset <off|normal|reverse>           Shifts image layers (except puppet-animated ones) by
                                             their authored crop offset, a layout experiment.
-  cursorscripts <on|off>                    Logs which scripts listen for cursor events and the
-                                            clickable areas of image layers.
   surfacesizes <on|off>                     Logs drawing-surface sizes against screen sizes for the
                                             first four frames (Wayland).
   sceneimage <a path|off>                   Saves the drawn scene as a PPM image at frame 3 and
@@ -498,7 +494,6 @@ Each name is an alias; the engine's own variable still works.
                                             window for the first frames sent to each screen.
   ropetrailprobe <on|off>                   Logs rope-trail particle geometry: strip and point
                                             counts, longest segment and head position.
-  scriptregistration <on|off>               Logs which wallpaper scripts are registered or skipped.
   shaderdump <on|off>                       When a fragment shader fails to compile, logs its full
                                             source with line numbers.
   shadersource <text|off>                   Saves the final source of every shader whose file name

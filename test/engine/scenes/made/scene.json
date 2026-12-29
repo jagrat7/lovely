@@ -1,0 +1,103 @@
+{
+  "camera": {
+    "center": "0 0 -1",
+    "eye": "0 0 0",
+    "up": "0 1 0"
+  },
+  "general": {
+    "clearcolor": "0.1 0.1 0.2",
+    "orthogonalprojection": {
+      "width": 320,
+      "height": 180
+    }
+  },
+  "objects": [
+    {
+      "id": 10,
+      "name": "road",
+      "origin": "60 40 0",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "visible": true,
+      "path": {
+        "closed": false,
+        "points": [
+          {
+            "id": 1,
+            "mode": 3,
+            "position": "0 0 0"
+          },
+          {
+            "id": 2,
+            "mode": 3,
+            "position": "100 100 0"
+          },
+          {
+            "id": 3,
+            "mode": 3,
+            "position": "200 0 0"
+          }
+        ]
+      }
+    },
+    {
+      "id": 1,
+      "name": "halfway up",
+      "image": "models/checker.json",
+      "origin": "0 0 0",
+      "size": "24 24",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 0.8 0.2",
+      "alpha": 1,
+      "visible": true,
+      "pathfollow": true,
+      "pathsource": 10,
+      "pathprogress": 0.25,
+      "pathalign": true
+    },
+    {
+      "id": 2,
+      "name": "at the top",
+      "image": "models/checker.json",
+      "origin": "0 0 0",
+      "size": "24 24",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 0.4 0.2",
+      "alpha": 1,
+      "visible": true,
+      "pathfollow": true,
+      "pathsource": 10,
+      "pathprogress": 0.5,
+      "pathalign": false
+    },
+    {
+      "id": 3,
+      "name": "to be removed",
+      "image": "models/checker.json",
+      "origin": "160 90 0",
+      "size": "300 160",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 0 0",
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 4,
+      "name": "maker",
+      "image": "models/checker.json",
+      "origin": "40 150 0",
+      "size": "20 20",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": {
+        "value": "0.3 1 0.6",
+        "script": "'use strict';\nexport function init(value) {\n\tthisScene.destroyLayer('to be removed');\n\tconst made = thisScene.createLayer({ image: 'models/checker.json', origin: '30 0 0', size: '20 20', color: '0.4 0.6 1', visible: true });\n\tmade.setParent(thisLayer);\n\tmade.scale = new Vec3(2, 1, 1);\n\treturn thisLayer.getChildren().length === 1 && thisScene.getLayer('road').getParent() === null ? value : new Vec3(1, 0, 0);\n}\n"
+      },
+      "alpha": 1,
+      "visible": true
+    }
+  ]
+}

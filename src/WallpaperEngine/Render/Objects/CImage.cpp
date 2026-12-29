@@ -1,4 +1,5 @@
 #include "CImage.h"
+#include "CPath.h"
 #include "Effects/EngineUniforms.h"
 
 #include "WallpaperEngine/Render/CTexture.h"
@@ -93,23 +94,22 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     this->registerProperty ("color", *image.color->value);
     this->registerProperty ("parallaxDepth", *image.parallaxDepth->value);
 
-    // Pass overrides own the DynamicValues bound to shader uniforms. Each pass
-    // may have its own script even when several passes use the same uniform.
+    this->registerProperty ("alignment", *image.alignment->value);
+
+    // A script or the user can show or hide any effect
     for (const auto& effect : image.effects) {
-	if (effect->visible->value->getScriptSource ()) {
-	    this->registerProperty ("effect_" + std::to_string (effect->id) + "_visible", *effect->visible->value);
-	    m_effectVisibility.emplace_back (effect->visible->value.get (), effect->visible->value->getBool ());
-	}
-	for (size_t index = 0; index < effect->passOverrides.size (); ++index) {
-	    const auto& pass = effect->passOverrides[index];
-	    for (const auto& [name, setting] : pass->constants) {
-		if (setting->value->getScriptSource ().has_value ()) {
-		    this->registerProperty (
-			"effect_" + std::to_string (effect->id) + "_" + std::to_string (index) + "_" + name,
-			*setting->value
-		    );
-		}
-	    }
+	m_effectVisibility.emplace_back (effect->visible->value.get (), effect->visible->value->getBool ());
+    }
+    // A text's layer has no model file. The text registers its settings itself, for scripts on them to be its own
+    const bool ofText = image.model->filename.empty ();
+    if (!ofText) {
+	this->registerEffects (image);
+    }
+
+    if (const auto& bend = image.pathDeform) {
+	m_effectVisibility.emplace_back (bend->enabled->value.get (), bend->enabled->value->getBool ());
+	if (!ofText) {
+	    this->registerPathDeform (*bend);
 	}
     }
 
@@ -192,18 +192,18 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     this->m_pos.z = origin.x + (scaledSize.x / 2);
     this->m_pos.y = origin.y - (scaledSize.y / 2);
 
-    if (this->getImage ().alignment.find ("top") != std::string::npos) {
+    if (this->getImage ().alignment->value->getString ().find ("top") != std::string::npos) {
 	this->m_pos.y -= scaledSize.y / 2;
 	this->m_pos.w -= scaledSize.y / 2;
-    } else if (this->getImage ().alignment.find ("bottom") != std::string::npos) {
+    } else if (this->getImage ().alignment->value->getString ().find ("bottom") != std::string::npos) {
 	this->m_pos.y += scaledSize.y / 2;
 	this->m_pos.w += scaledSize.y / 2;
     }
 
-    if (this->getImage ().alignment.find ("left") != std::string::npos) {
+    if (this->getImage ().alignment->value->getString ().find ("left") != std::string::npos) {
 	this->m_pos.x += scaledSize.x / 2;
 	this->m_pos.z += scaledSize.x / 2;
-    } else if (this->getImage ().alignment.find ("right") != std::string::npos) {
+    } else if (this->getImage ().alignment->value->getString ().find ("right") != std::string::npos) {
 	this->m_pos.x -= scaledSize.x / 2;
 	this->m_pos.z -= scaledSize.x / 2;
     }
@@ -389,6 +389,8 @@ void CImage::setResting (const bool resting) {
 
 CImage::~CImage () {
     this->setResting (true);
+    this->getScene ().releaseComposites (this->m_mainFBO, this->m_subFBO);
+    this->getScene ().remove (this->m_compositionFBO);
 
     // delete passes first as they depend on the image's data
     for (auto* pass : this->m_passes) {
@@ -459,20 +461,20 @@ bool CImage::loadPuppetMesh (const glm::vec2& size) {
 
 	this->m_puppetIndexCount = static_cast<GLsizei> (model.indices.size ());
 
+	this->m_clips = std::make_unique<ClipPlayer> (model);
 	for (const auto& layer : this->getImage ().animationLayers) {
-	    const auto clipId = static_cast<uint32_t> (layer->animation->value->getInt ());
-	    const auto* clip = model.findClip (clipId);
-	    if (clip == nullptr) {
-		sLog.out ("Puppet ", *this->getImage ().model->puppet, ": no clip with id ", clipId, ", layer ignored");
-		continue;
+	    if (!this->m_clips->add (*layer)) {
+		sLog.out (
+		    "Puppet ", *this->getImage ().model->puppet, ": no clip with id ",
+		    layer->animation->value->getInt (), ", layer ignored"
+		);
 	    }
-	    this->m_puppetLayers.push_back (PuppetLayerBinding { .clip = clip, .layer = layer.get () });
 	}
 
 	sLog.out (
 	    "Loaded puppet ", *this->getImage ().model->puppet, " vertices=", vertexCount,
 	    " indices=", this->m_puppetIndexCount, " bones=", model.bones.size (), " clips=", model.clips.size (),
-	    " layers=", this->m_puppetLayers.size ()
+	    " layers=", this->m_clips->getLayers ().size ()
 	);
 
 	return true;
@@ -517,28 +519,24 @@ void CImage::uploadPuppetPositions (const std::vector<GLfloat>& raw, const glm::
 
 void CImage::updatePuppetAnimation () {
     if (!this->m_hasPuppetMesh || !this->m_puppetModel.has_value ()
-	|| (!m_puppetModel->simulated && (m_puppetLayers.empty () || !m_puppetModel->hasAnimation ()))) {
+	|| (!m_puppetModel->simulated && m_puppetModel->masks.empty ()
+	    && (m_clips->getLayers ().empty () || !m_puppetModel->hasAnimation ()))) {
+	return;
+    }
+    // One that only has masks keeps its pose
+    if (!m_puppetModel->simulated && (m_clips->getLayers ().empty () || !m_puppetModel->hasAnimation ())
+	&& !m_puppetSkinnedPositions.empty ()) {
 	return;
     }
 
     this->m_puppetActiveScratch.clear ();
-    for (const auto& binding : this->m_puppetLayers) {
-	if (!binding.layer->visible->value->getBool ()) {
-	    continue;
+    for (const int ended : this->m_clips->advance (g_Time)) {
+	this->getScene ().getScriptEngine ().notifyEnded (this->getId (), ended);
+	if (const auto* layer = this->m_clips->find (ended); layer != nullptr && layer->once) {
+	    this->m_clips->remove (ended);
 	}
-	this->m_puppetActiveScratch.push_back (
-	    PuppetModel::ActiveLayer {
-		.clip = binding.clip,
-		.rate = binding.layer->rate->value->getFloat (),
-		.blend = binding.layer->blend->value->getFloat (),
-		.additive = binding.layer->additive,
-		.blendIn = binding.layer->blendIn,
-		.blendOut = binding.layer->blendOut,
-		.blendTime = binding.layer->blendTime,
-		.frame = binding.layer->frame->value->getFloat (),
-	    }
-	);
     }
+    this->m_clips->collect (this->m_puppetActiveScratch);
 
     const auto place = this->resolveTransform (this->getImage ());
     auto object = glm::translate (glm::mat4 (1.0f), glm::vec3 (glm::vec2 (place.origin), 0.0f));
@@ -546,9 +544,14 @@ void CImage::updatePuppetAnimation () {
     object = glm::scale (object, glm::vec3 (glm::vec2 (place.scale), 1.0f));
     this->m_puppetModel->evaluateSkinning (
 	this->m_puppetActiveScratch, static_cast<double> (g_Time), this->m_puppetSkinMatrices,
-	m_puppetModel->simulated ? &m_simulation : nullptr, object
+	m_puppetModel->simulated ? &m_simulation : nullptr, object, this->getScene ().getWeather ()
     );
-    this->m_puppetModel->skinPositions (this->m_puppetSkinMatrices, this->m_puppetSkinnedPositions);
+    this->m_puppetModel->evaluateSurface (
+	this->m_puppetActiveScratch, static_cast<double> (g_Time), this->m_puppetSurface
+    );
+    this->m_puppetModel->skinPositions (
+	this->m_puppetSkinMatrices, this->m_puppetSkinnedPositions, &this->m_puppetSurface, &this->m_puppetAlphas
+    );
 
     this->m_puppetSkinnedFlat.resize (this->m_puppetSkinnedPositions.size () * 3);
     for (size_t i = 0; i < this->m_puppetSkinnedPositions.size (); i++) {
@@ -558,6 +561,19 @@ void CImage::updatePuppetAnimation () {
     }
 
     this->uploadPuppetPositions (this->m_puppetSkinnedFlat, this->m_size);
+}
+
+std::optional<glm::mat4> CImage::attachment (const std::string& name) const {
+    if (!m_puppetModel) {
+	return std::nullopt;
+    }
+    const auto found = std::ranges::find (m_puppetModel->attachments, name, &PuppetModel::Attachment::name);
+    if (found == m_puppetModel->attachments.end ()) {
+	return std::nullopt;
+    }
+    const auto rest = glm::inverse (m_puppetModel->bones[found->bone].bindWorldInverse);
+    const bool moved = m_puppetSkinMatrices.size () == m_puppetModel->bones.size ();
+    return (moved ? m_puppetSkinMatrices[found->bone] * rest : rest) * found->matrix;
 }
 
 void CImage::setupPuppetGeometryCallback (Effects::CPass* pass) const {
@@ -591,7 +607,7 @@ void CImage::setupPuppetGeometryCallback (Effects::CPass* pass) const {
 		);
 	    }
 	    glBindBuffer (GL_ELEMENT_ARRAY_BUFFER, this->m_puppetIndices);
-	    glDrawElements (GL_TRIANGLES, this->m_puppetIndexCount, GL_UNSIGNED_SHORT, nullptr);
+	    PuppetCanvas::drawParts (*this->m_puppetModel, this->m_puppetSurface);
 	},
 	[pass] () {
 	    const GLint position = glGetAttribLocation (pass->getProgramID (), "a_Position");
@@ -833,8 +849,12 @@ void CImage::setup () {
 	}
     }
 
+    m_strip = !m_hasPuppetMesh && !m_passes.empty () && this->bendsAlong (m_image) != nullptr
+	? std::make_unique<PathStrip> ()
+	: nullptr;
+
     // extra render pass if there's any blending to be done
-    if (!debug.baseOnly && this->m_image.colorBlendMode->value->getInt () > 0) {
+    if (!debug.baseOnly && m_strip == nullptr && this->m_image.colorBlendMode->value->getInt () > 0) {
 	this->m_materials.colorBlending.material
 	    = MaterialParser::load (this->getScene ().getScene ().project, "materials/util/effectpassthrough.json");
 	this->m_materials.colorBlending.override = std::make_unique<ImageEffectPassOverride> (ImageEffectPassOverride {
@@ -867,13 +887,42 @@ void CImage::setup () {
 	));
     }
 
+    // parts of a puppet that fade or are clipped change the picture between the first pass and the next
+    if (this->m_hasPuppetMesh && (this->m_puppetModel->hasSurface () || !this->m_puppetModel->masks.empty ())) {
+	if (this->m_passes.size () == 1) {
+	    this->m_materials.compatibilityMaterials.emplace_back (
+		MaterialParser::load (this->getScene ().getScene ().project, "materials/util/effectpassthrough.json")
+	    );
+	    this->m_passes.push_back (new CPass (
+		*this, std::make_shared<FBOProvider> (this),
+		**this->m_materials.compatibilityMaterials.back ()->passes.begin (), std::nullopt, std::nullopt,
+		std::nullopt
+	    ));
+	}
+	if (!this->m_puppetCanvas) {
+	    this->m_puppetCanvas
+		= std::make_unique<PuppetCanvas> (*this->m_puppetModel, [this] (const std::string& name) {
+		      return this->getScene ().getContext ().resolveTexture (this->getScene ().getScene ().project, name);
+		  });
+	}
+    }
+
+    if (m_strip != nullptr) {
+	m_stripBlending = m_passes.front ()->getBlendingMode ();
+	m_passes.front ()->setBlendingMode (BlendingMode_Normal);
+    }
     // if there's more than one pass the blendmode has to be moved from the beginning to the end
-    if (this->m_passes.size () > 1) {
+    else if (this->m_passes.size () > 1) {
 	const auto first = this->m_passes.begin ();
 	const auto last = this->m_passes.rbegin ();
 
 	(*last)->setBlendingMode ((*first)->getBlendingMode ());
 	(*first)->setBlendingMode (BlendingMode_Normal);
+	// only the last pass draws into the scene, where a 3D one has something to be behind of
+	if (!this->getScene ().getCamera ().isOrthogonal ()) {
+	    (*last)->setDepthTest ((*first)->getDepthTest ());
+	    (*first)->setDepthTest (DepthtestMode_Disabled);
+	}
     }
 
     if (this->m_isShape && !this->m_passes.empty ()) {
@@ -1007,6 +1056,9 @@ void CImage::setupPasses () {
 	    }
 	}
 
+	if (isFirstPass) {
+	    this->m_puppetPicture = drawTo;
+	}
 	pass->setDestination (drawTo);
 	pass->setInput (asInput);
 	pass->setPreviousInput (inTargetEffectSequence ? effectInput : nullptr);
@@ -1015,6 +1067,13 @@ void CImage::setupPasses () {
 	pass->setModelViewProjectionMatrix (projection);
 	pass->setModelViewProjectionMatrixInverse (inverseProjection);
 	pass->setViewProjectionMatrix (projection);
+	if (pass->isLitPicture ()) {
+	    pass->setViewProjectionMatrix (&this->m_litViewProjection);
+	    pass->setLitMatrices (
+		spacePosition == this->getSceneSpacePosition () ? &this->m_litModelScene : &this->m_litModelLocal,
+		&this->m_litNormal, &this->m_litViewProjection
+	    );
+	}
 	// a pass drawing to an effect FBO places its vertices on the layer through the effect matrices; the pass
 	// drawing the layer already does through its own (0x1401e8030). Only a passthrough fullscreen layer's last pass
 	// draws the screen quad itself; any other layer's last pass is placed, scaled and turned like a normal layer
@@ -1058,10 +1117,11 @@ void CImage::setupPasses () {
 	    effectInput = nullptr;
 	}
     }
+    m_stripInput = m_strip != nullptr ? asInput : nullptr;
 }
 
 bool CImage::shouldRenderFinalPass (bool isLastPass) const {
-    if (!isLastPass || !this->getImage ().visible->value->getBool ()) {
+    if (!isLastPass || m_strip != nullptr || !this->getImage ().visible->value->getBool ()) {
 	return false;
     }
 
@@ -1119,14 +1179,20 @@ void CImage::render () {
     ZoneScopedN ("layer");
     // Pass inputs, ping-pong targets and the final blend all depend on which effects are visible.
     // Passes set up while the layer was hidden never reach the scene, so showing it rebuilds them.
-    bool changed = !m_builtVisible && m_image.visible->value->getBool ();
+    bool changed = std::exchange (m_effectsChanged, false) || (!m_builtVisible && m_image.visible->value->getBool ());
     for (auto& [value, previous] : m_effectVisibility) {
 	if (previous != value->getBool ()) {
 	    previous = value->getBool ();
 	    changed = true;
 	}
     }
+    // The path it bends along may come and go
+    changed
+	|= !m_hasPuppetMesh && !m_passes.empty () && (m_strip != nullptr) != (this->bendsAlong (m_image) != nullptr);
     if (changed) {
+	// The passes hold the pictures and videos the user picked, which would start over
+	const auto kept
+	    = this->getScene ().getContext ().getTextureCache ().userTextures (this->getScene ().getScene ().project);
 	for (auto* pass : m_passes) {
 	    delete pass;
 	}
@@ -1193,18 +1259,75 @@ void CImage::render () {
     for (size_t index = 0; index < this->m_passes.size (); index++) {
 	runSwapsBefore (index);
 
-	if (index + 1 == this->m_passes.size () && imgVisible) {
+	if (index + 1 == this->m_passes.size () && imgVisible && m_strip == nullptr) {
 	    glColorMask (true, true, true, this->getScene ().isRenderingToComposition () ? GL_TRUE : GL_FALSE);
 	}
 
 	this->m_passes[index]->render ();
+	if (index == 0 && this->m_puppetCanvas && this->m_puppetPicture) {
+	    this->m_puppetCanvas->apply (
+		*this->m_puppetPicture, this->m_puppetSkinnedPositions, this->m_puppetAlphas
+	    );
+	}
     }
 
     runSwapsBefore (this->m_passes.size ());
 
+    if (m_strip != nullptr && imgVisible) {
+	this->drawAlongPath ();
+    }
+
 #if !NDEBUG
     glPopDebugGroup ();
 #endif /* DEBUG */
+}
+
+void CImage::drawAlongPath () {
+    const auto* path = this->bendsAlong (m_image);
+    if (path == nullptr || m_stripInput == nullptr) {
+	return;
+    }
+    const auto& bend = *m_image.pathDeform;
+    const auto value = [] (const UserSettingUniquePtr& setting) { return setting->value->getFloat (); };
+    const auto mode = bend.getMode ();
+    const float width = value (bend.width), length = value (bend.length);
+    auto vertices = pathStrip (
+	path->getCurve (),
+	{ .mode = mode == PathDeformMode::Stretch ? PathStripLayout::Mode::Stretch
+	      : mode == PathDeformMode::Reveal    ? PathStripLayout::Mode::Reveal
+						  : PathStripLayout::Mode::FixedLength,
+	  .progress = value (bend.progress),
+	  .width = width > 0.0f ? width : m_size.y,
+	  .length = length > 0.0f ? length : m_size.x,
+	  .stayAtStart = bend.stayAtStart->value->getBool (),
+	  .stayAtEnd = bend.stayAtEnd->value->getBool () }
+    );
+    const glm::vec2 reveal = mode == PathDeformMode::Reveal
+	? pathReveal (value (bend.progress), value (bend.feather), path->getCurve ().getLength ())
+	: glm::vec2 (-1.0f, 0.0f);
+
+    const auto place = this->getTransform ();
+    const auto& scene = this->getScene ();
+    const glm::vec2 half (static_cast<float> (scene.getWidth ()) / 2.0f, static_cast<float> (scene.getHeight ()) / 2.0f);
+    const auto toScene = [&half] (const glm::vec3& world) {
+	return glm::vec3 (world.x - half.x, half.y - world.y, world.z);
+    };
+    for (auto& vertex : vertices) {
+	vertex.position = toScene (place.origin + place.rotation * (vertex.position * place.scale));
+    }
+
+    const glm::mat4 matrix = glm::translate (
+	this->layerProjection (m_image.perspective), glm::vec3 (scene.parallaxOffset (m_image), 0.0f)
+    );
+    const auto target = scene.getActiveRenderTarget ();
+    glBindFramebuffer (GL_FRAMEBUFFER, target->getFramebuffer ());
+    glViewport (0, 0, static_cast<GLsizei> (target->getRealWidth ()), static_cast<GLsizei> (target->getRealHeight ()));
+    glColorMask (true, true, true, scene.isRenderingToComposition ());
+    glDisable (GL_DEPTH_TEST);
+    glDisable (GL_CULL_FACE);
+    glEnable (GL_BLEND);
+    glBlendFunc (GL_SRC_ALPHA, m_stripBlending == BlendingMode_Additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+    m_strip->draw (vertices, matrix, m_stripInput->getTextureID (0), reveal);
 }
 
 const float& CImage::getBrightness () const { return this->m_image.brightness->value->getFloat (); }
@@ -1253,18 +1376,18 @@ void CImage::updateScenePosition (
     this->m_pos.z = origin.x + (scaledSize.x / 2.0f);
     this->m_pos.y = origin.y - (scaledSize.y / 2.0f);
 
-    if (this->getImage ().alignment.find ("top") != std::string::npos) {
+    if (this->getImage ().alignment->value->getString ().find ("top") != std::string::npos) {
 	this->m_pos.y -= scaledSize.y / 2.0f;
 	this->m_pos.w -= scaledSize.y / 2.0f;
-    } else if (this->getImage ().alignment.find ("bottom") != std::string::npos) {
+    } else if (this->getImage ().alignment->value->getString ().find ("bottom") != std::string::npos) {
 	this->m_pos.y += scaledSize.y / 2.0f;
 	this->m_pos.w += scaledSize.y / 2.0f;
     }
 
-    if (this->getImage ().alignment.find ("left") != std::string::npos) {
+    if (this->getImage ().alignment->value->getString ().find ("left") != std::string::npos) {
 	this->m_pos.x += scaledSize.x / 2.0f;
 	this->m_pos.z += scaledSize.x / 2.0f;
-    } else if (this->getImage ().alignment.find ("right") != std::string::npos) {
+    } else if (this->getImage ().alignment->value->getString ().find ("right") != std::string::npos) {
 	this->m_pos.x -= scaledSize.x / 2.0f;
 	this->m_pos.z -= scaledSize.x / 2.0f;
     }
@@ -1359,9 +1482,10 @@ CImage::ResolvedTransform CImage::updateGeometryBuffers () {
     }
 
     this->updateScenePosition (origin, size, scale, sceneWidth, sceneHeight);
-    // perspective:true objects sit at their authored z (e.g. 3D Earth at z=-3000);
+    // perspective:true objects and those of a 3D scene sit at their authored z (e.g. 3D Earth at z=-3000);
     // everything else renders on the z=0 plane
-    this->uploadGeometryBuffers (size, this->getImage ().perspective ? transform.origin.z : 0.0f);
+    const bool inDepth = this->getImage ().perspective || !this->getScene ().getCamera ().isOrthogonal ();
+    this->uploadGeometryBuffers (size, inDepth ? transform.origin.z : 0.0f);
     if (this->m_isShape) {
 	this->applyShapeGeometry (transform);
     }
@@ -1488,6 +1612,10 @@ glm::mat4 CImage::buildScreenViewProjection () const {
     if (!image.perspective && (image.model->fullscreen || image.model->passthrough)) {
 	return this->getScene ().getCamera ().getScreenProjection ();
     }
+    // the bloom layer (its id is -1) is no part of a 3D scene's world
+    if (image.id < 0 && !this->getScene ().getCamera ().isOrthogonal ()) {
+	return this->getScene ().getCamera ().getScreenProjection ();
+    }
     return this->layerProjection (image.perspective);
 }
 
@@ -1544,6 +1672,13 @@ void CImage::updateScreenSpacePosition () {
 	glm::mat4 localToScene = glm::translate (glm::mat4 (1.0f), { this->m_pos.x, this->m_pos.w, z });
 	localToScene = glm::scale (localToScene, { sx, sy, 1.0f });
 	this->m_lweScreenVPComposite = mvp * localToScene;
+
+	const glm::mat4 toWorld = this->getScene ().getCamera ().layerToWorld ();
+	this->m_litModelScene = toWorld * glm::translate (glm::mat4 (1.0f), { lweParX, lweParY, 0.0f }) * rotModel;
+	this->m_litModelLocal = this->m_litModelScene * localToScene;
+	// the layout has y down and Wallpaper Engine's up, so a normal map's green leans the other way in it
+	this->m_litNormal = glm::mat3 (toWorld * rotModel) * glm::mat3 (glm::scale (glm::mat4 (1.0f), { 1.0f, -1.0f, 1.0f }));
+	this->m_litViewProjection = this->buildScreenViewProjection () * glm::inverse (toWorld);
     }
     if (this->getImage ().model->passthrough) {
 	this->m_modelViewProjectionCopy = this->m_modelViewProjectionScreen;
@@ -1614,39 +1749,16 @@ GLuint CImage::getTexCoordCopy () const { return this->m_texcoordCopy; }
 
 GLuint CImage::getTexCoordPass () const { return this->m_texcoordPass; }
 
-std::optional<glm::vec3> CImage::cursorLocalPosition (const glm::vec3& worldPosition) const {
-    if (!this->m_image.visible->value->getBool ()) {
+std::optional<glm::vec3> CImage::cursorLocalPosition (const glm::vec3& position) const {
+    if (!this->m_image.visible->value->getBool () || this->bendsAlong (this->m_image) != nullptr) {
 	return std::nullopt;
     }
-
-    // m_pos = the screen pass's centered-world quad edges (x/z = X extremes, y/w = Y
-    // extremes; see updateScenePosition). Rotation is applied by the pass matrix about
-    // the quad center, so un-rotate the probe point into the quad's frame first.
-    const glm::vec2 center = { (this->m_pos.x + this->m_pos.z) * 0.5f, (this->m_pos.y + this->m_pos.w) * 0.5f };
-    const glm::vec2 halfExtent
-	= { std::abs (this->m_pos.z - this->m_pos.x) * 0.5f, std::abs (this->m_pos.w - this->m_pos.y) * 0.5f };
-
-    static const bool s_cursorDbg = getenv ("LWE_CURSORDBG") != nullptr;
-    static int s_cursorDbgTick = 0;
-    if (s_cursorDbg && (s_cursorDbgTick++ % 60) == 0) {
-	const auto live = this->resolveTransform (this->getImage ());
-	sLog.out (
-	    "LWE-CURSORDBG quad id=", this->getId (), " center=", center.x, ",", center.y, " half=", halfExtent.x, ",",
-	    halfExtent.y, " liveOrigin=", live.origin.x, ",", live.origin.y, " liveScale=", live.scale.x
-	);
-    }
-
-    glm::vec2 local = glm::vec2 (worldPosition) - center;
-    const float angle = this->m_image.angles->value->getVec3 ().z;
-    if (angle != 0.0f) {
-	const float c = std::cos (-angle);
-	const float s = std::sin (-angle);
-	local = { local.x * c - local.y * s, local.x * s + local.y * c };
-    }
-
-    if (std::abs (local.x) > halfExtent.x || std::abs (local.y) > halfExtent.y) {
-	return std::nullopt;
-    }
-
-    return glm::vec3 (local, 0.0f);
+    const auto& alignment = this->m_image.alignment->value->getString ();
+    const auto side = [&alignment] (const char* towards, const char* away) {
+	return alignment.find (towards) != std::string::npos ? 0.5f
+	    : alignment.find (away) != std::string::npos     ? -0.5f
+							     : 0.0f;
+    };
+    const glm::vec2 center = glm::vec2 (side ("left", "right"), side ("bottom", "top")) * this->m_size;
+    return this->onPlane (position, center, this->m_size);
 }

@@ -1,6 +1,9 @@
 #pragma once
 
 #include "CRenderable.h"
+#include "ClipPlayer.h"
+#include "PathStrip.h"
+#include "PuppetCanvas.h"
 #include "PuppetModel.h"
 #include "WallpaperEngine/Render/CObject.h"
 #include "WallpaperEngine/Render/Objects/Effects/CPass.h"
@@ -40,7 +43,10 @@ public:
     /** Stops using its texture, so that a video in it stops, or with false goes back to it */
     void setResting (bool resting);
 
-    [[nodiscard]] std::optional<glm::vec3> cursorLocalPosition (const glm::vec3& worldPosition) const;
+    [[nodiscard]] std::optional<glm::vec3> cursorLocalPosition (const glm::vec3& position) const override;
+    [[nodiscard]] glm::vec2 getLayerSize () const override { return m_size; }
+    [[nodiscard]] ClipPlayer* getClips () const override { return m_clips.get (); }
+    void effectsChanged () override { m_effectsChanged = true; }
     [[nodiscard]] glm::vec2 getSize () const;
 
     [[nodiscard]] GLuint getSceneSpacePosition () const;
@@ -64,6 +70,8 @@ public:
      */
     void pinpongFramebuffer (std::shared_ptr<const CFBO>* drawTo, std::shared_ptr<const TextureProvider>* asInput);
 
+    [[nodiscard]] std::optional<glm::mat4> attachment (const std::string& name) const override;
+
     [[nodiscard]] bool isCompositionLayer () const;
     [[nodiscard]] bool copiesCompositionBackground () const;
     [[nodiscard]] std::shared_ptr<const CFBO> getCompositionFBO () const;
@@ -85,6 +93,8 @@ private:
     void setupPuppetGeometryCallback (Effects::CPass* pass) const;
     void uploadPuppetPositions (const std::vector<GLfloat>& raw, const glm::vec2& size);
     void updatePuppetAnimation ();
+    /** Draws what the passes made along the path the layer bends along */
+    void drawAlongPath ();
     ResolvedTransform updateGeometryBuffers ();
     void applyShapeGeometry (const ResolvedTransform& transform);
     [[nodiscard]] glm::vec2 resolveGeometrySize (float sceneWidth, float sceneHeight, glm::vec3& origin) const;
@@ -124,15 +134,16 @@ private:
 
     PuppetModel::Simulation m_simulation;
     std::optional<PuppetModel> m_puppetModel = std::nullopt;
-    struct PuppetLayerBinding {
-	const PuppetModel::Clip* clip;
-	const ImageAnimationLayer* layer;
-    };
-    std::vector<PuppetLayerBinding> m_puppetLayers = {};
+    std::unique_ptr<ClipPlayer> m_clips = nullptr;
     std::vector<PuppetModel::ActiveLayer> m_puppetActiveScratch = {};
     std::vector<glm::mat4> m_puppetSkinMatrices = {};
     std::vector<glm::vec3> m_puppetSkinnedPositions = {};
     std::vector<GLfloat> m_puppetSkinnedFlat = {};
+    PuppetModel::Surface m_puppetSurface;
+    std::vector<float> m_puppetAlphas;
+    std::unique_ptr<PuppetCanvas> m_puppetCanvas;
+    /** What the first pass draws, which the canvas works on. */
+    std::shared_ptr<const CFBO> m_puppetPicture;
 
     glm::mat4 m_modelViewProjectionScreen = {};
     glm::mat4 m_modelViewProjectionPass = {};
@@ -142,6 +153,12 @@ private:
     glm::mat4 m_modelViewProjectionScreenInverse = {};
     glm::mat4 m_modelViewProjectionPassInverse = {};
     glm::mat4 m_modelViewProjectionCopyInverse = {};
+    /** Where a lit picture's vertices are among the scene's lights: the scene quad's, and the image-local ones a
+     *  picture with effects is first drawn from */
+    glm::mat4 m_litModelScene = glm::mat4 (1.0f);
+    glm::mat4 m_litModelLocal = glm::mat4 (1.0f);
+    glm::mat3 m_litNormal = glm::mat3 (1.0f);
+    glm::mat4 m_litViewProjection = glm::mat4 (1.0f);
     glm::mat4 m_effectTextureProjection = glm::mat4 (1.0f);
     glm::mat4 m_effectTextureProjectionInverse = glm::mat4 (1.0f);
     // g_EffectModelMatrix and g_EffectModelViewProjectionMatrix for passes that draw to an effect FBO: the first
@@ -184,6 +201,12 @@ private:
     glm::vec2 m_size = {};
 
     std::vector<std::pair<DynamicValue*, bool>> m_effectVisibility;
+    /** A pass got a value it had none for, so the passes have to be set up again */
+    bool m_effectsChanged = false;
+    /** Set while the layer bends along a path: its last pass then stays off screen for drawAlongPath */
+    std::unique_ptr<PathStrip> m_strip;
+    std::shared_ptr<const TextureProvider> m_stripInput = nullptr;
+    BlendingMode m_stripBlending = BlendingMode_Translucent;
     /** Whether the layer was visible when its passes were set up */
     bool m_builtVisible = false;
     bool m_initialized = false;

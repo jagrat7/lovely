@@ -71,6 +71,18 @@ public:
      * @param activeUniforms The uniforms the translated stage reads
      */
     void retainActiveParameters (const std::set<std::string>& activeUniforms);
+
+    /** Something wrong in a shader's source, where its author wrote it */
+    struct Error {
+	std::string file;
+	int line;
+	std::string message;
+    };
+    /**
+     * Finds the errors of a compiler log in this unit's own file and those it includes. The unit marks where each
+     * line came from with #line, as includes, generated modules and the renderer's own header move them
+     */
+    [[nodiscard]] std::vector<Error> locateErrors (const std::string& log) const;
     /**
      * @return The textures this shader unit requires
      */
@@ -179,6 +191,10 @@ private:
     std::string m_includes;
     /** Whether the includes go where the shader asks for them instead of before main */
     bool m_includesAsWritten = false;
+    /**
+     * The included files, whose #line source number is their place here plus one; 0 is the unit's own file
+     */
+    std::vector<std::string> m_includedFiles = {};
     /**
      * Shader's content after the preprocessing step
      */

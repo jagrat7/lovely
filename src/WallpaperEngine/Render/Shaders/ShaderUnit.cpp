@@ -146,7 +146,8 @@ bool declaresInterface (const std::string& source, const std::string_view word) 
 	    }
 
 	    const size_t end = cursor + word.size ();
-	    if (source.compare (cursor, word.size (), word) == 0 && (end == source.size () || !isNameChar (source[end]))) {
+	    if (source.compare (cursor, word.size (), word) == 0
+		&& (end == source.size () || !isNameChar (source[end]))) {
 		return true;
 	    }
 	}
@@ -443,6 +444,26 @@ void ShaderUnit::preprocessVariables () {
 
 static constexpr int MAX_INCLUDE_EXPANSIONS = 32;
 
+/**
+ * A #line directive that carries on where a place in a source is, counted from the last directive before it or from
+ * the unit's own first line
+ */
+static std::string lineMarker (const std::string& source, const size_t place) {
+    static constexpr std::string_view directive = "#line ";
+    int line = 1;
+    std::string file = "0";
+    size_t from = 0;
+
+    if (const size_t marker = source.rfind (directive, place); marker != std::string::npos && marker < place) {
+	std::istringstream numbers (source.substr (marker + directive.size (), 32));
+	numbers >> line >> file;
+	from = std::min (source.find ('\n', marker), place - 1) + 1;
+    }
+
+    line += static_cast<int> (std::count (source.begin () + from, source.begin () + place, '\n'));
+    return "#line " + std::to_string (line) + " " + file + "\n";
+}
+
 static std::optional<std::string> includeName (const std::string& source, size_t start) {
     const size_t lineEnd = source.find ('\n', start);
     const size_t quoteStart = source.find ('"', start);
@@ -460,6 +481,62 @@ static std::optional<std::string> includeName (const std::string& source, size_t
     return source.substr (quoteStart + 1, quoteEnd - quoteStart - 1);
 }
 
+static std::string withoutComments (const std::string& source) {
+    std::string result;
+
+    for (size_t at = 0; at < source.size ();) {
+	const bool block = source.compare (at, 2, "/*") == 0;
+
+	if (!block && source.compare (at, 2, "//") != 0) {
+	    result += source[at++];
+	    continue;
+	}
+
+	const size_t end = source.find (block ? "*/" : "\n", at + 2);
+
+	if (end == std::string::npos) {
+	    break;
+	}
+
+	// a comment still separates what is on either side of it
+	result += block ? " " : "";
+	at = block ? end + 2 : end;
+    }
+
+    return result;
+}
+
+// The #if, #elif and #else lines `position` is inside of, outermost first, each block's in its own entry
+static std::vector<std::string> enclosingConditions (const std::string& source, size_t position) {
+    std::vector<std::string> blocks;
+    std::istringstream input (withoutComments (source.substr (0, position)));
+    std::string line;
+
+    while (std::getline (input, line)) {
+	const size_t hash = line.find_first_not_of (" \t");
+
+	if (hash == std::string::npos || line[hash] != '#') {
+	    continue;
+	}
+
+	const size_t name = line.find_first_not_of (" \t", hash + 1);
+
+	if (name == std::string::npos) {
+	    continue;
+	}
+
+	if (line.compare (name, 2, "if") == 0) {
+	    blocks.push_back (line + "\n");
+	} else if (!blocks.empty () && line.compare (name, 2, "el") == 0) {
+	    blocks.back () += line + "\n";
+	} else if (!blocks.empty () && line.compare (name, 5, "endif") == 0) {
+	    blocks.pop_back ();
+	}
+    }
+
+    return blocks;
+}
+
 std::string ShaderUnit::resolveInclude (const std::string& filename) {
     std::string content;
 
@@ -467,10 +544,12 @@ std::string ShaderUnit::resolveInclude (const std::string& filename) {
     // and that should not be treated as an error mainly because these could come from
     // commented out content
     try {
+	const std::string source = this->m_assetLocator.includeShader (filename);
+	this->m_includedFiles.push_back (filename);
 	content = "// begin of include from file ";
 	content += filename;
-	content += "\n";
-	content += this->m_assetLocator.includeShader (filename);
+	content += "\n#line 1 " + std::to_string (this->m_includedFiles.size ()) + "\n";
+	content += source;
 	content += "\n// end of included from file ";
 	content += filename;
 	content += "\n";
@@ -502,7 +581,7 @@ void ShaderUnit::expandIncludes (std::string& source) {
 	    sLog.error ("Include of ", *filename, " in shader ", this->m_file, " repeats too often, stopping");
 	    content = "// include of " + *filename + " skipped\n";
 	} else {
-	    content = this->resolveInclude (*filename);
+	    content = this->resolveInclude (*filename) + lineMarker (source, start);
 	}
 
 	// the next round looks from the start of what was put in, for the includes it has itself
@@ -512,6 +591,7 @@ void ShaderUnit::expandIncludes (std::string& source) {
 
 void ShaderUnit::placeIncludesAsWritten () {
     this->m_includesAsWritten = true;
+    this->m_includedFiles.clear ();
     this->m_final.clear ();
 
     for (const auto* parameter : this->m_parameters) {
@@ -542,7 +622,19 @@ void ShaderUnit::preprocessIncludes () {
 	    continue;
 	}
 
+	// the include moves to before main, so it takes the conditions around it along: without them
+	// it can use what only exists inside, like the depth sampler of common_softblending.h
+	const auto conditions = enclosingConditions (this->m_preprocessed, start);
+
+	for (const auto& condition : conditions) {
+	    this->m_includes += condition;
+	}
+
 	this->m_includes += this->resolveInclude (*filename);
+
+	for (size_t i = 0; i < conditions.size (); i++) {
+	    this->m_includes += "#endif\n";
+	}
     }
 
     this->expandIncludes (this->m_includes);
@@ -561,7 +653,7 @@ void ShaderUnit::preprocessIncludes () {
     }
 
     if (this->m_includesAsWritten) {
-	this->m_preprocessed.insert (0, this->m_includes);
+	this->m_preprocessed.insert (0, this->m_includes + "#line 1 0\n");
 	return;
     }
 
@@ -661,7 +753,9 @@ void ShaderUnit::preprocessIncludes () {
 	latest = std::min (latest, start);
 
 	// finally insert it there, after the newline latest points at
-	this->m_preprocessed.insert (atFileStart ? 0 : latest + 1, this->m_includes + '\n');
+	const size_t place = atFileStart ? 0 : latest + 1;
+	const std::string marker = lineMarker (this->m_preprocessed, place);
+	this->m_preprocessed.insert (place, this->m_includes + '\n' + marker);
 	includesAdded = true;
 	break;
     }
@@ -705,6 +799,7 @@ void ShaderUnit::preprocessRequires () {
 	this->m_preprocessed = this->m_preprocessed.replace (start, 2, "//");
 
 	if (!moduleCode.empty ()) {
+	    moduleCode += "\n" + lineMarker (this->m_preprocessed, start);
 	    // insert the generated code directly into m_preprocessed at the #require location
 	    // (m_includes was already consumed by preprocessIncludes, so appending there would be lost)
 	    this->m_preprocessed.insert (start, moduleCode);
@@ -727,6 +822,7 @@ std::string ShaderUnit::resolveRequireModule (const std::string& moduleName) con
 std::string ShaderUnit::generateLightingV1 () const {
     const std::string slots = std::to_string (Wallpapers::CScene::MAX_LIGHTS);
     const std::string features = std::to_string (Wallpapers::CScene::MAX_SHADOW_FEATURES);
+    const std::string pointShadows = std::to_string (Wallpapers::CScene::MAX_POINT_SHADOWS);
 
     std::ostringstream module;
 
@@ -749,41 +845,107 @@ std::string ShaderUnit::generateLightingV1 () const {
 	   << "uniform float lwe_ShadowEnabled[" << features << "];\n"
 	   << "uniform float lwe_LitSpotShadowFeature[" << slots << "];\n"
 	   << "uniform vec4 lwe_LitDirShadowFeatures[" << slots << "];\n"
-	   << "uniform mat4 lwe_LitPointShadowMat[" << slots << " * 6];\n"
-	   << "uniform vec4 lwe_LitPointShadowXform[" << slots << "];\n"
-	   << "uniform float lwe_LitPointShadowEnabled[" << slots << "];\n"
+	   << "uniform mat4 lwe_LitPointShadowMat[" << pointShadows << " * 6];\n"
+	   << "uniform vec4 lwe_LitPointShadowXform[" << pointShadows << "];\n"
+	   << "uniform float lwe_LitPointShadowSlot[" << slots << "];\n"
+	   << "uniform sampler2D lwe_ShadowDepth;\n"
+	   << "uniform vec4 lwe_ShadowRange[" << features << "];\n"
+	   << "uniform vec4 lwe_PointShadowRange[" << pointShadows << "];\n"
+	   << "uniform int lwe_SoftShadows;\n"
+	   << "uniform sampler2D lwe_CookieMap;\n"
+	   << "uniform int lwe_CookieSpot;\n"
+	   << "uniform mat4 lwe_CookieMatrix;\n"
 	   << "uniform int lwe_LitTubeCount;\n"
 	   << "uniform vec4 lwe_LitTubePosRadA[" << slots << "];\n"
 	   << "uniform vec4 lwe_LitTubeEndExpB[" << slots << "];\n"
 	   << "uniform vec4 lwe_LitTubeColor[" << slots << "];\n"
 	   << "\n"
-	   << "float lweShadowFeatureFactor(vec3 worldPos, int feature) {\n"
-	   << "    if (feature < 0 || lwe_ShadowEnabled[feature] < 0.5) return 1.0;\n"
-	   << "    vec4 clip = lwe_ShadowMatrix[feature] * vec4(worldPos, 1.0);\n"
-	   << "    vec3 ndc = clip.xyz / max(clip.w, 1e-6);\n"
-	   << "    if (any(greaterThan(abs(ndc), vec3(1.0)))) return 1.0;\n"
-	   << "    vec2 uv = ndc.xy * 0.5 + 0.5;\n"
-	   << "    float depthRef = ndc.z * 0.5 + 0.5 - 0.0015;\n"
-	   << "    vec4 cell = lwe_ShadowTransform[feature];\n"
-	   << "    return texture(lwe_ShadowAtlas, vec3(cell.xy + uv * cell.zw, depthRef));\n"
-	   << "}\n"
-	   << "float lwePointShadowFactor(vec3 worldPos, int slot) {\n"
-	   << "    if (lwe_LitPointShadowEnabled[slot] < 0.5) return 1.0;\n"
-	   << "    vec4 block = lwe_LitPointShadowXform[slot];\n"
-	   << "    vec2 cellSize = vec2(block.z * 0.5, block.w / 3.0);\n"
-	   << "    for (int face = 0; face < 6; face++) {\n"
-	   << "        vec4 clip = lwe_LitPointShadowMat[slot * 6 + face] * vec4(worldPos, 1.0);\n"
-	   << "        if (clip.w <= 0.0) continue;\n"
-	   << "        vec3 ndc = clip.xyz / clip.w;\n"
-	   << "        if (any(greaterThan(abs(ndc), vec3(1.0)))) continue;\n"
-	   << "        vec2 uv = ndc.xy * 0.5 + 0.5;\n"
-	   << "        float depthRef = ndc.z * 0.5 + 0.5 - 0.0015;\n"
-	   << "        vec2 cellOrigin = block.xy + vec2(float(face % 2), float(face / 2)) * cellSize;\n"
-	   << "        return texture(lwe_ShadowAtlas, vec3(cellOrigin + uv * cellSize, depthRef));\n"
-	   << "    }\n"
-	   << "    return 1.0;\n"
-	   << "}\n"
-	   << "\n"
+	   << R"(// distance from the light a depth in its view stands for
+float lweShadowDistance(float depth, vec2 range) {
+    if (range.y <= 0.0) return depth;
+    float z = depth * 2.0 - 1.0;
+    return 2.0 * range.x * range.y / (range.y + range.x - z * (range.y - range.x));
+}
+// the depth of something a little nearer to the light than `depth`, so a surface never shades itself. A light with a
+// place sees most of its reach within the last bit of its depth, so there the step is a share of the distance
+float lweShadowBias(float depth, vec2 range, float share) {
+    if (range.y <= 0.0) return depth - 0.1 * share;
+    float away = lweShadowDistance(depth, range) * (1.0 - share);
+    return (range.y * (away - range.x)) / (away * (range.y - range.x));
+}
+// how much light reaches a point of a cell of the atlas: a 3x3 filter, or with soft shadows one as wide as
+// what casts the shadow is far off
+float lweShadowSample(vec4 cell, vec2 at, float depth, vec2 range) {
+#if defined(RECEIVESHADOWS) && !RECEIVESHADOWS
+    return 1.0;
+#endif
+    vec2 texel = 1.0 / vec2(textureSize(lwe_ShadowDepth, 0));
+    vec2 low = cell.xy + texel;
+    vec2 high = cell.xy + cell.zw - texel;
+    vec2 center = cell.xy + at * cell.zw;
+    float wide = 1.0;
+    float ref = lweShadowBias(depth, range, 0.01);
+    if (lwe_SoftShadows != 0) {
+        float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+        float nearer = 0.0;
+        float found = 0.0;
+        for (int tap = 0; tap < 12; tap++) {
+            float reach = sqrt((float(tap) + 0.5) / 12.0) * 12.0;
+            float angle = float(tap) * 2.3999632 + turn;
+            float other = texture(lwe_ShadowDepth, clamp(center + vec2(cos(angle), sin(angle)) * reach * texel, low, high)).r;
+            if (other < ref) { nearer += other; found += 1.0; }
+        }
+        if (found < 0.5) return 1.0;
+        float mine = lweShadowDistance(depth, range);
+        float blocker = lweShadowDistance(nearer / found, range);
+        float gap = range.y <= 0.0 ? (mine - blocker) * 6.0 : (mine - blocker) / max(blocker, 1e-4);
+        wide = clamp(gap, 0.0, 1.0) * 12.0;
+        if (wide > 1.0) {
+            float sum = 0.0;
+            for (int tap = 0; tap < 16; tap++) {
+                float reach = sqrt((float(tap) + 0.5) / 16.0) * wide;
+                float angle = float(tap) * 2.3999632 + turn;
+                vec2 uv = clamp(center + vec2(cos(angle), sin(angle)) * reach * texel, low, high);
+                sum += texture(lwe_ShadowAtlas, vec3(uv, lweShadowBias(depth, range, 0.01 + 0.002 * reach)));
+            }
+            return sum / 16.0;
+        }
+    }
+    float sum = 0.0;
+    for (int y = -1; y <= 1; y++)
+        for (int x = -1; x <= 1; x++)
+            sum += texture(lwe_ShadowAtlas, vec3(clamp(center + vec2(float(x), float(y)) * texel, low, high), ref));
+    return sum / 9.0;
+}
+// the shadow in one view, or -1 outside of it
+float lweShadowIn(vec3 worldPos, int feature) {
+    if (feature < 0 || lwe_ShadowEnabled[feature] < 0.5) return -1.0;
+    vec4 clip = lwe_ShadowMatrix[feature] * vec4(worldPos, 1.0);
+    vec3 ndc = clip.xyz / max(clip.w, 1e-6);
+    // the margin is for the filter at the sides; a spot light has nearly all of its depth past 0.99
+    if (clip.w <= 0.0 || any(greaterThan(abs(ndc), vec3(0.99, 0.99, 1.0)))) return -1.0;
+    return lweShadowSample(lwe_ShadowTransform[feature], ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5, lwe_ShadowRange[feature].xy);
+}
+float lweShadowFeatureFactor(vec3 worldPos, int feature) {
+    float shadow = lweShadowIn(worldPos, feature);
+    return shadow < 0.0 ? 1.0 : shadow;
+}
+float lwePointShadowFactor(vec3 worldPos, int light) {
+    int slot = int(lwe_LitPointShadowSlot[light]);
+    if (slot < 0) return 1.0;
+    vec4 block = lwe_LitPointShadowXform[slot];
+    vec2 cellSize = vec2(block.z * 0.5, block.w / 3.0);
+    for (int face = 0; face < 6; face++) {
+        vec4 clip = lwe_LitPointShadowMat[slot * 6 + face] * vec4(worldPos, 1.0);
+        if (clip.w <= 0.0) continue;
+        vec3 ndc = clip.xyz / clip.w;
+        if (any(greaterThan(abs(ndc), vec3(1.0)))) continue;
+        vec4 cell = vec4(block.xy + vec2(float(face % 2), float(face / 2)) * cellSize, cellSize);
+        return lweShadowSample(cell, ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5, lwe_PointShadowRange[slot].xy);
+    }
+    return 1.0;
+}
+)"
 	   << "vec3 PerformLighting_V1(vec3 worldPos, vec3 baseColor, vec3 surfNormal, vec3 towardEye,\n"
 	   << "                        vec3 specTint, vec3 reflect0, float roughVal, float metalVal) {\n"
 	   << "    vec3 accum = CAST3(0.0);\n"
@@ -799,8 +961,15 @@ std::string ShaderUnit::generateLightingV1 () const {
 	   << "        float beamCos = dot(normalize(-towardLight), lwe_LitSpotAxisCosIn[idx].xyz);\n"
 	   << "        float coneFade = smoothstep(lwe_LitSpotCosOut[idx], lwe_LitSpotAxisCosIn[idx].w, beamCos);\n"
 	   << "        float shadowFactor = lweShadowFeatureFactor(worldPos, int(lwe_LitSpotShadowFeature[idx]));\n"
+	   << "        vec3 beam = lwe_LitSpotColorExp[idx].rgb * coneFade;\n"
+	   << "        if (idx == lwe_CookieSpot) {\n"
+	   << "            vec4 clip = lwe_CookieMatrix * vec4(worldPos, 1.0);\n"
+	   << "            vec2 ndc = clip.xy / max(clip.w, 1e-6);\n"
+	   << "            beam = clip.w <= 0.0 || any(greaterThan(abs(ndc), vec2(1.0))) ? CAST3(0.0)\n"
+	   << "                : lwe_LitSpotColorExp[idx].rgb * texture(lwe_CookieMap, ndc * vec2(0.5, -0.5) + 0.5).rgb;\n"
+	   << "        }\n"
 	   << "        accum += ComputePBRLightShadow(surfNormal, towardLight, towardEye, baseColor,\n"
-	   << "            lwe_LitSpotColorExp[idx].rgb * coneFade, lwe_LitSpotPosRad[idx].w, "
+	   << "            beam, lwe_LitSpotPosRad[idx].w, "
 	      "lwe_LitSpotColorExp[idx].w,\n"
 	   << "            specTint, reflect0, roughVal, metalVal, shadowFactor);\n"
 	   << "    }\n"
@@ -808,10 +977,10 @@ std::string ShaderUnit::generateLightingV1 () const {
 	   << "        vec4 dirFeatures = lwe_LitDirShadowFeatures[idx];\n"
 	   << "        float shadowFactor = 1.0;\n"
 	   << "        if (dirFeatures.x >= 0.0) {\n"
-	   << "            float f1 = lweShadowFeatureFactor(worldPos, int(dirFeatures.x));\n"
-	   << "            float f2 = lweShadowFeatureFactor(worldPos, int(dirFeatures.y));\n"
-	   << "            float f3 = lweShadowFeatureFactor(worldPos, int(dirFeatures.z));\n"
-	   << "            shadowFactor = min(f1, min(f2, f3));\n"
+	   << "            // the first cascade it is in is the sharpest\n"
+	   << "            shadowFactor = lweShadowIn(worldPos, int(dirFeatures.x));\n"
+	   << "            if (shadowFactor < 0.0) shadowFactor = lweShadowIn(worldPos, int(dirFeatures.y));\n"
+	   << "            if (shadowFactor < 0.0) shadowFactor = lweShadowFeatureFactor(worldPos, int(dirFeatures.z));\n"
 	   << "        }\n"
 	   << "        accum += ComputePBRLightShadowInfinite(surfNormal, lwe_LitDirToLight[idx].xyz, towardEye,\n"
 	   << "            baseColor, lwe_LitDirColor[idx].rgb, specTint, reflect0, roughVal, metalVal, "
@@ -844,8 +1013,8 @@ std::string ShaderUnit::applyLinkedVaryingCompatibility (std::string source) con
     // the vec2 varyings this unit declares: only those can need widening, so the per-name patterns below are built
     // for a name only when it is one
     std::set<std::string> vec2Varyings;
-    for (auto it = std::sregex_iterator (source.begin (), source.end (), vertexVec2Varying); it != std::sregex_iterator ();
-	 ++it) {
+    for (auto it = std::sregex_iterator (source.begin (), source.end (), vertexVec2Varying);
+	 it != std::sregex_iterator (); ++it) {
 	vec2Varyings.insert ((*it)[1].str ());
     }
 
@@ -1208,8 +1377,8 @@ void ShaderUnit::parseParameterConfiguration (
 			const bool enable = (flags & (1u << (20 + thisComponent))) != 0;
 			if (getenv ("LWE_AUDIT") != nullptr) {
 			    sLog.out (
-				"LWE-AUDIT PBRMASKS component ", comboName, " enable=", enable, " slot=", index, " flags=", flags,
-				" shader=", this->m_file
+				"LWE-AUDIT PBRMASKS component ", comboName, " enable=", enable, " slot=", index,
+				" flags=", flags, " shader=", this->m_file
 			    );
 			}
 			if (!enable) {
@@ -1324,6 +1493,7 @@ const std::string& ShaderUnit::compile () {
     }
 
     // this should be the rest of the shader
+    this->m_final += "#line 1 0\n";
     this->m_final += this->applyCompatibility ();
 
     static const char* s_shaderDump = getenv ("LWE_SHADERDUMP_MATCH");
@@ -1364,6 +1534,26 @@ void ShaderUnit::retainActiveParameters (const std::set<std::string>& activeUnif
 	return true;
     });
 }
+std::vector<ShaderUnit::Error> ShaderUnit::locateErrors (const std::string& log) const {
+    static const std::regex located (R"(ERROR: (\d+):(\d+): ([^\n]*))");
+    std::vector<Error> errors;
+
+    for (auto it = std::sregex_iterator (log.begin (), log.end (), located); it != std::sregex_iterator (); ++it) {
+	const size_t file = std::stoul ((*it)[1]);
+	const std::string own = this->m_file + (this->m_type == GLSLContext::UnitType_Vertex ? ".vert" : ".frag");
+
+	if (file <= this->m_includedFiles.size ()) {
+	    errors.push_back (
+		{ .file = "shaders/" + (file == 0 ? own : this->m_includedFiles[file - 1]),
+		  .line = std::stoi ((*it)[2]),
+		  .message = (*it)[3] }
+	    );
+	}
+    }
+
+    return errors;
+}
+
 const TextureMap& ShaderUnit::getTextures () const { return this->m_defaultTextures; }
 
 const std::map<int, glm::vec4>& ShaderUnit::getPaintDefaultColors () const { return this->m_paintDefaultColors; }

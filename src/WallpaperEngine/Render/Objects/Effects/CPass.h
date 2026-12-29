@@ -7,10 +7,10 @@
 #include <utility>
 
 #include "../../TextureProvider.h"
+#include "EngineUniforms.h"
 #include "WallpaperEngine/Data/Model/Material.h"
 #include "WallpaperEngine/Render/CFBO.h"
 #include "WallpaperEngine/Render/FBOProvider.h"
-#include "EngineUniforms.h"
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
 #include "WallpaperEngine/Render/Shaders/Shader.h"
 #include "WallpaperEngine/Render/Shaders/Variables/ShaderVariable.h"
@@ -55,9 +55,22 @@ public:
     );
     void setViewProjectionMatrix (const glm::mat4* viewProjection);
     void setScreenViewProjectionMatrix (const glm::mat4* vp) { this->m_lweScreenVP = vp; }
+    /** Whether this draws a picture whose own material turns lighting or reflection on */
+    [[nodiscard]] bool isLitPicture () const { return this->m_litPicture; }
+    /**
+     * What a lit picture is lit by: g_AltModelMatrix, g_AltNormalModelMatrix and g_AltViewProjectionMatrix place its
+     * vertices in the scene while g_ModelViewProjectionMatrix draws them wherever the pass goes
+     */
+    void setLitMatrices (const glm::mat4* model, const glm::mat3* normal, const glm::mat4* viewProjection) {
+	this->m_litModelMatrix = model;
+	this->m_litNormalMatrix = normal;
+	this->m_litViewProjectionMatrix = viewProjection;
+    }
     void setClassicLocalFrame (bool localFrame) { this->m_classicLocalFrame = localFrame; }
     void setBlendingMode (BlendingMode blendingmode);
     [[nodiscard]] BlendingMode getBlendingMode () const;
+    void setDepthTest (const DepthtestMode mode) { m_depthTest = mode; }
+    [[nodiscard]] DepthtestMode getDepthTest () const { return m_depthTest; }
     [[nodiscard]] std::shared_ptr<const CFBO> resolveFBO (const std::string& name) const;
 
     [[nodiscard]] std::shared_ptr<const FBOProvider> getFBOProvider () const;
@@ -150,7 +163,12 @@ private:
 	glm::vec4 rotation = { 0.0f, 0.0f, 0.0f, 0.0f };
     };
 
-    static constexpr int LIGHT_SLOTS = 4;
+    /** Fades where it comes near the models behind it */
+    bool m_blendsSoftly = false;
+    static constexpr int LIGHT_SLOTS = 32;
+    static constexpr int POINT_SHADOWS = 4;
+    /** What the shaders from before LightingV1 take */
+    static constexpr int CLASSIC_SLOTS = 4;
     static constexpr int SHADOW_FEATURES = 16;
     struct LightStageBlock {
 	std::array<glm::vec4, LIGHT_SLOTS> pointPosRad {};
@@ -174,10 +192,16 @@ private:
 	std::array<float, SHADOW_FEATURES> shadowEnabled {};
 	std::array<float, LIGHT_SLOTS> spotShadowFeature {};
 	std::array<glm::vec4, LIGHT_SLOTS> dirShadowFeatures {};
-	std::array<glm::mat4, LIGHT_SLOTS * 6> pointShadowMat {};
-	std::array<glm::vec4, LIGHT_SLOTS> pointShadowXform {};
-	std::array<float, LIGHT_SLOTS> pointShadowEnabled {};
-	std::array<glm::vec3, LIGHT_SLOTS> classicPosition {};
+	std::array<glm::mat4, POINT_SHADOWS * 6> pointShadowMat {};
+	std::array<glm::vec4, SHADOW_FEATURES> shadowRange {};
+	std::array<glm::vec4, POINT_SHADOWS> pointShadowRange {};
+	/** The spot that throws a picture, or -1 */
+	int cookieSpot = -1;
+	glm::mat4 cookieMatrix {};
+	std::array<glm::vec4, POINT_SHADOWS> pointShadowXform {};
+	/** Which shadow each point light has, or -1 */
+	std::array<float, LIGHT_SLOTS> pointShadowSlot {};
+	std::array<glm::vec3, CLASSIC_SLOTS> classicPosition {};
 	std::array<glm::vec4, 3> classicColorPremultiplied {};
     };
 
@@ -221,6 +245,11 @@ private:
     void setupRenderFramebuffer () const;
     void setupRenderTexture ();
     [[nodiscard]] std::shared_ptr<const TextureProvider> resolveTexture0 ();
+    /** The user property of that name, or null */
+    [[nodiscard]] Data::Model::PropertySharedPtr findUserProperty (const std::string& name) const;
+    /** What a slot of `usertextures` shows: a system texture such as $mediaThumbnail, or what a user property picks */
+    [[nodiscard]] std::shared_ptr<const TextureProvider>
+    resolveUserTexture (int index, const std::string& name) const;
     [[nodiscard]] TextureAnimationState
     resolveTextureAnimationState (const std::shared_ptr<const TextureProvider>& texture) const;
     void bindTextureUnit (int index, const std::shared_ptr<const TextureProvider>& texture, uint32_t frame) const;
@@ -251,11 +280,13 @@ private:
     std::map<std::string, std::unique_ptr<UniformEntry>> m_uniforms = {};
     std::map<std::string, std::unique_ptr<ReferenceUniformEntry>> m_referenceUniforms = {};
     BlendingMode m_blendingmode = BlendingMode_Normal;
+    DepthtestMode m_depthTest = DepthtestMode_Disabled;
     const glm::mat4* m_modelViewProjectionMatrix;
     const glm::mat4* m_modelViewProjectionMatrixInverse;
     const glm::mat4* m_modelMatrix;
     const glm::mat4* m_viewProjectionMatrix;
     static inline const glm::mat4 IDENTITY_MATRIX = glm::mat4 (1.0f);
+    static inline const glm::mat3 IDENTITY_NORMAL_MATRIX = glm::mat3 (1.0f);
     // renderables without a layer transform keep identity
     const glm::mat4* m_effectTextureProjectionMatrix = &IDENTITY_MATRIX;
     const glm::mat4* m_effectTextureProjectionMatrixInverse = &IDENTITY_MATRIX;
@@ -286,6 +317,10 @@ private:
     LightStageBlock m_lightStage = {};
     bool m_usesSceneLights = false;
     bool m_classicLocalFrame = false;
+    bool m_litPicture = false;
+    const glm::mat4* m_litModelMatrix = &IDENTITY_MATRIX;
+    const glm::mat3* m_litNormalMatrix = &IDENTITY_NORMAL_MATRIX;
+    const glm::mat4* m_litViewProjectionMatrix = &IDENTITY_MATRIX;
     const glm::mat4* m_lweScreenVP = nullptr;
 
     GLuint m_programID;

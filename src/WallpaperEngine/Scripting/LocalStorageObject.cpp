@@ -2,18 +2,20 @@
 
 #include "ScriptEngine.h"
 #include "WallpaperEngine/Data/Model/Project.h"
-#include "WallpaperEngine/Data/Utils/ScopeGuard.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 
 #include <cstdlib>
 #include <fstream>
 #include <nlohmann/json.hpp>
+#include <optional>
 
 using namespace WallpaperEngine::Scripting;
-using WallpaperEngine::Data::Utils::ScopeGuard;
 
 namespace {
+/** All the values of one location, as Wallpaper Engine allows */
+constexpr size_t MAX_BYTES = 100000;
+
 // null when a script rebinds a method to a foreign receiver (localStorage.get.call(null));
 // every caller must guard
 LocalStorageObject* opaque (JSValueConst thisVal) {
@@ -21,151 +23,112 @@ LocalStorageObject* opaque (JSValueConst thisVal) {
     return static_cast<LocalStorageObject*> (JS_GetAnyOpaque (thisVal, &classId));
 }
 
+std::optional<std::string> textOf (JSContext* ctx, const int argc, JSValueConst* argv, const int index) {
+    if (index >= argc || JS_IsUndefined (argv[index])) {
+	return std::nullopt;
+    }
+    const char* text = JS_ToCString (ctx, argv[index]);
+    if (text == nullptr) {
+	JS_FreeValue (ctx, JS_GetException (ctx));
+	return std::nullopt;
+    }
+    std::string result = text;
+    JS_FreeCString (ctx, text);
+    return result;
+}
+
+LocalStorageObject::Location*
+locationOf (JSContext* ctx, JSValueConst thisVal, const int argc, JSValueConst* argv, const int index) {
+    auto* storage = opaque (thisVal);
+    return storage == nullptr ? nullptr
+			      : &storage->at (textOf (ctx, argc, argv, index).value_or ("screen") == "global");
+}
+
 JSValue lsGet (JSContext* ctx, JSValueConst thisVal, const int argc, JSValueConst* argv) {
-    if (argc < 1) {
+    const auto key = textOf (ctx, argc, argv, 0);
+    const auto* location = locationOf (ctx, thisVal, argc, argv, 1);
+    const auto* value = key.has_value () && location != nullptr ? location->findItem (*key) : nullptr;
+    if (value == nullptr) {
 	return JS_UNDEFINED;
     }
-
-    const char* key = JS_ToCString (ctx, argv[0]);
-    if (!key) {
-	return JS_UNDEFINED;
-    }
-    ScopeGuard guard ([ctx, key] { JS_FreeCString (ctx, key); });
-
-    const auto* ls = opaque (thisVal);
-    if (!ls) {
-	return JS_UNDEFINED;
-    }
-    const std::string* value = ls->findItem (key);
-    if (!value) {
-	return JS_UNDEFINED;
-    }
-
     const JSValue parsed = JS_ParseJSON (ctx, value->c_str (), value->size (), "<localStorage>");
     if (JS_IsException (parsed)) {
 	JS_FreeValue (ctx, JS_GetException (ctx));
 	return JS_NewString (ctx, value->c_str ());
     }
-
     return parsed;
 }
 
+JSValue
+store (JSContext* ctx, LocalStorageObject::Location& location, const std::string& key, const std::string& value) {
+    if (!location.setItem (key, value, MAX_BYTES)) {
+	return JS_ThrowRangeError (ctx, "localStorage is full: a location holds up to %zu bytes", MAX_BYTES);
+    }
+    return JS_UNDEFINED;
+}
+
 JSValue lsSet (JSContext* ctx, JSValueConst thisVal, const int argc, JSValueConst* argv) {
-    if (argc < 2) {
+    const auto key = textOf (ctx, argc, argv, 0);
+    auto* location = locationOf (ctx, thisVal, argc, argv, 2);
+    if (argc < 2 || !key.has_value () || location == nullptr) {
 	return JS_UNDEFINED;
     }
-
-    const char* key = JS_ToCString (ctx, argv[0]);
-    if (!key) {
-	return JS_UNDEFINED;
-    }
-    ScopeGuard guard ([ctx, key] { JS_FreeCString (ctx, key); });
-
-    const JSValue json = JS_JSONStringify (ctx, argv[1], JS_UNDEFINED, JS_UNDEFINED);
+    JSValue json = JS_JSONStringify (ctx, argv[1], JS_UNDEFINED, JS_UNDEFINED);
     if (JS_IsException (json)) {
-	JS_FreeValue (ctx, JS_GetException (ctx));
-	return JS_UNDEFINED;
+	return json;
     }
-
-    const char* jsonStr = JS_ToCString (ctx, json);
-    if (jsonStr) {
-	if (auto* ls = opaque (thisVal)) {
-	    ls->setItem (key, jsonStr);
-	}
-	JS_FreeCString (ctx, jsonStr);
-    }
+    const auto text = textOf (ctx, 1, &json, 0);
     JS_FreeValue (ctx, json);
-
-    return JS_UNDEFINED;
+    return text.has_value () ? store (ctx, *location, *key, *text) : JS_UNDEFINED;
 }
 
-JSValue lsRemove (JSContext* ctx, JSValueConst thisVal, const int argc, JSValueConst* argv) {
-    if (argc < 1) {
-	return JS_UNDEFINED;
-    }
-
-    const char* key = JS_ToCString (ctx, argv[0]);
-    if (!key) {
-	return JS_UNDEFINED;
-    }
-    ScopeGuard guard ([ctx, key] { JS_FreeCString (ctx, key); });
-
-    if (auto* ls = opaque (thisVal)) {
-	ls->removeItem (key);
-    }
-    return JS_UNDEFINED;
+JSValue lsDelete (JSContext* ctx, JSValueConst thisVal, const int argc, JSValueConst* argv) {
+    const auto key = textOf (ctx, argc, argv, 0);
+    auto* location = locationOf (ctx, thisVal, argc, argv, 1);
+    return JS_NewBool (ctx, key.has_value () && location != nullptr && location->removeItem (*key));
 }
+
+JSValue lsClear (JSContext* ctx, JSValueConst thisVal, const int argc, JSValueConst* argv) {
+    auto* location = locationOf (ctx, thisVal, argc, argv, 0);
+    if (location == nullptr) {
+	return JS_FALSE;
+    }
+    location->clear ();
+    return JS_TRUE;
+}
+
+// A browser's names for the same things, which some wallpapers use
 
 JSValue lsGetItem (JSContext* ctx, JSValueConst thisVal, const int argc, JSValueConst* argv) {
-    if (argc < 1) {
-	return JS_NULL;
-    }
-
-    const char* key = JS_ToCString (ctx, argv[0]);
-    if (!key) {
-	return JS_NULL;
-    }
-    ScopeGuard guard ([ctx, key] { JS_FreeCString (ctx, key); });
-
-    const auto* ls = opaque (thisVal);
-    if (!ls) {
-	return JS_NULL;
-    }
-    const std::string* value = ls->findItem (key);
-    return value ? JS_NewString (ctx, value->c_str ()) : JS_NULL;
+    const auto key = textOf (ctx, argc, argv, 0);
+    const auto* location = locationOf (ctx, thisVal, 0, argv, 0);
+    const auto* value = key.has_value () && location != nullptr ? location->findItem (*key) : nullptr;
+    return value == nullptr ? JS_NULL : JS_NewString (ctx, value->c_str ());
 }
 
 JSValue lsSetItem (JSContext* ctx, JSValueConst thisVal, const int argc, JSValueConst* argv) {
-    if (argc < 2) {
-	return JS_UNDEFINED;
-    }
-
-    const char* key = JS_ToCString (ctx, argv[0]);
-    const char* value = JS_ToCString (ctx, argv[1]);
-    if (!key || !value) {
-	if (key) {
-	    JS_FreeCString (ctx, key);
-	}
-	if (value) {
-	    JS_FreeCString (ctx, value);
-	}
-	return JS_UNDEFINED;
-    }
-    ScopeGuard guardKey ([ctx, key] { JS_FreeCString (ctx, key); });
-    ScopeGuard guardValue ([ctx, value] { JS_FreeCString (ctx, value); });
-
-    if (auto* ls = opaque (thisVal)) {
-	ls->setItem (key, value);
-    }
-    return JS_UNDEFINED;
-}
-
-JSValue lsClear (JSContext* ctx, JSValueConst thisVal, int, JSValueConst*) {
-    if (auto* ls = opaque (thisVal)) {
-	ls->clear ();
-    }
-    return JS_UNDEFINED;
+    const auto key = textOf (ctx, argc, argv, 0);
+    const auto value = textOf (ctx, argc, argv, 1);
+    auto* location = locationOf (ctx, thisVal, 0, argv, 0);
+    return key.has_value () && value.has_value () && location != nullptr ? store (ctx, *location, *key, *value)
+									 : JS_UNDEFINED;
 }
 
 JSValue lsLength (JSContext* ctx, JSValueConst thisVal, int, JSValueConst*) {
-    const auto* ls = opaque (thisVal);
-    return JS_NewInt32 (ctx, ls ? ls->length () : 0);
+    const auto* storage = opaque (thisVal);
+    return JS_NewInt64 (ctx, storage != nullptr ? static_cast<int64_t> (storage->at (false).getItems ().size ()) : 0);
 }
 
 JSValue lsKey (JSContext* ctx, JSValueConst thisVal, const int argc, JSValueConst* argv) {
-    if (argc < 1) {
-	return JS_NULL;
-    }
-
+    const auto* storage = opaque (thisVal);
     int n = 0;
-    JS_ToInt32 (ctx, &n, argv[0]);
-    const auto* ls = opaque (thisVal);
-    if (!ls || n < 0 || n >= ls->length ()) {
+    if (storage == nullptr || argc < 1 || JS_ToInt32 (ctx, &n, argv[0]) < 0) {
 	return JS_NULL;
     }
-
-    const std::string* key = ls->keyAt (n);
-    return key ? JS_NewString (ctx, key->c_str ()) : JS_NULL;
+    const auto& items = storage->at (false).getItems ();
+    return n < 0 || n >= static_cast<int> (items.size ())
+	? JS_NULL
+	: JS_NewString (ctx, std::next (items.begin (), n)->first.c_str ());
 }
 } // namespace
 
@@ -190,8 +153,8 @@ LocalStorageObject::LocalStorageObject (ScriptEngine& engine, Render::Wallpapers
 	storageId = "default";
     }
 
-    this->m_storagePath = base / (storageId + ".json");
-    this->load ();
+    this->m_screen.load (base / (storageId + ".json"));
+    this->m_global.load (base / (storageId + ".global.json"));
 
     this->m_definition = { .class_name = "ILocalStorage" };
     JS_NewClassID (this->m_engine.getRuntime (), &this->m_classId);
@@ -202,73 +165,69 @@ LocalStorageObject::LocalStorageObject (ScriptEngine& engine, Render::Wallpapers
     JS_DupValue (ctx, this->m_instance);
     JS_SetOpaque (this->m_instance, this);
 
-    JS_DefinePropertyValueStr (
-	ctx, this->m_instance, "get", JS_NewCFunction (ctx, lsGet, "get", 1), JS_PROP_ENUMERABLE
-    );
-    JS_DefinePropertyValueStr (
-	ctx, this->m_instance, "set", JS_NewCFunction (ctx, lsSet, "set", 2), JS_PROP_ENUMERABLE
-    );
-    JS_DefinePropertyValueStr (
-	ctx, this->m_instance, "remove", JS_NewCFunction (ctx, lsRemove, "remove", 1), JS_PROP_ENUMERABLE
-    );
-    JS_DefinePropertyValueStr (
-	ctx, this->m_instance, "LOCATION_SCREEN", JS_NewString (ctx, "LOCATION_SCREEN"), JS_PROP_ENUMERABLE
-    );
-    JS_DefinePropertyValueStr (
-	ctx, this->m_instance, "LOCATION_GLOBAL", JS_NewString (ctx, "LOCATION_GLOBAL"), JS_PROP_ENUMERABLE
-    );
-    JS_DefinePropertyValueStr (
-	ctx, this->m_instance, "getItem", JS_NewCFunction (ctx, lsGetItem, "getItem", 1), JS_PROP_ENUMERABLE
-    );
-    JS_DefinePropertyValueStr (
-	ctx, this->m_instance, "setItem", JS_NewCFunction (ctx, lsSetItem, "setItem", 2), JS_PROP_ENUMERABLE
-    );
-    JS_DefinePropertyValueStr (
-	ctx, this->m_instance, "removeItem", JS_NewCFunction (ctx, lsRemove, "removeItem", 1), JS_PROP_ENUMERABLE
-    );
-    JS_DefinePropertyValueStr (
-	ctx, this->m_instance, "clear", JS_NewCFunction (ctx, lsClear, "clear", 0), JS_PROP_ENUMERABLE
-    );
-    JS_DefinePropertyValueStr (
-	ctx, this->m_instance, "key", JS_NewCFunction (ctx, lsKey, "key", 1), JS_PROP_ENUMERABLE
-    );
+    const auto define = [&] (const char* name, JSValue value) {
+	JS_DefinePropertyValueStr (ctx, this->m_instance, name, value, JS_PROP_ENUMERABLE);
+    };
+    const auto method = [&] (const char* name, JSCFunction* function, const int length) {
+	define (name, JS_NewCFunction (ctx, function, name, length));
+    };
+    define ("LOCATION_SCREEN", JS_NewString (ctx, "screen"));
+    define ("LOCATION_GLOBAL", JS_NewString (ctx, "global"));
+    method ("get", lsGet, 1);
+    method ("set", lsSet, 2);
+    method ("delete", lsDelete, 1);
+    method ("clear", lsClear, 0);
+    method ("remove", lsDelete, 1);
+    method ("removeItem", lsDelete, 1);
+    method ("getItem", lsGetItem, 1);
+    method ("setItem", lsSetItem, 2);
+    method ("key", lsKey, 1);
+    JSAtom length = JS_NewAtom (ctx, "length");
     JS_DefinePropertyGetSet (
-	ctx, this->m_instance, JS_NewAtom (ctx, "length"), JS_NewCFunction (ctx, lsLength, "get", 0), JS_UNDEFINED,
-	JS_PROP_ENUMERABLE
+	ctx, this->m_instance, length, JS_NewCFunction (ctx, lsLength, "get", 0), JS_UNDEFINED, JS_PROP_ENUMERABLE
     );
+    JS_FreeAtom (ctx, length);
 }
 
 LocalStorageObject::~LocalStorageObject () { JS_FreeValue (this->m_engine.getContext (), this->m_instance); }
 
-const std::string* LocalStorageObject::findItem (const std::string& key) const {
+const std::string* LocalStorageObject::Location::findItem (const std::string& key) const {
     const auto it = this->m_data.find (key);
     return it != this->m_data.end () ? &it->second : nullptr;
 }
 
-void LocalStorageObject::setItem (const std::string& key, const std::string& value) {
-    this->m_data[key] = value;
-    this->save ();
+bool LocalStorageObject::Location::setItem (const std::string& key, const std::string& value, const size_t limit) {
+    size_t bytes = value.size ();
+    for (const auto& [name, other] : this->m_data) {
+	bytes += name == key ? 0 : other.size ();
+    }
+    if (bytes > limit) {
+	return false;
+    }
+    auto& stored = this->m_data[key];
+    // Scripts store the same thing over and over, and each save writes a file
+    if (stored != value) {
+	stored = value;
+	this->save ();
+    }
+    return true;
 }
 
-void LocalStorageObject::removeItem (const std::string& key) {
-    this->m_data.erase (key);
+bool LocalStorageObject::Location::removeItem (const std::string& key) {
+    if (this->m_data.erase (key) == 0) {
+	return false;
+    }
     this->save ();
+    return true;
 }
 
-void LocalStorageObject::clear () {
+void LocalStorageObject::Location::clear () {
     this->m_data.clear ();
     this->save ();
 }
 
-int LocalStorageObject::length () const { return static_cast<int> (this->m_data.size ()); }
-
-const std::string* LocalStorageObject::keyAt (const int n) const {
-    auto it = this->m_data.begin ();
-    std::advance (it, n);
-    return it != this->m_data.end () ? &it->first : nullptr;
-}
-
-void LocalStorageObject::load () {
+void LocalStorageObject::Location::load (const std::filesystem::path& file) {
+    this->m_storagePath = file;
     std::ifstream in (this->m_storagePath);
     if (!in.good ()) {
 	return;
@@ -286,7 +245,7 @@ void LocalStorageObject::load () {
     }
 }
 
-void LocalStorageObject::save () const {
+void LocalStorageObject::Location::save () const {
     nlohmann::json json = nlohmann::json::object ();
     for (const auto& [key, value] : this->m_data) {
 	json[key] = value;
@@ -298,7 +257,8 @@ void LocalStorageObject::save () const {
 	sLog.error ("localStorage: cannot write ", tmp);
 	return;
     }
-    out << json.dump (1);
+    // a script may store text cut in the middle of a character
+    out << json.dump (1, ' ', false, nlohmann::json::error_handler_t::replace);
     out.close ();
     // a failed write (ENOSPC) must not rename a truncated file over the good store
     if (!out.good ()) {

@@ -15,7 +15,12 @@ namespace WallpaperEngine::Render::Objects {
 struct GlyphExtent {
     float advance;
     float right;
+    /** How far the pen moves before it, for the glyph it comes after */
+    float kern = 0.0f;
 };
+
+/** Measures a character that comes after another, or first in its row (0) */
+using MeasureGlyph = std::function<GlyphExtent (char32_t code, char32_t before)>;
 
 struct TextLimits {
     /** Widest a row may be in pixels; 0 = no limit */
@@ -40,9 +45,7 @@ struct TextRow {
  * Splits text into the rows Wallpaper Engine draws (wallpaper64.exe 2.8.52, FUN_1401ac4e0): one per
  * line, broken at the last blank before `maxWidth`, or inside a word too wide for a row of its own.
  */
-std::vector<TextRow> layoutTextRows (
-    std::u32string_view text, const TextLimits& limits, const std::function<GlyphExtent (char32_t)>& measure
-);
+std::vector<TextRow> layoutTextRows (std::u32string_view text, const TextLimits& limits, const MeasureGlyph& measure);
 
 /**
  * How much wider each blank of a row gets so the row fills the width limit (`blockalign`, FUN_1401ac4e0).

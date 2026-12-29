@@ -59,12 +59,28 @@ public:
     virtual void setVolume (double volume);
     /** mpv playback rate; clamped to mpv's own 0.01..100 range */
     virtual void setSpeed (double speed);
+    /** Crops the video to this width over height, in place of keeping its own; set before it plays */
+    virtual void setAspect (float aspect);
     virtual void setPaused ();
     virtual void clearPaused ();
+    /** Paused by the wallpaper's own script, which lasts when the wallpaper itself pauses and goes on */
+    virtual void setHeld (bool held);
     /** The size it is shown at, which its picture needs no more than; 0 for its own size */
     virtual void setTargetCap (int64_t width, int64_t height);
     /** Lets the decoder shrink the video, which it can only do when the size is known before it starts */
     virtual void setKnownSourceSize (int64_t width, int64_t height);
+
+    /** Whether the video starts over at its end, as it does unless told otherwise */
+    virtual void setLoop (bool loop);
+    [[nodiscard]] virtual bool isLooping () const { return m_loop; }
+    [[nodiscard]] virtual double getSpeed () const { return m_speed; }
+    [[nodiscard]] virtual double getDuration () const;
+    [[nodiscard]] virtual double getTime () const;
+    virtual void setTime (double seconds);
+    /** Whether it plays now: it is not paused and has not stopped at its end */
+    [[nodiscard]] virtual bool isPlaying () const;
+    /** Whether it reached its end since the last call */
+    virtual bool takeEnded ();
 
     virtual void render () const;
 
@@ -82,6 +98,7 @@ private:
     void setSource (MemoryStreamProtocolUniquePtr source);
     void setSource (const std::filesystem::path& file);
     void stop ();
+    void applyPause () const;
     [[nodiscard]] bool decodesOnProcessor () const;
     /** Starts again without CUDA, which takes 160 MB and can't decode this video */
     void releaseHardwareDecode () const;
@@ -108,6 +125,11 @@ protected:
     bool m_muted = false;
     bool m_untimed = false;
     bool m_paused = false;
+    bool m_held = false;
+    bool m_loop = true;
+    double m_lastTime = 0.0;
+    bool m_wasAtEnd = false;
+    std::optional<float> m_aspect;
     std::optional<std::filesystem::path> m_file;
     std::optional<MemoryStreamProtocolUniquePtr> m_stream;
     uint32_t m_usageCount = 0;

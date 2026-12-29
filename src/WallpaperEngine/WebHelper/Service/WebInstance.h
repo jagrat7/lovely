@@ -77,6 +77,8 @@ private:
     /** run JS in the main frame, or do nothing if there is no frame yet */
     void execute (const std::string& script);
 
+    /** before the page hears of a file or folder the user picked, it may load it */
+    void allowPicked (const PropertyValue& property);
     /** one typed property as a JS literal; the ONE place a kind becomes syntax */
     static std::string renderPropertyValue (const PropertyValue& property);
     static std::string renderApplyUserProperties (const std::vector<PropertyValue>& properties);

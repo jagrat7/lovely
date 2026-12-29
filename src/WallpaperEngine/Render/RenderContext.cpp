@@ -103,6 +103,8 @@ RenderContext::resolveTexture (const Data::Model::Project& project, const std::s
     return this->m_textureCache->resolve (project, name);
 }
 
+TextureCache& RenderContext::getTextureCache () const { return *this->m_textureCache; }
+
 Media::MediaSource& RenderContext::getMediaSource () const { return this->m_mediaSource; }
 
 } // namespace WallpaperEngine::Render

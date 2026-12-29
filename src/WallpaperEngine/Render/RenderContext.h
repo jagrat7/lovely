@@ -58,6 +58,7 @@ namespace Render {
 	/** A texture of the given wallpaper; two wallpapers may use one name for different files */
 	[[nodiscard]] std::shared_ptr<const TextureProvider>
 	resolveTexture (const Data::Model::Project& project, const std::string& name) const;
+	[[nodiscard]] TextureCache& getTextureCache () const;
 	[[nodiscard]] Media::MediaSource& getMediaSource () const;
 
     private:

@@ -370,7 +370,8 @@ TEST_CASE ("includes before an #if on the first line keep the directive whole", 
     for (const int mode : { 0, 1 }) {
 	Compiled shader (locator, "lineone", { { "MODE", mode } });
 	const std::string vertex = shader.shader.vertex ();
-	const size_t directive = vertex.find ("#if MODE == 1\n");
+	// the include takes a copy of the directive along, so the shader's own is the last one
+	const size_t directive = vertex.rfind ("#if MODE == 1\n");
 
 	REQUIRE (directive != std::string::npos);
 	CHECK (vertex.find ("vec3 lineOneOffset") < directive);
