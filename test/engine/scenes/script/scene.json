@@ -26,6 +26,36 @@
       "color": "0.9 0.5 1",
       "alpha": 1,
       "visible": true
+    },
+    {
+      "id": 2,
+      "name": "left of the setting",
+      "image": "models/checker.json",
+      "origin": "40 30 0",
+      "size": "30 30",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "0.3 1 0.6",
+      "alpha": 1,
+      "visible": {
+        "value": true,
+        "script": "'use strict';\nexport function update(value) {\n\treturn engine.userProperties.side == 1;\n}"
+      }
+    },
+    {
+      "id": 3,
+      "name": "right of the setting",
+      "image": "models/checker.json",
+      "origin": "280 30 0",
+      "size": "30 30",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "0.3 1 0.6",
+      "alpha": 1,
+      "visible": {
+        "value": false,
+        "script": "'use strict';\nexport function update(value) {\n\treturn engine.userProperties.side == 2;\n}"
+      }
     }
   ]
 }

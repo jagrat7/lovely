@@ -104,6 +104,9 @@ public:
     const JSObjectAdapters& getAdapters () const { return m_adapters; }
     const Render::Wallpapers::CScene& getScene () const { return m_scene; }
     const std::map<std::string, std::unique_ptr<Modules::ScriptModule>>& getModules () const { return m_modules; }
+    /** The given settings of the wallpaper as scripts see them */
+    [[nodiscard]] JSValue
+    buildUserPropertiesObject (const std::map<std::string, Data::Model::PropertySharedPtr>& changed) const;
 
 private:
     JSValue call (JSValue module, int argc, JSValueConst argv[], const char* name);
@@ -114,8 +117,6 @@ private:
 
     void dispatchCursorEvents ();
     JSValue makeCursorEvent (const glm::vec3& worldPosition, const glm::vec3& localPosition);
-    [[nodiscard]] JSValue
-    buildUserPropertiesObject (const std::map<std::string, Data::Model::PropertySharedPtr>& changed) const;
 
     bool m_cursorLeftDown = false;
     std::optional<glm::vec3> m_lastCursorWorldPosition;
