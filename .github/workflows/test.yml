@@ -60,7 +60,7 @@ jobs:
       - name: Install the build and test dependencies
         run: |
           bash packaging/release/dependencies.sh
-          apt-get install -y -qq --no-install-recommends ccache ninja-build sway grim xwayland libgl1-mesa-dri libegl-mesa0
+          apt-get install -y -qq --no-install-recommends ccache ninja-build sway grim libgl1-mesa-dri libegl-mesa0
 
       - name: Read the CEF version
         id: cef
