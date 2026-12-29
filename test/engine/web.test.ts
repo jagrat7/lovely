@@ -105,6 +105,24 @@ test("a web wallpaper added while another one is on screen", async () => {
   });
 }, 60_000);
 
+test("set-fps reaches the browser of a page on screen", async () => {
+  const folder = addPage(join(dir, "paced"), "rgb(0, 200, 0)");
+  // the page's color says how long its own frames take: 33 ms at first
+  writeFileSync(join(folder, "index.html"), `<!doctype html><body style="margin:0;background:rgb(0, 200, 0)"><script>
+    const times = []; const pace = (t) => { times.push(t); if (times.length > 9) times.shift(); requestAnimationFrame(pace);
+      const each = (t - times[0]) / (times.length - 1); if (times.length < 9) return;
+      document.body.style.background = each > 80 ? "rgb(200, 0, 0)" : each < 26 ? "rgb(0, 0, 200)" : "rgb(0, 200, 0)"; };
+    requestAnimationFrame(pace)</script>`);
+  await expectDrawn(folder, [0, 200, 0], async (engine, drawn) => {
+    const client = await Client.open(engine, join(dir, "runtime"), join(dir, "engine.err"), true);
+    expect(await client.send("set-fps", { fps: 60 })).toMatchObject({ ok: true });
+    await drawn([0, 0, 200]);
+    expect(await client.send("set-fps", { fps: 8 })).toMatchObject({ ok: true });
+    await drawn([200, 0, 0]);
+    client.close();
+  });
+}, 60_000);
+
 test.skipIf(!Bun.which("grim"))("the first web wallpaper paints on software rendering", async () => {
   const engine = await Engine.open(undefined, undefined, undefined, true);
   try {

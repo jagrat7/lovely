@@ -4,12 +4,14 @@
 #include "WallpaperEngine/Data/Parsers/PictureParser.h"
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cmath>
 #include <cstring>
 #include <fstream>
 #include <span>
 #include <stdexcept>
+#include <stop_token>
 #include <string_view>
 
 extern "C" {
@@ -23,8 +25,6 @@ using namespace WallpaperEngine::Data::Assets;
 using namespace WallpaperEngine::Data::Parsers::PictureParser;
 
 namespace {
-/** Room for a 200 megapixel photo; more would take gigabytes to decode. */
-constexpr int64_t MAX_PIXELS = int64_t { 1 } << 28;
 constexpr std::uintmax_t MAX_FILE_BYTES = 512 * 1024 * 1024;
 constexpr uint32_t OPAQUE = 0xFF000000;
 /** The longer side given to an SVG, larger than any screen so that its shape is exact. */
@@ -44,8 +44,8 @@ using CodecPtr = std::unique_ptr<AVCodecContext, Free>;
 using FormatPtr = std::unique_ptr<AVFormatContext, Free>;
 using ScalerPtr = std::unique_ptr<SwsContext, Free>;
 
-std::string tooLarge () {
-    return "it is too large, more than " + std::to_string (MAX_PIXELS / 1'000'000) + " megapixels";
+std::string tooLarge (const int64_t maxPixels) {
+    return "it is too large, more than " + std::to_string (maxPixels / 1'000'000) + " megapixels";
 }
 
 AVCodecID codecFor (const PictureType type) {
@@ -71,7 +71,7 @@ AVCodecID codecFor (const PictureType type) {
     return AV_CODEC_ID_NONE;
 }
 
-CodecPtr openCodec (const AVCodecID id) {
+CodecPtr openCodec (const AVCodecID id, const int64_t maxPixels) {
     const AVCodec* decoder = avcodec_find_decoder (id);
     CodecPtr codec (decoder != nullptr ? avcodec_alloc_context3 (decoder) : nullptr);
 
@@ -79,14 +79,14 @@ CodecPtr openCodec (const AVCodecID id) {
 	return nullptr;
     }
 
-    codec->max_pixels = MAX_PIXELS;
+    codec->max_pixels = maxPixels;
     codec->thread_count = 1;
     return avcodec_open2 (codec.get (), decoder, nullptr) < 0 ? nullptr : std::move (codec);
 }
 
 /** A picture whose whole file is one packet, null when it is broken. */
-FramePtr decodeFile (const AVCodecID id, const Bytes file) {
-    const auto codec = openCodec (id);
+FramePtr decodeFile (const AVCodecID id, const Bytes file, const int64_t maxPixels) {
+    const auto codec = openCodec (id, maxPixels);
     const PacketPtr packet (av_packet_alloc ());
     FramePtr frame (av_frame_alloc ());
 
@@ -279,13 +279,13 @@ bool needsConversion (const AVFrame& frame) {
 }
 
 /** One picture of an AVIF, put together from its tiles, null when it is broken. */
-FramePtr decodeAvif (const AvifPicture& picture) {
+FramePtr decodeAvif (const AvifPicture& picture, const int64_t maxPixels) {
     if (picture.tiles.size () == 1) {
-	return decodeFile (AV_CODEC_ID_AV1, picture.tiles.front ());
+	return decodeFile (AV_CODEC_ID_AV1, picture.tiles.front (), maxPixels);
     }
 
     if (picture.tiles.empty () || picture.width == 0 || picture.height == 0
-	|| static_cast<int64_t> (picture.width) * picture.height > MAX_PIXELS) {
+	|| static_cast<int64_t> (picture.width) * picture.height > maxPixels) {
 	return nullptr;
     }
 
@@ -293,7 +293,7 @@ FramePtr decodeAvif (const AvifPicture& picture) {
     int tileWidth = 0, tileHeight = 0;
 
     for (size_t i = 0; i < picture.tiles.size (); i++) {
-	const auto tile = decodeFile (AV_CODEC_ID_AV1, picture.tiles[i]);
+	const auto tile = decodeFile (AV_CODEC_ID_AV1, picture.tiles[i], maxPixels);
 
 	if (i == 0 && tile != nullptr) {
 	    tileWidth = tile->width;
@@ -325,14 +325,14 @@ FramePtr decodeAvif (const AvifPicture& picture) {
 }
 
 /** An AVIF with premultiplied alpha where it has an alpha plane, null when it is broken. */
-std::pair<FramePtr, bool> decodeAvif (const Avif& avif) {
-    auto color = decodeAvif (avif.color);
+std::pair<FramePtr, bool> decodeAvif (const Avif& avif, const int64_t maxPixels) {
+    auto color = decodeAvif (avif.color, maxPixels);
 
     if (color == nullptr || !avif.alpha.has_value ()) {
 	return { std::move (color), false };
     }
 
-    const auto alpha = decodeAvif (*avif.alpha);
+    const auto alpha = decodeAvif (*avif.alpha, maxPixels);
 
     if (alpha == nullptr) {
 	return { nullptr, false };
@@ -398,6 +398,8 @@ bool isVideo (const std::filesystem::path& path) {
 }
 
 struct Decoder {
+    int64_t maxPixels = 0;
+
     /** instead of a frame */
     std::unique_ptr<SvgPicture> svg;
 
@@ -437,7 +439,7 @@ struct Decoder {
 	AVFormatContext* opened = nullptr;
 	const std::string url = "file:" + path.string ();
 	this->gif.reset ();
-	this->codec = openCodec (AV_CODEC_ID_GIF);
+	this->codec = openCodec (AV_CODEC_ID_GIF, this->maxPixels);
 
 	if (this->codec == nullptr
 	    || avformat_open_input (&opened, url.c_str (), av_find_input_format ("gif"), nullptr) < 0) {
@@ -453,7 +455,7 @@ struct Decoder {
 	const auto& next = this->frames[this->current];
 	// browsers take a time this short as unset
 	this->seconds = next.milliseconds <= 10 ? 0.1 : next.milliseconds / 1000.0;
-	const auto decoded = decodeFile (AV_CODEC_ID_WEBP, webpFrameFile (next));
+	const auto decoded = decodeFile (AV_CODEC_ID_WEBP, webpFrameFile (next), this->maxPixels);
 
 	if (decoded == nullptr || static_cast<uint32_t> (decoded->width) != next.width
 	    || static_cast<uint32_t> (decoded->height) != next.height) {
@@ -484,7 +486,7 @@ struct Decoder {
 class FFmpegPicture final : public PictureDecoder {
 public:
     bool isVideo (const std::filesystem::path& path) const override { return ::isVideo (path); }
-    std::string load (const std::filesystem::path& path) override;
+    std::string load (const std::filesystem::path& path, int64_t maxPixels) override;
     std::vector<uint32_t> draw (const PictureFile::Part& part, int width, int height) const override;
     void advance () override;
     double frameTime () const override;
@@ -495,7 +497,7 @@ private:
 };
 } // namespace
 
-std::string FFmpegPicture::load (const std::filesystem::path& path) {
+std::string FFmpegPicture::load (const std::filesystem::path& path, const int64_t maxPixels) {
     this->m_path = path;
     std::ifstream stream (this->m_path, std::ios::binary | std::ios::ate);
     const auto size = stream ? static_cast<std::uintmax_t> (stream.tellg ()) : 0;
@@ -509,6 +511,7 @@ std::string FFmpegPicture::load (const std::filesystem::path& path) {
     }
 
     auto decoder = std::make_unique<Decoder> ();
+    decoder->maxPixels = maxPixels;
     decoder->file.resize (size);
     stream.seekg (0);
 
@@ -546,8 +549,8 @@ std::string FFmpegPicture::load (const std::filesystem::path& path) {
 
     auto header = pictureHeader (decoder->file, *type);
 
-    if (static_cast<int64_t> (header.width) * header.height > MAX_PIXELS) {
-	return tooLarge ();
+    if (static_cast<int64_t> (header.width) * header.height > maxPixels) {
+	return tooLarge (maxPixels);
     }
 
     if (!header.complete) {
@@ -601,9 +604,9 @@ std::string FFmpegPicture::load (const std::filesystem::path& path) {
 	} else if (*type == PictureType::Avif) {
 	    const auto avif = readAvif (decoder->file);
 	    header.orientation = avif.orientation;
-	    std::tie (decoder->frame, seeThrough) = decodeAvif (avif);
+	    std::tie (decoder->frame, seeThrough) = decodeAvif (avif, maxPixels);
 	} else {
-	    decoder->frame = decodeFile (codecFor (*type), decoder->file);
+	    decoder->frame = decodeFile (codecFor (*type), decoder->file, maxPixels);
 
 	    if (decoder->frame != nullptr && needsConversion (*decoder->frame)) {
 		std::tie (decoder->frame, seeThrough) = premultiplyFrame (*decoder->frame);
@@ -725,3 +728,40 @@ double FFmpegPicture::frameTime () const {
 }
 
 extern "C" PictureDecoder* lweCreatePictureDecoder () { return new FFmpegPicture (); }
+
+extern "C" void lweFetch (const std::string& url, const std::filesystem::path& to, const std::stop_token& stop) {
+    // more than any cover, less than what would fill a disk
+    constexpr size_t MOST = 16 * 1024 * 1024;
+    const AVIOInterruptCB interrupt {
+	.callback = [] (void* token) { return static_cast<const std::stop_token*> (token)->stop_requested () ? 1 : 0; },
+	.opaque = const_cast<std::stop_token*> (&stop)
+    };
+    AVDictionary* options = nullptr;
+    av_dict_set (&options, "rw_timeout", "10000000", 0);
+    av_dict_set (&options, "protocol_whitelist", "http,https,httpproxy,tls,tcp,crypto,data", 0);
+    AVIOContext* source = nullptr;
+    const int error = avio_open2 (&source, url.c_str (), AVIO_FLAG_READ, &interrupt, &options);
+    av_dict_free (&options);
+
+    if (error < 0) {
+	char reason[AV_ERROR_MAX_STRING_SIZE] = {};
+	av_strerror (error, reason, sizeof (reason));
+	throw std::runtime_error (reason);
+    }
+
+    std::ofstream file (to, std::ios::binary | std::ios::trunc);
+    std::array<unsigned char, 32768> part {};
+    size_t size = 0;
+    int length = 0;
+
+    while (size <= MOST && (length = avio_read (source, part.data (), part.size ())) > 0) {
+	file.write (reinterpret_cast<const char*> (part.data ()), length);
+	size += static_cast<size_t> (length);
+    }
+
+    avio_closep (&source);
+
+    if (!file.flush () || size == 0 || length > 0) {
+	throw std::runtime_error ("it did not arrive whole");
+    }
+}

@@ -12,14 +12,9 @@
 #include <glm/vec4.hpp>
 
 #include "WallpaperEngine/Render/CObject.h"
+#include "WallpaperEngine/Render/Fonts/FontSet.h"
 #include "WallpaperEngine/Scripting/ScriptEngine.h"
 #include "WallpaperEngine/Scripting/ScriptableObject.h"
-
-// Forward-declare FreeType types to avoid leaking the header into users.
-struct FT_LibraryRec_;
-struct FT_FaceRec_;
-typedef struct FT_LibraryRec_* FT_Library;
-typedef struct FT_FaceRec_* FT_Face;
 
 namespace WallpaperEngine::Render::Wallpapers {
 class CScene;
@@ -46,13 +41,6 @@ public:
 
     void setup () override;
     void render () override;
-
-    /**
-     * Reads a font the wallpaper ships. Text objects that name the same font share one copy of
-     * its bytes for as long as any of them holds it, instead of each reading the whole file
-     */
-    static std::shared_ptr<const std::vector<uint8_t>>
-    readFont (const Assets::AssetLocator& locator, const std::string& path);
 
 private:
     /** A glyph and where its pen starts, in pixels right and down from the corner of the text's box */
@@ -93,9 +81,6 @@ private:
     void drawLayer (const glm::mat4& mvp, const ResolvedTransform& transform);
 
     // setup() helpers (kept small to keep the setup flow linear).
-    bool initFreeType ();
-    bool loadEmbeddedFont ();
-    bool loadSystemFont ();
     // Sets the font to the layer's point size; true when that changed it
     bool applyPointSize ();
 
@@ -103,9 +88,7 @@ private:
     std::string m_lastRenderedText;
     float m_pointSize = 0.0f;
 
-    FT_Library m_ftLibrary = nullptr;
-    FT_Face m_ftFace = nullptr;
-    std::shared_ptr<const std::vector<uint8_t>> m_fontData;
+    std::unique_ptr<Fonts::FontSet> m_fonts;
 
     GLuint m_texture = 0;
     GLuint m_program = 0;

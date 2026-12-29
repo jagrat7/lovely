@@ -421,8 +421,6 @@ set(COMMON_SOURCES
     src/WallpaperEngine/FileSystem/Adapters/Package.h
     src/WallpaperEngine/FileSystem/Adapters/Virtual.cpp
     src/WallpaperEngine/FileSystem/Adapters/Virtual.h
-    src/WallpaperEngine/FileSystem/Adapters/MediaCover.h
-    src/WallpaperEngine/FileSystem/Adapters/MediaCover.cpp
 
     src/WallpaperEngine/Audio/Drivers/Recorders/PulseAudioPlaybackRecorder.cpp
     src/WallpaperEngine/Audio/Drivers/Recorders/PulseAudioPlaybackRecorder.h
@@ -452,6 +450,10 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Input/Drivers/GLFWMouseInput.cpp
     src/WallpaperEngine/Input/Drivers/GLFWMouseInput.h
 
+    src/WallpaperEngine/Media/Cover.h
+    src/WallpaperEngine/Media/Cover.cpp
+    src/WallpaperEngine/Media/CoverColors.h
+    src/WallpaperEngine/Media/CoverColors.cpp
     src/WallpaperEngine/Media/MediaSource.h
     src/WallpaperEngine/Media/MediaSource.cpp
     src/WallpaperEngine/Media/DBusMediaSource.h
@@ -555,6 +557,11 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Objects/CParticle.cpp
     src/WallpaperEngine/Render/Utils/WorkPool.cpp
     src/WallpaperEngine/Render/Objects/CText.h
+    src/WallpaperEngine/Render/Fonts/BuiltInFont.c
+    src/WallpaperEngine/Render/Fonts/FontFinder.cpp
+    src/WallpaperEngine/Render/Fonts/FontFinder.h
+    src/WallpaperEngine/Render/Fonts/FontSet.cpp
+    src/WallpaperEngine/Render/Fonts/FontSet.h
     src/WallpaperEngine/Render/Objects/CText.cpp
     src/WallpaperEngine/Render/Objects/TextLayout.h
     src/WallpaperEngine/Render/Objects/TextLayout.cpp
@@ -697,7 +704,10 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/WebHelperStartupCost.cpp
         src/WallpaperEngine/Testing/Cases/PropertyParser.cpp
         src/WallpaperEngine/Testing/Cases/AnimationEvents.cpp
+        src/WallpaperEngine/Testing/Cases/Cover.cpp
+        src/WallpaperEngine/Testing/Cases/CoverColors.cpp
         src/WallpaperEngine/Testing/Cases/CurlNoise.cpp
+        src/WallpaperEngine/Testing/Cases/Fonts.cpp
         src/WallpaperEngine/Testing/Cases/CssHexColors.cpp
         src/WallpaperEngine/Testing/Cases/BinaryParserHardening.cpp
         src/WallpaperEngine/Testing/Cases/PuppetMotion.cpp
@@ -862,6 +872,10 @@ REPLACED_SET_EXECUTABLE_TARGET_PROPERTIES(linux-wallpaperengine-lib)
 
 add_executable(linux-wallpaperengine
     src/main.cpp)
+
+set_source_files_properties(src/WallpaperEngine/Render/Fonts/BuiltInFont.c PROPERTIES
+    COMPILE_DEFINITIONS "LWE_BUILT_IN_FONT=\"${CMAKE_CURRENT_SOURCE_DIR}/src/WallpaperEngine/Render/Fonts/RobotoMono-Regular.ttf\""
+    OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/WallpaperEngine/Render/Fonts/RobotoMono-Regular.ttf")
 
 target_link_libraries (linux-wallpaperengine PUBLIC linux-wallpaperengine-lib)
 

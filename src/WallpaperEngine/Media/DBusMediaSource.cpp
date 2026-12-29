@@ -8,6 +8,27 @@ using namespace WallpaperEngine::Media;
 // bound on the synchronous startup calls. the running poll never waits
 constexpr int REPLY_TIMEOUT_MS = 1000;
 constexpr int ERROR_LOG_LIMIT = 3;
+/** A player that answers nothing for this long hangs. Measured here, as libdbus only times out with a main loop */
+constexpr std::chrono::seconds HANGS_AFTER { 5 };
+
+static void drop (DBusPendingCall*& call) {
+    if (call != nullptr) {
+	dbus_pending_call_cancel (call);
+	dbus_pending_call_unref (call);
+	call = nullptr;
+    }
+}
+
+/** MPRIS counts in microseconds, Wallpaper Engine's scripts in whole seconds */
+static double wholeSeconds (DBusMessageIter& value) {
+    int64_t microseconds = 0;
+
+    if (const int type = dbus_message_iter_get_arg_type (&value); type == DBUS_TYPE_INT64 || type == DBUS_TYPE_UINT64) {
+	dbus_message_iter_get_basic (&value, &microseconds);
+    }
+
+    return static_cast<double> (microseconds / 1'000'000);
+}
 
 DBusHandlerResult dbus_message_filter (DBusConnection* connection, DBusMessage* message, void* user_data) {
     const auto mediaSource = static_cast<DBusMediaSource*> (user_data);
@@ -90,11 +111,8 @@ DBusMediaSource::~DBusMediaSource () {
 	return;
     }
 
-    if (this->m_positionCall != nullptr) {
-	dbus_pending_call_cancel (this->m_positionCall);
-	dbus_pending_call_unref (this->m_positionCall);
-    }
-
+    drop (this->m_positionCall);
+    drop (this->m_metadataCall);
     dbus_connection_remove_filter (this->m_connection, dbus_message_filter, this);
 
     dbus_connection_unref (this->m_connection);
@@ -104,99 +122,127 @@ void DBusMediaSource::parseMetadata (DBusMessageIter& variant) {
     DBusMessageIter dict;
     dbus_message_iter_recurse (&variant, &dict);
 
-    bool metadataUpdate = false;
-    bool albumUpdate = false;
+    // a player always sends everything it knows, so what it leaves out this song doesn't have
+    std::string title, artist, album, artUrl;
+    double duration = 0.0;
+    const auto text = [] (DBusMessageIter& value) -> std::string {
+	const char* read = nullptr;
+	if (dbus_message_iter_get_arg_type (&value) == DBUS_TYPE_STRING) {
+	    dbus_message_iter_get_basic (&value, &read);
+	}
+	return read ?: "";
+    };
 
     while (dbus_message_iter_get_arg_type (&dict) == DBUS_TYPE_DICT_ENTRY) {
 	DBusMessageIter entry;
 	dbus_message_iter_recurse (&dict, &entry);
 
-	const char* key = nullptr;
-	dbus_message_iter_get_basic (&entry, &key);
-
-	std::string keyStr = key ?: "";
+	const std::string key = text (entry);
 
 	DBusMessageIter value;
 	dbus_message_iter_next (&entry);
 	dbus_message_iter_recurse (&entry, &value);
 
-	if (keyStr == "xesam:title") {
-	    const char* title = nullptr;
-	    dbus_message_iter_get_basic (&value, &title);
-
-	    std::string titleStr = title ?: "";
-
-	    if (this->m_mediaInfo.title != titleStr) {
-		this->m_mediaInfo.title = titleStr;
-		metadataUpdate = true;
-	    }
-	} else if (keyStr == "xesam:artist") {
-	    DBusMessageIter arr;
-
-	    dbus_message_iter_recurse (&value, &arr);
-
-	    if (dbus_message_iter_get_arg_type (&arr) == DBUS_TYPE_STRING) {
-		const char* artist = nullptr;
-		dbus_message_iter_get_basic (&arr, &artist);
-
-		std::string artistStr = artist ?: "";
-
-		if (this->m_mediaInfo.artist != artistStr) {
-		    this->m_mediaInfo.artist = artistStr;
-		    metadataUpdate = true;
-		}
-	    }
-	} else if (keyStr == "xesam:album") {
-	    const char* album = nullptr;
-	    dbus_message_iter_get_basic (&value, &album);
-
-	    std::string albumStr = album ?: "";
-
-	    if (this->m_mediaInfo.album != albumStr) {
-		this->m_mediaInfo.album = albumStr;
-		albumUpdate = true;
-	    }
-	} else if (keyStr == "mpris:artUrl") {
-	    const char* artUrl = nullptr;
-	    dbus_message_iter_get_basic (&value, &artUrl);
-
-	    std::string artUrlStr = artUrl ?: "";
-
-	    if (artUrlStr.empty () && this->m_mediaInfo.url.has_value ()) {
-		this->m_mediaInfo.url.reset ();
-		albumUpdate = true;
-	    } else if (this->m_mediaInfo.url.has_value () && artUrlStr != *this->m_mediaInfo.url) {
-		this->m_mediaInfo.url = artUrlStr;
-		albumUpdate = true;
-	    } else if (!this->m_mediaInfo.url.has_value ()) {
-		this->m_mediaInfo.url = artUrlStr;
-		albumUpdate = true;
-	    }
-	} else if (keyStr == "mpris:length") {
-	    int64_t length = 0;
-	    dbus_message_iter_get_basic (&value, &length);
-
-	    if (this->m_mediaInfo.duration != length) {
-		this->m_mediaInfo.duration = length;
-		metadataUpdate = true;
-	    }
+	if (key == "xesam:title") {
+	    title = text (value);
+	} else if (key == "xesam:artist" && dbus_message_iter_get_arg_type (&value) == DBUS_TYPE_ARRAY) {
+	    DBusMessageIter first;
+	    dbus_message_iter_recurse (&value, &first);
+	    artist = text (first);
+	} else if (key == "xesam:album") {
+	    album = text (value);
+	} else if (key == "mpris:artUrl") {
+	    artUrl = text (value);
+	} else if (key == "mpris:length") {
+	    duration = wholeSeconds (value);
 	}
 
 	dbus_message_iter_next (&dict);
     }
 
-    sLog.debug (
-	"Player metadata received: title=", this->m_mediaInfo.title, ",artist=", this->m_mediaInfo.artist,
-	",album=", this->m_mediaInfo.album, ",url=", this->m_mediaInfo.url.has_value () ? *this->m_mediaInfo.url : ""
-    );
+    auto& info = this->m_mediaInfo;
+    const bool changed
+	= info.title != title || info.artist != artist || info.album != album || info.duration != duration;
+    info.title = title;
+    info.artist = artist;
+    info.album = album;
+    info.duration = duration;
 
-    if (metadataUpdate) {
+    sLog.debug ("Player metadata received: title=", title, ",artist=", artist, ",album=", album, ",url=", artUrl);
+
+    if (changed) {
 	this->fireMetadataListeners ();
     }
 
-    if (albumUpdate) {
+    this->requestCover (artUrl);
+}
+
+void DBusMediaSource::requestCover (const std::string& url) {
+    if (url == this->m_coverUrl) {
+	return;
+    }
+
+    this->m_coverUrl = url;
+
+    // a download ends early, a picture that is being decoded only when it is done
+    if (this->m_coverLoad != nullptr) {
+	this->m_coverLoad->thread.request_stop ();
+    }
+
+    if (url.empty ()) {
+	if (this->m_mediaInfo.cover != nullptr) {
+	    this->m_mediaInfo.cover = nullptr;
+	    this->fireAlbumArtListeners ();
+	}
+	return;
+    }
+
+    // the last one stays until this one is there
+    if (this->m_coverLoad == nullptr) {
+	this->loadWantedCover ();
+    }
+}
+
+void DBusMediaSource::loadWantedCover () {
+    this->m_coverLoad = std::make_unique<CoverLoad> ();
+    this->m_coverLoad->thread
+	= std::jthread ([load = this->m_coverLoad.get (), url = this->m_coverUrl] (const std::stop_token& stop) {
+	      load->cover = loadCover (url, stop);
+	      load->done = true;
+	  });
+}
+
+void DBusMediaSource::collectCover () {
+    if (this->m_coverLoad == nullptr || !this->m_coverLoad->done) {
+	return;
+    }
+
+    const auto load = std::move (this->m_coverLoad);
+    const bool outdated = load->thread.get_stop_token ().stop_requested ();
+    load->thread.join ();
+
+    if (outdated) {
+	if (!this->m_coverUrl.empty ()) {
+	    this->loadWantedCover ();
+	}
+	return;
+    }
+
+    if (load->cover != this->m_mediaInfo.cover) {
+	this->m_mediaInfo.cover = load->cover;
 	this->fireAlbumArtListeners ();
     }
+}
+
+void DBusMediaSource::forgetSong () {
+    auto& info = this->m_mediaInfo;
+
+    if (info.playbackState != PlaybackState::Stopped || !info.title.empty ()) {
+	info = { .playbackState = PlaybackState::Stopped, .cover = std::move (info.cover) };
+	this->fireMetadataListeners ();
+    }
+
+    this->requestCover ("");
 }
 
 void DBusMediaSource::parsePlaybackStatus (DBusMessageIter& variant, const char* sender) {
@@ -205,11 +251,17 @@ void DBusMediaSource::parsePlaybackStatus (DBusMessageIter& variant, const char*
     std::string statusStr = status ?: "";
     PlaybackState newState = this->m_mediaInfo.playbackState;
 
-    if (statusStr == "Playing") {
-	if (sender != nullptr) {
-	    this->m_currentPlayer = sender;
-	}
+    if (sender != nullptr
+	&& ((statusStr == "Playing" && this->m_currentPlayer != sender) || (this->m_hangs && statusStr != "Stopped"))) {
+	this->m_currentPlayer = sender;
+	this->m_hangs = false;
+	this->m_unansweredSince.reset ();
+	// the last player can still owe an answer
+	drop (this->m_positionCall);
+	this->requestMetadata ();
+    }
 
+    if (statusStr == "Playing") {
 	newState = PlaybackState::Playing;
     } else if (statusStr == "Paused") {
 	newState = PlaybackState::Paused;
@@ -224,8 +276,7 @@ void DBusMediaSource::parsePlaybackStatus (DBusMessageIter& variant, const char*
 }
 
 void DBusMediaSource::parsePosition (DBusMessageIter& variant) {
-    int64_t position = 0;
-    dbus_message_iter_get_basic (&variant, &position);
+    const double position = wholeSeconds (variant);
 
     if (this->m_mediaInfo.position != position) {
 	this->m_mediaInfo.position = position;
@@ -247,6 +298,9 @@ void DBusMediaSource::update () {
 	;
 
     this->collectPositionReply ();
+    this->forgetHangingPlayer ();
+    this->collectMetadataReply ();
+    this->collectCover ();
 }
 
 DBusMessage* DBusMediaSource::dbusMessage (
@@ -314,27 +368,41 @@ void DBusMediaSource::detectPlayer () {
 	return;
     }
 
+    // one that plays, or else one that is paused, whose song and cover are still what is on
     for (const auto& player : players) {
-	// also get playback status
-	reply = this->dbusMessage (
+	DBusMessage* status = this->dbusMessage (
 	    player.c_str (), "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "Get",
 	    "org.mpris.MediaPlayer2.Player", "PlaybackStatus"
 	);
 
-	if (reply == nullptr) {
-	    return;
+	if (status == nullptr) {
+	    continue;
 	}
 
-	Data::Utils::ScopeGuard guard2 ([reply] { dbus_message_unref (reply); });
+	Data::Utils::ScopeGuard guard2 ([status] { dbus_message_unref (status); });
 
 	DBusMessageIter outer;
-	dbus_message_iter_init (reply, &outer);
 	DBusMessageIter variant;
+
+	if (!dbus_message_iter_init (status, &outer) || dbus_message_iter_get_arg_type (&outer) != DBUS_TYPE_VARIANT) {
+	    continue;
+	}
+
 	dbus_message_iter_recurse (&outer, &variant);
+	const char* text = "";
 
-	this->parsePlaybackStatus (variant, player.c_str ());
+	if (dbus_message_iter_get_arg_type (&variant) == DBUS_TYPE_STRING) {
+	    dbus_message_iter_get_basic (&variant, &text);
+	}
 
-	if (this->m_currentPlayer.has_value ()) {
+	const std::string state = text;
+
+	if (state == "Playing" || (state == "Paused" && !this->m_currentPlayer.has_value ())) {
+	    this->m_currentPlayer = player;
+	    this->m_mediaInfo.playbackState = state == "Playing" ? PlaybackState::Playing : PlaybackState::Paused;
+	}
+
+	if (state == "Playing") {
 	    break;
 	}
     }
@@ -371,7 +439,8 @@ void DBusMediaSource::performUpdate () {
     }
 
     const char* iface = "org.mpris.MediaPlayer2.Player";
-    const char* prop = "Position";
+    // one that hung may play something else by the time it answers
+    const char* prop = this->m_hangs ? "PlaybackStatus" : "Position";
 
     DBusMessage* msg = dbus_message_new_method_call (
 	this->m_currentPlayer.value ().c_str (), "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "Get"
@@ -382,6 +451,67 @@ void DBusMediaSource::performUpdate () {
 
     if (!dbus_connection_send_with_reply (this->m_connection, msg, &this->m_positionCall, REPLY_TIMEOUT_MS)) {
 	this->m_positionCall = nullptr;
+    }
+
+    if (!this->m_unansweredSince.has_value ()) {
+	this->m_unansweredSince = std::chrono::steady_clock::now ();
+    }
+}
+
+void DBusMediaSource::forgetHangingPlayer () {
+    if (!this->m_unansweredSince.has_value ()
+	|| std::chrono::steady_clock::now () - *this->m_unansweredSince < HANGS_AFTER) {
+	return;
+    }
+
+    // it may have lost the question, so it gets another one
+    drop (this->m_positionCall);
+    this->m_unansweredSince.reset ();
+
+    if (!this->m_hangs) {
+	sLog.out ("The music player ", this->m_currentPlayer.value (), " does not answer any more");
+	this->m_hangs = true;
+	this->forgetSong ();
+    }
+}
+
+void DBusMediaSource::requestMetadata () {
+    drop (this->m_metadataCall);
+
+    const char* iface = "org.mpris.MediaPlayer2.Player";
+    const char* prop = "Metadata";
+    DBusMessage* msg = dbus_message_new_method_call (
+	this->m_currentPlayer->c_str (), "/org/mpris/MediaPlayer2", "org.freedesktop.DBus.Properties", "Get"
+    );
+    Data::Utils::ScopeGuard guard ([msg] { dbus_message_unref (msg); });
+    dbus_message_append_args (msg, DBUS_TYPE_STRING, &iface, DBUS_TYPE_STRING, &prop, DBUS_TYPE_INVALID);
+
+    if (!dbus_connection_send_with_reply (this->m_connection, msg, &this->m_metadataCall, REPLY_TIMEOUT_MS)) {
+	this->m_metadataCall = nullptr;
+    }
+}
+
+void DBusMediaSource::collectMetadataReply () {
+    if (this->m_metadataCall == nullptr || !dbus_pending_call_get_completed (this->m_metadataCall)) {
+	return;
+    }
+
+    DBusMessage* reply = dbus_pending_call_steal_reply (this->m_metadataCall);
+    dbus_pending_call_unref (this->m_metadataCall);
+    this->m_metadataCall = nullptr;
+
+    if (reply == nullptr) {
+	return;
+    }
+
+    Data::Utils::ScopeGuard guard ([reply] { dbus_message_unref (reply); });
+    DBusMessageIter outer;
+
+    if (dbus_message_get_type (reply) != DBUS_MESSAGE_TYPE_ERROR && dbus_message_iter_init (reply, &outer)
+	&& dbus_message_iter_get_arg_type (&outer) == DBUS_TYPE_VARIANT) {
+	DBusMessageIter variant;
+	dbus_message_iter_recurse (&outer, &variant);
+	this->parseMetadata (variant);
     }
 }
 
@@ -413,17 +543,16 @@ void DBusMediaSource::collectPositionReply () {
 	// announces itself again through PropertiesChanged
 	if (error != DBUS_ERROR_NO_REPLY) {
 	    this->m_currentPlayer.reset ();
-
-	    if (this->m_mediaInfo.playbackState != PlaybackState::Stopped) {
-		this->m_mediaInfo.playbackState = PlaybackState::Stopped;
-		this->fireMetadataListeners ();
-	    }
+	    this->m_hangs = false;
+	    this->m_unansweredSince.reset ();
+	    this->forgetSong ();
 	}
 
 	return;
     }
 
     this->m_errorsLogged = 0;
+    this->m_unansweredSince.reset ();
 
     DBusMessageIter outer;
 
@@ -433,6 +562,14 @@ void DBusMediaSource::collectPositionReply () {
 
     DBusMessageIter variant;
     dbus_message_iter_recurse (&outer, &variant);
+
+    // what performUpdate asks one that hung
+    if (this->m_hangs && dbus_message_iter_get_arg_type (&variant) == DBUS_TYPE_STRING) {
+	this->m_hangs = false;
+	this->parsePlaybackStatus (variant, nullptr);
+	this->requestMetadata ();
+	return;
+    }
 
     if (dbus_message_iter_get_arg_type (&variant) != DBUS_TYPE_INT64) {
 	return;

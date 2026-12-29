@@ -1,8 +1,10 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <set>
 #include <string>
 #include <unistd.h>
 
@@ -44,9 +46,8 @@ struct Compiled {
 					 locator, name, this->combos, this->overrideCombos, this->textures,
 					 this->textures, this->constants, this->constants
 				     ) {
-	this->shader.retainActiveParameters (
-	    GLSLContext::get ().toGlsl (this->shader.vertex (), this->shader.fragment ())
-	);
+	this->translation = this->shader.translate ();
+	this->shader.retainActiveParameters (this->translation);
     }
 
     ComboMap combos;
@@ -54,7 +55,19 @@ struct Compiled {
     TextureMap textures;
     ShaderConstantMap constants;
     Shader shader;
+    GLSLContext::Translation translation;
 };
+
+// a vertex shader with nothing special, whose v_TexCoord is a vec4
+const std::string PLAIN_VERTEX = "attribute vec3 a_Position;\n"
+				 "attribute vec2 a_TexCoord;\n"
+				 "varying vec4 v_TexCoord;\n"
+				 "varying float v_Fade;\n"
+				 "void main() {\n"
+				 "\tgl_Position = vec4(a_Position, 1.0);\n"
+				 "\tv_TexCoord = a_TexCoord.xyxy;\n"
+				 "\tv_Fade = a_Position.z;\n"
+				 "}\n";
 } // namespace
 
 // Foliage Sway declares g_Speed and g_Phase in both stages, with different material keys and defaults, and reads
@@ -401,4 +414,172 @@ TEST_CASE ("an #endif that closes nothing is passed over", "[shaders]") {
 
     CHECK (bars.shader.findParameter ("on").vertex != nullptr);
     CHECK (bars.shader.findParameter ("off").vertex == nullptr);
+}
+
+// Regression: Simple Audio Bars turns its bars around by changing v_TexCoord in the fragment shader. HLSL lets it, GLSL
+// doesn't, and its layer was drawn as a plain white box.
+TEST_CASE ("a fragment shader may change its varyings", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write ("turned.vert", PLAIN_VERTEX);
+    folder.write (
+	"turned.frag",
+	"varying vec4 v_TexCoord; // from the vertex shader\n"
+	"varying float v_Fade;\n"
+	"uniform sampler2D g_Texture0;\n"
+	"vec2 centred(vec2 v_TexCoord) { v_TexCoord -= 0.5; return v_TexCoord; }\n"
+	"void main() {\n"
+	"\tv_TexCoord . y = 1.0 - v_TexCoord.y;\n"
+	"\tv_TexCoord.xy = v_TexCoord.yx;\n"
+	"\tv_TexCoord[2]++;\n"
+	"#if TURNED\n"
+	"\tv_Fade *= 0.5;\n"
+	"#endif\n"
+	"\tgl_FragColor = texSample2D(g_Texture0, centred(v_TexCoord.xy)) * v_Fade;\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+
+    for (const int turned : { 0, 1 }) {
+	const Compiled shader (locator, "turned", { { "TURNED", turned } });
+	// both stages still meet under the names the shader gave
+	CHECK (shader.translation.vertex.find ("out vec4 v_TexCoord;") != std::string::npos);
+	CHECK (shader.translation.fragment.find ("in vec4 v_TexCoord;") != std::string::npos);
+	CHECK (shader.translation.fragmentUniforms.contains ("g_Texture0"));
+    }
+}
+
+// Regression: effects that follow the pointer or draw constellations multiply a vec4 with a vec2, which HLSL cuts to a
+// vec2, and were skipped.
+TEST_CASE ("the longer of two vectors is cut down to the shorter one", "[shaders]") {
+    const ShaderFolder folder;
+    const std::string line = GENERATE (
+	"vec2 at = v_TexCoord * u_Size;", "vec2 at = u_Size - v_TexCoord;",
+	"vec2 at = (v_TexCoord * 2.0 - 1.0 - u_Size) / u_Size;", "vec2 at = u_Size; at *= v_TexCoord;",
+	"vec2 at = u_Size * vec3(1.0, 2.0, 3.0);"
+    );
+    CAPTURE (line);
+    folder.write ("cut.vert", PLAIN_VERTEX);
+    folder.write (
+	"cut.frag",
+	"varying vec4 v_TexCoord;\nuniform vec2 u_Size;\nuniform sampler2D g_Texture0;\nvoid main() {\n\t" + line
+	    + "\n\tgl_FragColor = texSample2D(g_Texture0, at);\n}\n"
+    );
+    const auto locator = folder.locator ();
+
+    const Compiled shader (locator, "cut", {});
+    CHECK (shader.translation.fragmentUniforms.contains ("u_Size"));
+}
+
+// Regression: an audio circle declares v_TexCoord as a vec4 in the vertex shader and a vec2 in the fragment shader. It
+// was made a vec4 in both, and "vec2 at = v_TexCoord;" reached NVIDIA's compiler as it was, which refused it.
+TEST_CASE ("a varying shorter in one stage keeps its length there", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write ("circle.vert", PLAIN_VERTEX);
+    folder.write (
+	"circle.frag",
+	"varying vec2 v_TexCoord;\n"
+	"void main() {\n"
+	"\tvec2 at = v_TexCoord;\n"
+	"\tat = abs(v_TexCoord) + -v_TexCoord * at.x;\n"
+	"\tgl_FragColor = vec4(at, v_TexCoord.y, 1.0);\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+    const Compiled shader (locator, "circle", {});
+    const std::string code = shader.translation.fragment.substr (0, shader.translation.fragment.find ("#if 0"));
+
+    REQUIRE (code.find ("in vec4 v_TexCoord;") != std::string::npos);
+
+    for (size_t at = code.find ("v_TexCoord", code.find ("void main")); at != std::string::npos;
+	 at = code.find ("v_TexCoord", at + 1)) {
+	CHECK (code[at + std::string ("v_TexCoord").size ()] == '.');
+    }
+}
+
+// Regression: a sway effect's functions use M_PI above its last varying, while the includes went below that.
+TEST_CASE ("functions above the last varying reach the includes", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write ("numbers.h", "#include \"more.h\"\nfloat turn(float x) { return x * M_PI; }\n");
+    folder.write ("more.h", "#define M_PI 3.14159265359\n");
+    folder.write ("early.vert", PLAIN_VERTEX);
+    folder.write (
+	"early.frag",
+	"#include \"numbers.h\"\n"
+	"uniform float u_Speed; // {\"material\":\"speed\",\"default\":2}\n"
+	"float half_turn(float x) { return turn(x) * 0.5 + M_PI; }\n"
+	"varying vec4 v_TexCoord;\n"
+	"void main() {\n"
+	"\tgl_FragColor = vec4(half_turn(v_TexCoord.x * u_Speed));\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+    const Compiled shader (locator, "early", {});
+
+    // read again for the second try, and still there once
+    REQUIRE (shader.shader.getFragment ().getParameters ().size () == 1);
+    CHECK (shader.shader.findParameter ("speed").fragment->getFloat () == 2.0f);
+}
+
+// Regression: a tone mapping effect has its own log10, which the macro of that name turned into nonsense.
+TEST_CASE ("a shader's own function wins over the macro of that name", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write ("tone.vert", PLAIN_VERTEX);
+    folder.write (
+	"tone.frag",
+	"varying vec4 v_TexCoord;\n"
+	"uniform float u_Own;\n"
+	"float before(float x) { return log10(x) + saturate(x); }\n"
+	"#if GLSL\n"
+	"float log10(float x) { return log(x) / u_Own; }\n"
+	"#endif\n"
+	"void main() {\n"
+	"\tgl_FragColor = vec4(before(v_TexCoord.x) + log10(v_TexCoord.y));\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+    const Compiled shader (locator, "tone", {});
+
+    CHECK (shader.translation.fragmentUniforms.contains ("u_Own"));
+}
+
+// Regression: an audio bar effect ends a directive with a semicolon, which HLSL's preprocessor passes over.
+TEST_CASE ("what follows a directive is passed over", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write ("bar.vert", PLAIN_VERTEX);
+    folder.write (
+	"bar.frag",
+	"uniform float u_Few;\n"
+	"uniform float u_Many;\n"
+	"void main() {\n"
+	"#if SAMPLES == 16;\n"
+	"\tgl_FragColor = vec4(u_Few);\n"
+	"#elif SAMPLES == 32;\n"
+	"\tgl_FragColor = vec4(u_Many);\n"
+	"#endif;\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+    const Compiled shader (locator, "bar", { { "SAMPLES", 32 } });
+
+    CHECK (shader.translation.fragmentUniforms == std::set<std::string> { "u_Many" });
+}
+
+// Regression: a hue effect gives its speed a range of [0,01]. The whole annotation was dropped for it, so the speed was
+// 0 and the colors stood still. Wallpaper Engine reads annotations with JsonCpp, which takes the number.
+TEST_CASE ("a number may start with a zero in an annotation", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write ("hue.vert", PLAIN_VERTEX);
+    folder.write (
+	"hue.frag",
+	"uniform float u_Speed; // {\"material\":\"Speed\",\"range\":[-01,010.05],\"default\":007}\n"
+	"uniform float u_Name; // {\"material\":\"say \\\"001\\\" 002\",\"default\":0.50,\"range\":[00,1e05]}\n"
+	"void main() {\n\tgl_FragColor = vec4(u_Speed + u_Name);\n}\n"
+    );
+    const auto locator = folder.locator ();
+    const Compiled shader (locator, "hue", {});
+
+    REQUIRE (shader.shader.findParameter ("Speed").fragment != nullptr);
+    CHECK (shader.shader.findParameter ("Speed").fragment->getFloat () == 7.0f);
+    REQUIRE (shader.shader.findParameter ("say \"001\" 002").fragment != nullptr);
+    CHECK (shader.shader.findParameter ("say \"001\" 002").fragment->getFloat () == 0.5f);
 }

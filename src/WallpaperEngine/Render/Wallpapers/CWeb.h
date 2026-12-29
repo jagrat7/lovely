@@ -47,6 +47,8 @@ protected:
     void updateMouse (const glm::ivec4& viewport);
     /** LWE_MOUSEDBG=1, read once; the mouse-trail instrument in updateMouse */
     static bool mouseDebugEnabled ();
+    /** How often the browser should draw the page */
+    [[nodiscard]] uint32_t wantedFramerate () const;
     void injectProperties ();
     void injectAudio ();
     void checkPainted ();
@@ -61,6 +63,8 @@ private:
 
     int m_width = 16;
     int m_height = 16;
+    /** the rate the helper was last told */
+    uint32_t m_framerate = 0;
 
     WallpaperEngine::Input::MouseClickStatus m_leftClick = Input::Released;
     WallpaperEngine::Input::MouseClickStatus m_rightClick = Input::Released;

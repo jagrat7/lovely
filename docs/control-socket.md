@@ -159,7 +159,7 @@ The last column says which commands take [`screens`](#screens).
 | `set-parallax` | `enabled` | Whether layers shift with the mouse | yes |
 | `set-particles` | `enabled` | Turns particles on or off; a scene loads again | yes |
 | `set-automute` | `enabled` | Whether to mute while another app plays sound | no |
-| `set-fps` | `fps`, 1 to 480 | Sets how many frames are drawn each second | no |
+| `set-fps` | `fps`, 1 to 480 | Sets how many frames are drawn each second; web pages draw at most 60 | no |
 | `set-fullscreen` | `behavior`: `off`, `pause` or `stop` | What to do while an app is fullscreen | no |
 | `set-fullscreen-ignore` | `app_ids`, up to 128 names | Apps whose fullscreen windows don't count (Wayland only) | no |
 | `set-app-conditions` | `behavior` as above, and `names`, up to 128 programs | Pauses or stops while one of those programs runs | no |

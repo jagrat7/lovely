@@ -4,8 +4,6 @@
 
 #include "AssetLoadException.h"
 
-#include "WallpaperEngine/FileSystem/Adapters/MediaCover.h"
-#include "WallpaperEngine/Media/MediaSource.h"
 
 #include <mutex>
 #include <set>
@@ -148,15 +146,12 @@ bool packageInsideFolder (const std::filesystem::path& folder, const std::filesy
 }
 } // namespace
 
-AssetLocatorUniquePtr WallpaperEngine::Assets::setupAssetLocator (
-    const std::string& bg, const std::filesystem::path& assetsPath, Media::MediaSource& mediaSource
-) {
+AssetLocatorUniquePtr
+WallpaperEngine::Assets::setupAssetLocator (const std::string& bg, const std::filesystem::path& assetsPath) {
     auto container = std::make_unique<Container> ();
 
     const std::filesystem::path path = bg;
 
-    container->registerAdapterFactory (std::make_unique<MediaCoverFactory> (mediaSource));
-    container->mount ("$mediaThumbnail", "$mediaThumbnail");
     container->mount (path, "/");
 
     std::error_code packageError;

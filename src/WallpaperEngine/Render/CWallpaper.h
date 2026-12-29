@@ -231,13 +231,10 @@ private:
     GLint a_TexCoord = GL_NONE;
     GLint g_CC = GL_NONE;
     GLint g_SrgbOut = GL_NONE;
-    GLint g_Border = GL_NONE;
-    GLint g_Nearest = GL_NONE;
-    GLint g_Alpha = GL_NONE;
     GLint g_Padding = GL_NONE;
     /** The framebuffer to draw the background to */
     GLuint m_destFramebuffer = GL_NONE;
-    /** Setups OpenGL's shaders for this wallpaper backbuffer */
+    /** Sets up the shader that puts the wallpaper on a screen, for the first picture, when hasAlpha is known */
     void setupShaders ();
     /** List of FBOs registered for this wallpaper */
     std::map<std::string, std::shared_ptr<const CFBO>> m_fbos = {};

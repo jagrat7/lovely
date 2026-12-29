@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <utility>
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -141,8 +142,8 @@ CImage::CImage (Wallpapers::CScene& scene, const Image& image) :
     // detect texture (if any)
     if (this->m_texture == nullptr) {
 	if (this->m_image.model->solidlayer && size.x == 0.0f && size.y == 0.0f) {
-	    size.x = scene_width;
-	    size.y = scene_height;
+	    // an empty one is never drawn (see setup), only its place and scripts count
+	    size = this->m_image.empty ? glm::vec2 (1.0f) : glm::vec2 (scene_width, scene_height);
 	}
 	// if (this->m_image->isSolid ()) // layer receives cursor events:
 	// https://docs.wallpaperengine.io/en/scene/scenescript/reference/event/cursor.html same applies to effects
@@ -614,6 +615,11 @@ void CImage::setup () {
     }
     m_builtVisible = m_image.visible->value->getBool ();
 
+    // authors keep scripts on a solid layer of size zero, which shows nothing
+    if (this->m_image.model->solidlayer && this->m_image.empty) {
+	return;
+    }
+
     // TODO: CHECK ORDER OF THINGS, 2419444134'S ID 27 DEPENDS ON 104'S COMPOSITE_A WHEN OUR LAST RENDER IS ON
     // COMPOSITE_B
     // TODO: SUPPORT PASSTHROUGH (IT'S A SHADER)
@@ -649,6 +655,8 @@ void CImage::setup () {
     // prepare the passes list
     if (!debug.baseOnly && !this->getImage ().effects.empty ()) {
 	// generate the effects used by this material
+	bool first = true;
+
 	for (const auto& cur : this->m_image.effects) {
 	    if (std::find (debug.skipEffects.begin (), debug.skipEffects.end (), static_cast<int> (cur->id))
 		!= debug.skipEffects.end ()) {
@@ -661,6 +669,7 @@ void CImage::setup () {
 		continue;
 	    }
 
+	    const bool drawsLayer = std::exchange (first, false) && this->m_image.model->solidlayer;
 	    const size_t passesBefore = this->m_passes.size ();
 	    const size_t virtualsBefore = this->m_virtualPassess.size ();
 	    const size_t swapsBefore = this->m_swapCommands.size ();
@@ -779,6 +788,16 @@ void CImage::setup () {
 		this->m_swapCommands.resize (swapsBefore);
 		this->m_conditionalBinds.resize (bindsBefore);
 		sLog.error ("Effect '", cur->name, "' failed to build - skipping it: ", e.what ());
+
+		// A solid layer is a plain box that its first effect turns into the picture the later ones work on.
+		// Without that effect the layer is left out, as the bare box would cover what is behind it.
+		if (drawsLayer) {
+		    for (const auto* pass : this->m_passes) {
+			delete pass;
+		    }
+		    this->m_passes.clear ();
+		    return;
+		}
 	    }
 	}
     }

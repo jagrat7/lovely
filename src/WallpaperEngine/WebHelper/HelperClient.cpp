@@ -646,6 +646,14 @@ void HelperClient::resize (const InstanceId id, const uint32_t width, const uint
     this->sendStateful (encodeResize (id, width, height));
 }
 
+void HelperClient::setFramerate (const InstanceId id, const uint32_t framerate) {
+    if (const auto it = this->m_replay.find (id); it != this->m_replay.end ()) {
+	it->second.framerate = framerate;
+    }
+
+    this->sendStateful (encodeSetFramerate (id, framerate));
+}
+
 void HelperClient::mouseMove (const InstanceId id, const int32_t x, const int32_t y) {
     this->sendTransient (encodeMouseMove (id, x, y));
 }

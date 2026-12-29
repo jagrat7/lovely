@@ -27,6 +27,7 @@ public:
     bool open ();
 
     void setSize (int width, int height);
+    void setFramerate (int framerate);
     void mouseMove (int x, int y);
     void mouseClick (int x, int y, MouseButton button, bool released);
     void injectProperties (const std::vector<PropertyValue>& properties);

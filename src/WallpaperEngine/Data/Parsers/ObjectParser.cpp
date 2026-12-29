@@ -152,6 +152,7 @@ SoundUniquePtr ObjectParser::parseSound (const JSON& it, const Project& project,
 	    .playbackmode = it.optional<std::string> ("playbackmode"),
 	    .sounds = sounds,
 	    .volume = it.user ("volume", project.properties, 1.0f),
+	    .startsilent = it.optional ("startsilent", false),
 	}
     );
 }
@@ -363,6 +364,7 @@ ObjectParser::parseImage (const JSON& it, const Project& project, ObjectData bas
     const auto& properties = project.properties;
     const auto& effects = it.optional ("effects");
     const auto& animationLayers = it.optional ("animationlayers");
+    const auto size = it.user ("size", properties, glm::vec2 (0.0f))->value->getVec2 ();
 
     auto result = std::make_unique<Image> (
 	std::move (base),
@@ -373,7 +375,8 @@ ObjectParser::parseImage (const JSON& it, const Project& project, ObjectData bas
 	    .alpha = it.user ("alpha", properties, 1.0f),
 	    .color = it.color ("color", properties, Builders::ColorBuilder::White),
 	    .alignment = it.optional ("horizontalalign", it.optional ("alignment", std::string ("center"))),
-	    .size = it.user ("size", properties, glm::vec2 (0.0f))->value->getVec2 (),
+	    .size = size,
+	    .empty = it.contains ("size") && size == glm::vec2 (0.0f),
 	    .parallaxDepth = it.user ("parallaxDepth", properties, glm::vec2 (1.0f)),
 	    .colorBlendMode = it.user ("colorBlendMode", properties, 0),
 	    .brightness = it.user ("brightness", properties, 1.0f),

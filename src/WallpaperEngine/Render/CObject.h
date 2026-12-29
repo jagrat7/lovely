@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/mat3x3.hpp>
+#include <glm/mat4x4.hpp>
 #include <string>
 
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
@@ -24,6 +25,8 @@ public:
     [[nodiscard]] const AssetLocator& getAssetLocator () const;
     [[nodiscard]] int getId () const;
     [[nodiscard]] const Object& getObject () const;
+    /** Where the object is with its parents counted in, in scene.json's y-up space */
+    [[nodiscard]] glm::mat4 getTransformMatrix () const;
 
 protected:
     struct ResolvedTransform {

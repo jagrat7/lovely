@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <filesystem>
 #include <map>
 #include <ranges>
 #include <utility>
@@ -15,7 +14,6 @@
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
-#include FT_MODULE_H
 #include FT_SIZES_H
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -28,6 +26,7 @@
 #include "WallpaperEngine/Data/Model/DynamicValue.h"
 #include "WallpaperEngine/Data/Model/Object.h"
 #include "WallpaperEngine/Data/Model/UserSetting.h"
+#include "WallpaperEngine/Data/Utils/ScopeGuard.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/Camera.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
@@ -36,17 +35,6 @@
 using namespace WallpaperEngine::Render::Objects;
 
 namespace {
-// TODO: Phase 2 - load font from wallpaper's materials/fonts/ using AssetLocator
-// Phase 1 uses a system font instead of the font shipped by the wallpaper.
-// Wallpaper Engine bundles .ttf files in `materials/fonts/`; wiring those in
-// is deferred to Phase 2 along with dynamic/scripted text.
-const std::vector<std::string> kFontCandidates = {
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/TTF/DejaVuSans.ttf",
-    "/usr/share/fonts/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-};
-
 const char* kVertexShader = R"glsl(
 #version 330 core
 layout(location = 0) in vec2 aPos;
@@ -126,7 +114,9 @@ void main() {
     if (uMode == 0) {
         FragColor = uColor;
     } else if (uMode == 1) {
-        FragColor = vec4(uColor.rgb, uColor.a * texture(uTexture, vUV).r);
+        // premultiplied: white for a plain glyph, its own colours for an emoji
+        vec4 glyph = texture(uTexture, vUV);
+        FragColor = vec4(uColor.rgb * (glyph.a > 0.0 ? glyph.rgb / glyph.a : vec3(1.0)), uColor.a * glyph.a);
     } else if (uMode == 2) {
         FragColor = fieldColor();
     } else {
@@ -189,28 +179,14 @@ CText::~CText () {
     if (m_fieldTexture != 0) {
 	glDeleteTextures (1, &m_fieldTexture);
     }
-    if (m_ftFace != nullptr) {
-	FT_Done_Face (m_ftFace);
-    }
-    if (m_ftLibrary != nullptr) {
-	FT_Done_FreeType (m_ftLibrary);
-    }
 }
 
 void CText::setup () {
-    const bool scripted = m_text.text->value->getScriptSource ().has_value ();
     const auto& text = m_text.text->value->getString ();
 
-    // Nothing to render and no script to produce text later -> bail.
-    if (text.empty () && !scripted) {
-	return;
-    }
+    m_fonts = std::make_unique<Fonts::FontSet> (getAssetLocator (), m_text.font, kFieldSpread, kFieldEmPixels);
 
-    if (!initFreeType ()) {
-	return;
-    }
-
-    if (!loadEmbeddedFont () && !loadSystemFont ()) {
+    if (!m_fonts->ready ()) {
 	return;
     }
 
@@ -225,8 +201,8 @@ void CText::setup () {
     m_usesFields = wantsFields ();
 
     buildShader ();
-    // Scripted text may have an empty placeholder; use a single space so the
-    // glyph texture has non-zero dimensions until the script produces a value.
+    // A script, its own or another layer's, may fill an empty text later; use a single space so the
+    // glyph texture has non-zero dimensions until then.
     rebuildTextureFrom (text.empty () ? std::string (" ") : text);
 
     m_valid = m_program != 0 && m_vao != 0;
@@ -234,87 +210,6 @@ void CText::setup () {
     if (m_valid && m_usesLayer) {
 	fitLayer ();
     }
-}
-
-bool CText::initFreeType () {
-    if (FT_Init_FreeType (&m_ftLibrary) == 0) {
-	const FT_Int spread = kFieldSpread;
-	FT_Property_Set (m_ftLibrary, "bsdf", "spread", &spread);
-	return true;
-    }
-    sLog.error ("CText: FT_Init_FreeType failed for object ", m_text.name);
-    return false;
-}
-
-bool CText::loadEmbeddedFont () {
-    // Wallpapers packed in .pkg don't expose physical paths, so we read the font
-    // into memory and use FT_New_Memory_Face. m_fontData must outlive the face.
-    // `systemfont_*` references signal "use a system font"; let the fallback handle them.
-    if (m_text.font.empty () || m_text.font.rfind ("systemfont_", 0) == 0) {
-	return false;
-    }
-
-    try {
-	m_fontData = readFont (getAssetLocator (), m_text.font);
-
-	if (FT_New_Memory_Face (
-		m_ftLibrary, m_fontData->data (), static_cast<FT_Long> (m_fontData->size ()), 0, &m_ftFace
-	    )
-	    == 0) {
-	    return true;
-	}
-
-	sLog.error ("CText: FT_New_Memory_Face failed for '", m_text.font, "', falling back to system font");
-    } catch (const std::exception& e) {
-	sLog.error ("CText: cannot read font '", m_text.font, "': ", e.what (), ", falling back to system font");
-    }
-
-    m_fontData.reset ();
-    return false;
-}
-
-std::shared_ptr<const std::vector<uint8_t>>
-CText::readFont (const Assets::AssetLocator& locator, const std::string& path) {
-    // keyed by the locator's id, not its address: a later locator can reuse the address while text
-    // objects of the old wallpaper still hold its fonts
-    static std::map<std::pair<uint64_t, std::string>, std::weak_ptr<const std::vector<uint8_t>>> shared;
-    const auto key = std::make_pair (locator.getId (), path);
-
-    if (const auto found = shared.find (key); found != shared.end ()) {
-	if (auto font = found->second.lock ()) {
-	    return font;
-	}
-    }
-
-    const auto stream = locator.read (path);
-    stream->seekg (0, std::ios::end);
-    const auto size = stream->tellg ();
-    stream->seekg (0, std::ios::beg);
-    auto font = std::make_shared<std::vector<uint8_t>> (static_cast<size_t> (size));
-    stream->read (reinterpret_cast<char*> (font->data ()), size);
-
-    std::erase_if (shared, [] (const auto& entry) { return entry.second.expired (); });
-    shared[key] = font;
-    return font;
-}
-
-bool CText::loadSystemFont () {
-    std::string fontPath;
-    for (const auto& candidate : kFontCandidates) {
-	if (std::filesystem::exists (candidate)) {
-	    fontPath = candidate;
-	    break;
-	}
-    }
-    if (fontPath.empty ()) {
-	sLog.error ("CText: no usable system font found");
-	return false;
-    }
-    if (FT_New_Face (m_ftLibrary, fontPath.c_str (), 0, &m_ftFace) != 0) {
-	sLog.error ("CText: FT_New_Face failed for ", fontPath);
-	return false;
-    }
-    return true;
 }
 
 bool CText::applyPointSize () {
@@ -326,7 +221,7 @@ bool CText::applyPointSize () {
 	return false;
     }
     m_pointSize = pointSize;
-    FT_Set_Char_Size (m_ftFace, 0, static_cast<FT_F26Dot6> (pointSize * 64.0f), kDpi, kDpi);
+    m_fonts->setSize (pointSize, kDpi);
     return true;
 }
 
@@ -361,7 +256,7 @@ glm::vec2 computeTextAlignmentOffset (
 
 bool CText::wantsFields () const {
     // Any font effect draws from the fields; bitmap fonts have no outlines to make them from
-    return FT_IS_SCALABLE (m_ftFace)
+    return FT_IS_SCALABLE (m_fonts->main ().face)
 	&& (m_text.msdf || m_text.outline->value->getBool () || m_text.blur->value->getBool ()
 	    || m_text.dropShadow->value->getBool ());
 }
@@ -373,9 +268,11 @@ void CText::rebuildTextureFrom (const std::string& text) {
     // Safe to call repeatedly: GL handles (texture, VAO, VBO) are reused when
     // already allocated, so dynamic/scripted text can regenerate the glyph
     // bitmap every time the rendered string changes without leaking.
-    FT_GlyphSlot slot = m_ftFace->glyph;
+    FT_GlyphSlot slot = nullptr;
     const auto load = [&] (const char32_t code, const FT_Int32 flags) {
-	return FT_Load_Char (m_ftFace, code == U'\t' ? U' ' : code, flags) == 0;
+	const FT_Face face = m_fonts->faceFor (code).face;
+	slot = face->glyph;
+	return FT_Load_Char (face, code == U'\t' ? U' ' : code, flags | FT_LOAD_COLOR) == 0;
     };
     const auto advance = [&] { return static_cast<float> (slot->advance.x >> 6) + m_text.spacing.x; };
     const auto measure = [&] (const char32_t code) -> GlyphExtent {
@@ -386,17 +283,22 @@ void CText::rebuildTextureFrom (const std::string& text) {
 	return { advance (), static_cast<float> ((metrics.horiBearingX + metrics.width) >> 6) };
     };
 
-    const std::u32string ellipsis = FT_Get_Char_Index (m_ftFace, U'\u2026') != 0 ? U"\u2026" : U"...";
+    const std::u32string ellipsis = FT_Get_Char_Index (m_fonts->main ().face, U'\u2026') != 0 ? U"\u2026" : U"...";
     const float maxWidth = m_text.limitwidth ? m_text.maxwidth : 0.0f;
+    auto characters = decodeUtf8 (text);
+    // they join or vary the characters around them and have no picture of their own
+    std::erase_if (characters, [] (const char32_t code) {
+	return (code >= 0xFE00 && code <= 0xFE0F) || (code >= 0x200B && code <= 0x200F) || code == 0xFEFF;
+    });
     const auto rows = layoutTextRows (
-	decodeUtf8 (text),
+	characters,
 	{ .maxWidth = maxWidth,
 	  .maxRows = m_text.limitrows ? static_cast<size_t> (std::max (m_text.maxrows, 0)) : 0,
 	  .ellipsis = m_text.limituseellipsis ? ellipsis : U"" },
 	measure
     );
 
-    const auto& metrics = m_ftFace->size->metrics;
+    const auto& metrics = m_fonts->main ().text->metrics;
     const float ascender = static_cast<float> (metrics.ascender >> 6);
     const float descender = static_cast<float> (metrics.descender >> 6);
     const float lineSpacing = static_cast<float> (metrics.height >> 6) + m_text.spacing.y;
@@ -478,14 +380,21 @@ void CText::rebuildTextureFrom (const std::string& text) {
 }
 
 void CText::rasterize (const std::vector<PlacedGlyph>& glyphs, const glm::ivec2& size) {
-    FT_GlyphSlot slot = m_ftFace->glyph;
-    std::vector<uint8_t> pixels (static_cast<size_t> (size.x) * size.y, 0);
+    // emoji have colours of their own; a text without any keeps one byte per pixel
+    const bool colored = std::ranges::any_of (glyphs, [this] (const PlacedGlyph& glyph) {
+	return FT_HAS_COLOR (m_fonts->faceFor (glyph.code).face);
+    });
+    const size_t channels = colored ? 4 : 1;
+    std::vector<uint8_t> pixels (static_cast<size_t> (size.x) * size.y * channels, 0);
 
     for (const auto& [code, pen] : glyphs) {
-	if (FT_Load_Char (m_ftFace, code, FT_LOAD_RENDER) != 0) {
+	const FT_Face face = m_fonts->faceFor (code).face;
+	const FT_GlyphSlot slot = face->glyph;
+	if (FT_Load_Char (face, code, FT_LOAD_RENDER | FT_LOAD_COLOR) != 0) {
 	    continue;
 	}
 	const auto& bmp = slot->bitmap;
+	const bool picture = bmp.pixel_mode == FT_PIXEL_MODE_BGRA;
 	const glm::ivec2 origin = glm::ivec2 (glm::round (pen)) + glm::ivec2 (slot->bitmap_left, -slot->bitmap_top);
 	for (int y = 0; y < static_cast<int> (bmp.rows); ++y) {
 	    for (int x = 0; x < static_cast<int> (bmp.width); ++x) {
@@ -493,9 +402,12 @@ void CText::rasterize (const std::vector<PlacedGlyph>& glyphs, const glm::ivec2&
 		if (at.x < 0 || at.x >= size.x || at.y < 0 || at.y >= size.y) {
 		    continue;
 		}
-		// Slanted glyphs overlap their neighbour's box
-		auto& pixel = pixels[static_cast<size_t> (at.y) * size.x + at.x];
-		pixel = std::max (pixel, bmp.buffer[y * bmp.pitch + x]);
+		const uint8_t* from = bmp.buffer + y * bmp.pitch + x * (picture ? 4 : 1);
+		uint8_t* to = &pixels[(static_cast<size_t> (at.y) * size.x + at.x) * channels];
+		for (size_t channel = 0; channel < channels; channel++) {
+		    // Slanted glyphs overlap their neighbour's box
+		    to[channel] = std::max (to[channel], from[!picture ? 0 : channel < 3 ? 2 - channel : 3]);
+		}
 	    }
 	}
     }
@@ -506,7 +418,11 @@ void CText::rasterize (const std::vector<PlacedGlyph>& glyphs, const glm::ivec2&
     }
     glBindTexture (GL_TEXTURE_2D, m_texture);
     glPixelStorei (GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D (GL_TEXTURE_2D, 0, GL_RED, size.x, size.y, 0, GL_RED, GL_UNSIGNED_BYTE, pixels.data ());
+    const GLenum format = colored ? GL_RGBA : GL_RED;
+    glTexImage2D (GL_TEXTURE_2D, 0, format, size.x, size.y, 0, format, GL_UNSIGNED_BYTE, pixels.data ());
+    const GLint coverage[] = { GL_RED, GL_RED, GL_RED, GL_RED };
+    const GLint colors[] = { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA };
+    glTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_RGBA, colored ? colors : coverage);
     // Scenes scale text down a lot, which shimmers without mipmaps
     glGenerateMipmap (GL_TEXTURE_2D);
     if (firstUpload) {
@@ -519,23 +435,32 @@ void CText::rasterize (const std::vector<PlacedGlyph>& glyphs, const glm::ivec2&
 
 void CText::loadFields (const std::vector<PlacedGlyph>& glyphs) {
     constexpr int kAtlasWidth = 1024;
-    FT_Size textSize = m_ftFace->size;
-    FT_Size fieldSize = nullptr;
-    if (FT_New_Size (m_ftFace, &fieldSize) != 0) {
-	return;
+    // A text that keeps changing starts over once it has filled 2 MB, some 250 glyphs. Only between texts, so
+    // one that needs more still gets it
+    constexpr size_t kAtlasBytes = size_t { 2 } * 1024 * 1024;
+    if (m_fieldPixels.size () > kAtlasBytes && std::ranges::any_of (glyphs, [this] (const PlacedGlyph& glyph) {
+	    return !m_fields.contains (glyph.code);
+	})) {
+	m_fields.clear ();
+	m_fieldPixels.clear ();
+	m_fieldShelf = { 0, 0 };
+	m_fieldShelfHeight = 0;
     }
-    FT_Activate_Size (fieldSize);
-    FT_Set_Pixel_Sizes (m_ftFace, 0, kFieldEmPixels);
-
     bool added = false;
     for (const auto& glyph : glyphs) {
 	if (m_fields.contains (glyph.code)) {
 	    continue;
 	}
 	auto& field = m_fields[glyph.code];
-	FT_GlyphSlot slot = m_ftFace->glyph;
+	const auto& font = m_fonts->faceFor (glyph.code);
+	if (font.field == nullptr) {
+	    continue;
+	}
+	FT_Activate_Size (font.field);
+	const Data::Utils::ScopeGuard guard ([&font] { FT_Activate_Size (font.text); });
+	const FT_GlyphSlot slot = font.face->glyph;
 	// From the rendered glyph: FreeType is ten times slower from the outline, and wrong where contours overlap
-	if (FT_Load_Char (m_ftFace, glyph.code, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP | FT_LOAD_RENDER) != 0
+	if (FT_Load_Char (font.face, glyph.code, FT_LOAD_NO_HINTING | FT_LOAD_NO_BITMAP | FT_LOAD_RENDER) != 0
 	    || FT_Render_Glyph (slot, FT_RENDER_MODE_SDF) != 0) {
 	    continue;
 	}
@@ -562,9 +487,6 @@ void CText::loadFields (const std::vector<PlacedGlyph>& glyphs) {
 	added = true;
     }
 
-    FT_Activate_Size (textSize);
-    FT_Done_Size (fieldSize);
-
     if (!added) {
 	return;
     }
@@ -584,7 +506,7 @@ void CText::loadFields (const std::vector<PlacedGlyph>& glyphs) {
 std::vector<CText::Vertex> CText::fieldVertices (const std::vector<PlacedGlyph>& glyphs) {
     loadFields (glyphs);
 
-    const float scale = static_cast<float> (m_ftFace->size->metrics.y_ppem) / kFieldEmPixels;
+    const float scale = static_cast<float> (m_fonts->main ().text->metrics.y_ppem) / kFieldEmPixels;
     const glm::vec2 corner = m_alignOffset - m_quadSize * 0.5f;
     std::vector<Vertex> vertices;
     vertices.reserve (glyphs.size () * 6);
@@ -720,7 +642,7 @@ void CText::draw (const glm::mat4& mvp) const {
 	      .blur = blur ? std::max (m_text.blurSize->value->getFloat (), 0.01f) : 0.0f,
 	      .shadow = shadow ? std::max (m_text.dropShadowSize->value->getFloat (), 0.01f) : 0.0f,
 	      .shadowOffset = m_text.dropShadowOffset->value->getVec2 () },
-	    static_cast<float> (m_ftFace->size->metrics.y_ppem)
+	    static_cast<float> (m_fonts->main ().text->metrics.y_ppem)
 	);
 	const glm::vec3 outlineColor = m_text.outlineColor->value->getVec3 ();
 	const glm::vec4 shadowColor (

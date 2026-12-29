@@ -21,6 +21,7 @@ async function draw(wallpaper: string, flags: string[] = []): Promise<Buffer> {
     for (const name of ["assets", "cache", "state", "config"]) mkdirSync(join(dir, name));
     mkdirSync(join(dir, "runtime"), { mode: 0o700 });
     const picture = join(dir, "picture.png");
+    writeFileSync(join(dir, "fonts.conf"), "<fontconfig></fontconfig>");
     const engine = Bun.spawn(
       [ENGINE, "--headless", "--window", `0x0x${WIDTH}x${HEIGHT}`, "--assets-dir", join(dir, "assets"), "--silent",
         "--no-audio-processing", "--screenshot", picture, ...flags, wallpaper],
@@ -35,6 +36,8 @@ async function draw(wallpaper: string, flags: string[] = []): Promise<Buffer> {
           // the same renderer and the same clock on every computer
           LIBGL_ALWAYS_SOFTWARE: "1",
           LWE_FIXEDSTEP: "0.1",
+          // no installed fonts, which differ on every computer: text comes out in the engine's own
+          FONTCONFIG_FILE: join(dir, "fonts.conf"),
           ...(existsSync(MESA) ? { __EGL_VENDOR_LIBRARY_FILENAMES: MESA } : {}),
         },
         stdout: "pipe",

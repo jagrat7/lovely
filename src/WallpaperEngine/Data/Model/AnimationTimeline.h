@@ -40,6 +40,10 @@ struct AnimationTimeline {
     bool relative = false;
     glm::vec4 baseValue = {};
     std::vector<AnimationEvent> events;
+    /** The name the author gave it, which scripts can ask for */
+    std::string name;
+    /** Waits for a script to play it */
+    bool startPaused = false;
 
     [[nodiscard]] glm::vec4 evaluate (double elapsedSeconds) const;
 

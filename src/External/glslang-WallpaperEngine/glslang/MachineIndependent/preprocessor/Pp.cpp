@@ -337,10 +337,8 @@ int TPpContext::extraTokenCheck(int contextAtom, TPpToken* ppToken, int token)
         else
             label = "";
 
-        if (parseContext.relaxedErrors())
-            parseContext.ppWarn(ppToken->loc, message, label, "");
-        else
-            parseContext.ppError(ppToken->loc, message, label, "");
+        // LOVELY: HLSL's preprocessor passes over them, as in "#if A == 1;"
+        parseContext.ppWarn(ppToken->loc, message, label, "");
 
         while (token != '\n' && token != EndOfInput)
             token = scanToken(ppToken);

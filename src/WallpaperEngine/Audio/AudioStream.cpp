@@ -467,6 +467,12 @@ void AudioStream::setVolume (const float volume) { this->m_volume = volume; }
 
 float AudioStream::getVolume () const { return this->m_volume; }
 
+void AudioStream::setPaused (const bool paused) { this->m_paused = paused; }
+
+bool AudioStream::isPaused () const { return this->m_paused; }
+
+bool AudioStream::isFinished () const { return this->m_readerDone && this->isQueueEmpty (); }
+
 ReadStreamSharedPtr& AudioStream::getBuffer () { return this->m_buffer; }
 
 SDL_cond* AudioStream::getWaitCondition () const { return this->m_queue->wait; }

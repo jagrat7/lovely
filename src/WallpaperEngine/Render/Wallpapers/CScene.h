@@ -85,6 +85,21 @@ public:
     void queueAnimation (Data::Model::DynamicValue& value, CObject& object);
     void forgetObjectAnimations (const CObject& object);
 
+    /** A property's timeline, as scripts play it */
+    struct AnimatedPropertyEntry {
+	Data::Model::DynamicValue* value = nullptr;
+	CObject* object = nullptr;
+	double elapsedTime = 0.0;
+	double rate = 1.0;
+	bool started = false;
+	bool completed = false;
+	bool paused = false;
+    };
+    /** The timeline that moves a value, or nullptr. Good until the next object is created or removed. */
+    [[nodiscard]] AnimatedPropertyEntry* findAnimation (const Data::Model::DynamicValue& value);
+    /** Gives the value what its timeline has at its current time */
+    static void applyAnimation (const AnimatedPropertyEntry& entry);
+
     [[nodiscard]] int getWidth () const override;
     [[nodiscard]] int getHeight () const override;
     void setAudioVolume (int volume) override;
@@ -223,13 +238,6 @@ private:
     void tickAnimations ();
     void simulateParticles ();
     double m_particleSimCostUs { 0.0 };
-    struct AnimatedPropertyEntry {
-	Data::Model::DynamicValue* value = nullptr;
-	CObject* object = nullptr;
-	double elapsedTime = 0.0;
-	bool started = false;
-	bool completed = false;
-    };
     std::vector<AnimatedPropertyEntry> m_animatedProperties = {};
     std::vector<CObject*> m_objectsByRenderOrder = {};
     std::vector<DynamicValue*> m_scriptedValues = {};

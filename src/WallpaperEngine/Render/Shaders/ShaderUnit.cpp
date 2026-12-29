@@ -94,16 +94,21 @@ bool isNameChar (const char c) { return std::isalnum (static_cast<unsigned char>
 
 bool isSpace (const char c) { return std::isspace (static_cast<unsigned char> (c)) != 0; }
 
-bool containsWord (const std::string& source, const std::string_view word) {
-    for (size_t at = source.find (word); at != std::string::npos; at = source.find (word, at + 1)) {
+// The next place at or after from where word stands on its own
+size_t findWord (const std::string& source, const std::string_view word, const size_t from = 0) {
+    for (size_t at = source.find (word, from); at != std::string::npos; at = source.find (word, at + 1)) {
 	const size_t end = at + word.size ();
 
 	if ((at == 0 || !isNameChar (source[at - 1])) && (end == source.size () || !isNameChar (source[end]))) {
-	    return true;
+	    return at;
 	}
     }
 
-    return false;
+    return std::string::npos;
+}
+
+bool containsWord (const std::string& source, const std::string_view word) {
+    return findWord (source, word) != std::string::npos;
 }
 
 // The pass looks uniforms and attributes up by name, so a reserved word declared as one keeps its name: whether the
@@ -176,6 +181,91 @@ void commentStrayEndifs (std::string& source) {
 	line = end == std::string::npos ? source.size () : end + 1;
     }
 }
+
+size_t skipSpaces (const std::string& source, size_t at) {
+    while (at < source.size () && isSpace (source[at])) {
+	at++;
+    }
+
+    return at;
+}
+
+// Whether the source changes name, or a component of it: `name = `, `name.xy *= `, `name[0]++`, ...
+bool changes (const std::string& source, const std::string_view name) {
+    for (size_t at = findWord (source, name); at != std::string::npos; at = findWord (source, name, at + 1)) {
+	size_t end = skipSpaces (source, at + name.size ());
+
+	while (end < source.size () && (source[end] == '.' || source[end] == '[')) {
+	    if (source[end] == '[') {
+		end = source.find (']', end);
+
+		if (end == std::string::npos) {
+		    return false;
+		}
+
+		end++;
+	    } else {
+		end = skipSpaces (source, end + 1);
+
+		while (end < source.size () && isNameChar (source[end])) {
+		    end++;
+		}
+	    }
+
+	    end = skipSpaces (source, end);
+	}
+
+	const std::string_view next = std::string_view (source).substr (std::min (end, source.size ()), 2);
+	const std::string_view before = std::string_view (source).substr (at < 2 ? 0 : at - 2, at < 2 ? 0 : 2);
+
+	if ((next.starts_with ('=') && next != "==") || next == "+=" || next == "-=" || next == "*=" || next == "/="
+	    || next == "++" || next == "--" || before == "++" || before == "--") {
+	    return true;
+	}
+    }
+
+    return false;
+}
+
+// A fragment shader may change its varyings in HLSL. GLSL makes them read-only, so the ones it changes become a copy
+// that starts with the varying's value and takes its name.
+void copyChangedVaryings (std::string& source) {
+    static const std::regex declaration (R"(varying\s+(\w+)\s+(\w+)\s*;)");
+    std::smatch match;
+
+    for (size_t at = findWord (source, "varying"); at != std::string::npos; at = findWord (source, "varying", at + 1)) {
+	if (!std::regex_search (
+		source.cbegin () + at, source.cend (), match, declaration, std::regex_constants::match_continuous
+	    )
+	    || !changes (source, match[2].str ())) {
+	    continue;
+	}
+
+	const std::string name = match[2];
+	const std::string copy = "_lwe_changed_" + name;
+	source.insert (
+	    at + match.length (),
+	    "\n" + match[1].str () + " " + copy + " = " + name + ";\n#define " + name + " " + copy + "\n"
+	);
+    }
+}
+
+// Some shaders bring their own version of a function that the header defines as a macro, like log10, which would
+// mangle it. The macro ends at the line that defines the function.
+void preferOwnFunctions (std::string& source) {
+    for (const std::string_view name : { "mul", "saturate", "log10", "fmod", "ddy" }) {
+	for (size_t at = findWord (source, name); at != std::string::npos; at = findWord (source, name, at + 1)) {
+	    const size_t line = source.rfind ('\n', at) + 1;
+	    static const std::regex type (R"([ \t]*(float|half|int|vec|ivec|mat)[\dx]*[ \t]+)");
+
+	    if (std::regex_match (source.cbegin () + line, source.cbegin () + at, type)) {
+		const std::string end = "#undef " + std::string (name) + "\n";
+		source.insert (line, end);
+		at += end.size ();
+	    }
+	}
+    }
+}
 } // namespace
 
 ShaderUnit::ShaderUnit (
@@ -201,6 +291,11 @@ void ShaderUnit::preprocess () {
     this->preprocessRequires ();
     this->preprocessVariables ();
     this->preprocessGlobalConsts ();
+    preferOwnFunctions (this->m_preprocessed);
+
+    if (this->m_type == GLSLContext::UnitType_Fragment) {
+	copyChangedVaryings (this->m_preprocessed);
+    }
 
     {
 	const std::string ambFrom = "mix(g_LightSkylightColor, g_LightAmbientColor, dot(normal, vec3(0, 1, 0))";
@@ -388,8 +483,52 @@ std::string ShaderUnit::resolveInclude (const std::string& filename) {
     return content;
 }
 
+void ShaderUnit::expandIncludes (std::string& source) {
+    // included files may include others; each file expands a bounded number of times so two
+    // files including each other cannot grow this forever
+    std::map<std::string, int> expansions;
+    size_t start = 0;
+
+    while ((start = source.find ("#include", start)) != std::string::npos) {
+	const size_t lineEnd = source.find ('\n', start);
+	const size_t lineLength = lineEnd == std::string::npos ? std::string::npos : lineEnd - start;
+	const auto filename = includeName (source, start);
+	std::string content;
+
+	if (!filename.has_value ()) {
+	    sLog.error ("Malformed #include in an include of shader ", this->m_file, ", ignoring it");
+	    content = "// malformed include ignored\n";
+	} else if (++expansions[*filename] > MAX_INCLUDE_EXPANSIONS) {
+	    sLog.error ("Include of ", *filename, " in shader ", this->m_file, " repeats too often, stopping");
+	    content = "// include of " + *filename + " skipped\n";
+	} else {
+	    content = this->resolveInclude (*filename);
+	}
+
+	// the next round looks from the start of what was put in, for the includes it has itself
+	source.replace (start, lineLength, content);
+    }
+}
+
+void ShaderUnit::placeIncludesAsWritten () {
+    this->m_includesAsWritten = true;
+    this->m_final.clear ();
+
+    for (const auto* parameter : this->m_parameters) {
+	delete parameter;
+    }
+
+    this->m_parameters.clear ();
+    this->preprocess ();
+}
+
 void ShaderUnit::preprocessIncludes () {
     size_t start = 0, end = 0;
+
+    if (this->m_includesAsWritten) {
+	this->expandIncludes (this->m_preprocessed);
+    }
+
     // prepare the include content
     while ((start = this->m_preprocessed.find ("#include", end)) != std::string::npos) {
 	// replace the first two letters with a comment so the filelength doesn't change
@@ -406,32 +545,7 @@ void ShaderUnit::preprocessIncludes () {
 	this->m_includes += this->resolveInclude (*filename);
     }
 
-    // included files may include others; each file expands a bounded number of times so two
-    // files including each other cannot grow this forever
-    std::map<std::string, int> expansions;
-    end = 0;
-
-    while ((start = this->m_includes.find ("#include", end)) != std::string::npos) {
-	const size_t lineEnd = this->m_includes.find ('\n', start);
-	const size_t lineLength = lineEnd == std::string::npos ? std::string::npos : lineEnd - start;
-	const auto filename = includeName (this->m_includes, start);
-	std::string content;
-
-	if (!filename.has_value ()) {
-	    sLog.error ("Malformed #include in an include of shader ", this->m_file, ", ignoring it");
-	    content = "// malformed include ignored\n";
-	} else if (++expansions[*filename] > MAX_INCLUDE_EXPANSIONS) {
-	    sLog.error ("Include of ", *filename, " in shader ", this->m_file, " repeats too often, stopping");
-	    content = "// include of " + *filename + " skipped\n";
-	} else {
-	    content = this->resolveInclude (*filename);
-	}
-
-	this->m_includes.replace (start, lineLength, content);
-
-	// go back to the beginning of the line to properly continue detecting things
-	end = start;
-    }
+    this->expandIncludes (this->m_includes);
 
     // Particles with soft blending fade where they come close to what is behind them, which they read through a macro
     // that names their sampler for the depth. The shader defines it below the place its includes get here, and in
@@ -444,6 +558,11 @@ void ShaderUnit::preprocessIncludes () {
 	this->m_includes = "#define SOFTBLEND_DEPTH_SAMPLER g_Texture15\n"
 			   "uniform sampler2D g_Texture15; // {\"paintdefaultcolor\":\"1 1 1 1\"}\n"
 	    + this->m_includes;
+    }
+
+    if (this->m_includesAsWritten) {
+	this->m_preprocessed.insert (0, this->m_includes);
+	return;
     }
 
     // search for the main function and add the includes before that for now
@@ -895,6 +1014,11 @@ void ShaderUnit::parseComboConfiguration (const std::string& content, const int 
 void ShaderUnit::parseParameterConfiguration (
     const std::string& type, const std::string& name, const std::string& content
 ) {
+    // an ordinary comment
+    if (const size_t first = content.find_first_not_of (" \t"); first == std::string::npos || content[first] != '{') {
+	return;
+    }
+
     JSON data;
     try {
 	data = WallpaperEngine::Data::JSON::parseLenient (content);

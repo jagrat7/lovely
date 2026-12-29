@@ -39,6 +39,22 @@ const std::string& Shader::vertex () { return this->m_vertex.compile (); }
 
 const std::string& Shader::fragment () { return this->m_fragment.compile (); }
 
+GLSLContext::Translation Shader::translate () {
+    try {
+	return GLSLContext::get ().toGlsl (this->vertex (), this->fragment ());
+    } catch (const std::exception&) {
+	const auto failure = std::current_exception ();
+
+	try {
+	    this->m_vertex.placeIncludesAsWritten ();
+	    this->m_fragment.placeIncludesAsWritten ();
+	    return GLSLContext::get ().toGlsl (this->vertex (), this->fragment ());
+	} catch (const std::exception&) {
+	    std::rethrow_exception (failure);
+	}
+    }
+}
+
 const ShaderUnit& Shader::getVertex () const { return this->m_vertex; }
 
 const ShaderUnit& Shader::getFragment () const { return this->m_fragment; }

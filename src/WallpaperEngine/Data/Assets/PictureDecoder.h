@@ -13,8 +13,8 @@ public:
 
     /** Whether FFmpeg finds a video in the file, by its content and without its name. */
     virtual bool isVideo (const std::filesystem::path& path) const = 0;
-    /** decodes the first frame; empty on success, else why not */
-    virtual std::string load (const std::filesystem::path& path) = 0;
+    /** decodes the first frame unless it has too many pixels; empty on success, else why not */
+    virtual std::string load (const std::filesystem::path& path, int64_t maxPixels) = 0;
 
     /** the rest needs a loaded picture; see PictureFile */
     virtual std::vector<uint32_t> draw (const PictureFile::Part& part, int width, int height) const = 0;

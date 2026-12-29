@@ -1,7 +1,7 @@
 # Testing Lovely
 
 First [install what building needs](building.md#what-you-need). The engine tests also
-need [Bun](https://bun.sh), sway and grim.
+need [Bun](https://bun.sh), sway, grim and dbus-daemon.
 
 ## Build and run the tests
 

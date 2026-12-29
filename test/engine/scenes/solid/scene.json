@@ -1,0 +1,132 @@
+{
+  "camera": {
+    "center": "0 0 -1",
+    "eye": "0 0 0",
+    "up": "0 1 0"
+  },
+  "general": {
+    "clearcolor": "0.1 0.1 0.2",
+    "orthogonalprojection": {
+      "width": 320,
+      "height": 180
+    }
+  },
+  "objects": [
+    {
+      "id": 1,
+      "name": "an effect that builds",
+      "image": "models/checker.json",
+      "origin": "60 90 0",
+      "size": "90 90",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "0.2 1 0.4",
+      "alpha": 1,
+      "visible": true,
+      "effects": [
+        {
+          "id": 10,
+          "file": "effects/ring/effect.json",
+          "visible": true,
+          "passes": [
+            {
+              "id": 15
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "a later effect fails",
+      "image": "models/checker.json",
+      "origin": "160 90 0",
+      "size": "90 90",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "0.3 0.5 1",
+      "alpha": 1,
+      "visible": true,
+      "effects": [
+        {
+          "id": 20,
+          "file": "effects/ring/effect.json",
+          "visible": true,
+          "passes": [
+            {
+              "id": 25
+            }
+          ]
+        },
+        {
+          "id": 21,
+          "file": "effects/broken/effect.json",
+          "visible": true,
+          "passes": [
+            {
+              "id": 26
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "the first effect fails",
+      "image": "models/checker.json",
+      "origin": "260 90 0",
+      "size": "90 90",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 1 1",
+      "alpha": 1,
+      "visible": true,
+      "effects": [
+        {
+          "id": 30,
+          "file": "effects/broken/effect.json",
+          "visible": true,
+          "passes": [
+            {
+              "id": 35
+            }
+          ]
+        },
+        {
+          "id": 31,
+          "file": "effects/ring/effect.json",
+          "visible": true,
+          "passes": [
+            {
+              "id": 36
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "holds scripts and has no size",
+      "image": "models/checker.json",
+      "origin": "160 90 0",
+      "size": "0 0",
+      "scale": "1.4 1.4 1.4",
+      "angles": "0 0 0",
+      "color": "1 1 1",
+      "alpha": 1,
+      "visible": true
+    },
+    {
+      "id": 5,
+      "name": "longer than any graphics card takes",
+      "image": "models/checker.json",
+      "origin": "160 10 0",
+      "size": "100000 4",
+      "scale": "1 1 1",
+      "angles": "0 0 0",
+      "color": "1 0.8 0.2",
+      "alpha": 1,
+      "visible": true
+    }
+  ]
+}

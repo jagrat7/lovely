@@ -338,23 +338,8 @@ CPass::resolveTextureAnimationState (const std::shared_ptr<const TextureProvider
 	return state;
     }
 
-    const auto& playback = this->m_renderable.getTextureAnimationPlayback ();
-    if (playback.controlled && playback.frameOverride >= 0) {
-	const auto& frames = texture->getFrames ();
-	const auto& frameCur = frames[std::min (static_cast<size_t> (playback.frameOverride), frames.size () - 1)];
-	state.currentTexture = frameCur->frameNumber;
-	state.translation.x = frameCur->x / texture->getTextureWidth (state.currentTexture);
-	state.translation.y = frameCur->y / texture->getTextureHeight (state.currentTexture);
-	state.rotation.x = frameCur->width1 / static_cast<float> (texture->getTextureWidth (state.currentTexture));
-	state.rotation.y = frameCur->width2 / static_cast<float> (texture->getTextureWidth (state.currentTexture));
-	state.rotation.z = frameCur->height2 / static_cast<float> (texture->getTextureHeight (state.currentTexture));
-	state.rotation.w = frameCur->height1 / static_cast<float> (texture->getTextureHeight (state.currentTexture));
-	return state;
-    }
-    const double animClock
-	= playback.controlled && !playback.playing ? playback.baseTime : static_cast<double> (g_Time);
-
-    double currentRenderTime = fmod (animClock, animationTime);
+    double currentRenderTime = fmod (this->m_renderable.getTextureAnimationClock (), animationTime);
+    currentRenderTime += currentRenderTime < 0.0 ? animationTime : 0.0;
     const double animPos = currentRenderTime;
 
     for (const auto& frameCur : texture->getFrames ()) {
@@ -1154,8 +1139,7 @@ void CPass::setupShaders () {
 	}
     }
 
-    const auto translation
-	= Shaders::GLSLContext::get ().toGlsl (this->m_shader->vertex (), this->m_shader->fragment ());
+    const auto translation = this->m_shader->translate ();
     const auto& vertex = translation.vertex;
     const auto& fragment = translation.fragment;
     this->m_shader->retainActiveParameters (translation);

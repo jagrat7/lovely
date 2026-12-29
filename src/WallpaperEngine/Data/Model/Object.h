@@ -124,6 +124,8 @@ struct ImageData {
     std::string alignment;
     /** The size of the image in pixels */
     glm::vec2 size;
+    /** Whether the scene gives it a size of zero, unlike one it doesn't give a size */
+    bool empty = false;
     /** Parallax depth used for parallax scrolling */
     UserSettingUniquePtr parallaxDepth;
     /** The color blending mode for this image */
@@ -153,6 +155,8 @@ struct SoundData {
     std::optional<std::string> playbackmode;
     std::vector<std::string> sounds;
     UserSettingUniquePtr volume;
+    /** Waits for a script to play it */
+    bool startsilent = false;
 };
 
 class Sound : public Object, public SoundData {

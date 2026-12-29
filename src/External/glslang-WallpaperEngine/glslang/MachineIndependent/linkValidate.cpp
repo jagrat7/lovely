@@ -1032,6 +1032,8 @@ void TIntermediate::mergeErrorCheck(TInfoSink& infoSink, const TIntermSymbol& sy
                   if (symbol.getType ().getBasicType() == unitSymbol.getType ().getBasicType() && symbol.getVectorSize() != unitSymbol.getVectorSize()) {
                       // same type, different vector sizes, update these to the highest value
                       int newSize = std::max(symbol.getVectorSize(), unitSymbol.getVectorSize());
+                      const int symbolSize = symbol.getVectorSize();
+                      const int unitSymbolSize = unitSymbol.getVectorSize();
 
                       const_cast <TType&> (symbol.getType ()).setVectorSize (newSize);
                       const_cast <TType&> (unitSymbol.getType ()).setVectorSize (newSize);
@@ -1046,13 +1048,44 @@ void TIntermediate::mergeErrorCheck(TInfoSink& infoSink, const TIntermSymbol& sy
                       // but to be honest, that's waaaay out of scope...
                       // so some mokey-patching is due in this case...
                       //
-                      const auto modifyNode = [&](TIntermNode* node, const TIntermSymbol& from) -> void {
+                      const auto modifyNode = [&](TIntermNode* node, const TIntermSymbol& from, const int oldSize) -> void {
+                          // LOVELY: the stage with the shorter declaration keeps using that many components: without
+                          // this its "vec2 at = v_TexCoord;" reaches the driver as a vec2 made from a vec4, which
+                          // NVIDIA refuses
+                          const auto shortened = [&](TIntermNode* child) -> TIntermTyped* {
+                              TIntermSymbol* wide = child->getAsSymbolNode();
+
+                              if (wide == nullptr || wide->getId() != from.getId() || oldSize == newSize)
+                                  return nullptr;
+
+                              const TType type(wide->getBasicType(), EvqTemporary,
+                                               wide->getType().getQualifier().precision, oldSize);
+                              TIntermTyped* result;
+
+                              if (oldSize == 1) {
+                                  result = addIndex(EOpIndexDirect, wide, addConstantUnion(0, wide->getLoc()), wide->getLoc());
+                              } else {
+                                  TSwizzleSelectors<TVectorSelector> selectors;
+                                  for (int i = 0; i < oldSize; i++)
+                                      selectors.push_back(i);
+                                  result = addIndex(EOpVectorSwizzle, wide, addSwizzle(selectors, wide->getLoc()), wide->getLoc());
+                              }
+
+                              result->setType(type);
+                              return result;
+                          };
                           auto actualFunction = [&](const auto &self, TIntermNode* node, const TIntermSymbol& from) -> void {
                               if (node->getAsAggregate()) {
-                                  for (auto& child : node->getAsAggregate()->getSequence())
+                                  for (auto& child : node->getAsAggregate()->getSequence()) {
                                       self(self, child, from);
+                                      if (node->getAsAggregate()->getOp() != EOpLinkerObjects)
+                                          if (TIntermTyped* used = shortened(child))
+                                              child = used;
+                                  }
                               } else if (node->getAsUnaryNode()) {
                                   self(self, node->getAsUnaryNode()->getOperand(), from);
+                                  if (TIntermTyped* used = shortened(node->getAsUnaryNode()->getOperand()))
+                                      node->getAsUnaryNode()->setOperand(used);
                               } else if (node->getAsBinaryNode()) {
                                   TIntermBinary* binary = node->getAsBinaryNode();
 
@@ -1062,6 +1095,14 @@ void TIntermediate::mergeErrorCheck(TInfoSink& infoSink, const TIntermSymbol& sy
                                   if (binary->getRight()) {
                                       self(self, node->getAsBinaryNode()->getRight(), from);
                                   }
+
+                                  // a component picked out of it is within the shorter vector already
+                                  if (binary->getOp() != EOpIndexDirect && binary->getOp() != EOpIndexIndirect &&
+                                      binary->getOp() != EOpVectorSwizzle)
+                                      if (TIntermTyped* used = shortened(binary->getLeft()))
+                                          binary->setLeft(used);
+                                  if (TIntermTyped* used = shortened(binary->getRight()))
+                                      binary->setRight(used);
                               } else if (node->getAsSelectionNode()) {
                                   TIntermSelection* selection = node->getAsSelectionNode();
 
@@ -1074,6 +1115,12 @@ void TIntermediate::mergeErrorCheck(TInfoSink& infoSink, const TIntermSymbol& sy
                                   if (selection->getFalseBlock()) {
                                       self(self, node->getAsSelectionNode()->getFalseBlock(), from);
                                   }
+                                  if (selection->getTrueBlock())
+                                      if (TIntermTyped* used = shortened(selection->getTrueBlock()))
+                                          selection->setTrueBlock(used);
+                                  if (selection->getFalseBlock())
+                                      if (TIntermTyped* used = shortened(selection->getFalseBlock()))
+                                          selection->setFalseBlock(used);
                               } else if (node->getAsSwitchNode()) {
                                   TIntermSwitch* switchNode = node->getAsSwitchNode();
 
@@ -1096,6 +1143,8 @@ void TIntermediate::mergeErrorCheck(TInfoSink& infoSink, const TIntermSymbol& sy
                               } else if (node->getAsBranchNode()) {
                                   if (node->getAsBranchNode()->getExpression()) {
                                       self(self, node->getAsBranchNode()->getExpression(), from);
+                                      if (TIntermTyped* used = shortened(node->getAsBranchNode()->getExpression()))
+                                          node->getAsBranchNode()->setExpression(used);
                                   }
                               } else if (node->getAsLoopNode()) {
                                   TIntermLoop* loop = node->getAsLoopNode();
@@ -1122,9 +1171,9 @@ void TIntermediate::mergeErrorCheck(TInfoSink& infoSink, const TIntermSymbol& sy
                       // IF MORE TYPES OF SHADERS ARE ADDED, THOSE WILL NEED TO BE TAKEN INTO ACCOUNT WHEN VALIDATING INOUT
                       // TYPES, A NEW STEP IN LINKING WOULD BE NEEDED...
                       for (auto& node : unit.getTreeRoot()->getAsAggregate()->getSequence ())
-                          modifyNode(node, unitSymbol);
+                          modifyNode(node, unitSymbol, unitSymbolSize);
                       for (auto& node : getTreeRoot()->getAsAggregate()->getSequence ())
-                          modifyNode(node, symbol);
+                          modifyNode(node, symbol, symbolSize);
                   } else {
                       error(infoSink, "Types must at least be of the same basic type:", unitStage);
                       writeTypeComparison = true;

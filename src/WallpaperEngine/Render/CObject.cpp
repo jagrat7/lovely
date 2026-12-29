@@ -84,6 +84,13 @@ CObject::ResolvedTransform CObject::resolveTransform (const Object& object) cons
     return resolved;
 }
 
+glm::mat4 CObject::getTransformMatrix () const {
+    const auto place = this->resolveTransform (this->getObject ());
+
+    return glm::translate (glm::mat4 (1.0f), place.origin) * glm::mat4 (place.rotation)
+	* glm::scale (glm::mat4 (1.0f), place.scale);
+}
+
 glm::mat4 CObject::layerProjection (const bool perspective) const {
     const auto& cam = this->getScene ().getCamera ();
     if (!perspective) {

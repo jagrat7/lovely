@@ -11,9 +11,11 @@
 using namespace WallpaperEngine::Data::Assets;
 using namespace WallpaperEngine::Data::Parsers::PictureParser;
 
-PictureFile::PictureFile (std::filesystem::path path) : m_path (std::move (path)) { }
+PictureFile::PictureFile (std::filesystem::path path, const int64_t maxPixels) :
+    m_path (std::move (path)), m_maxPixels (maxPixels) { }
 
-std::expected<std::shared_ptr<PictureFile>, std::string> PictureFile::open (const std::filesystem::path& path) {
+std::expected<std::shared_ptr<PictureFile>, std::string>
+PictureFile::open (const std::filesystem::path& path, const int64_t maxPixels) {
     std::error_code error;
     const auto status = std::filesystem::status (path, error);
 
@@ -57,7 +59,7 @@ std::expected<std::shared_ptr<PictureFile>, std::string> PictureFile::open (cons
 	    return nullptr;
 	}
 
-	const std::shared_ptr<PictureFile> picture (new PictureFile (path));
+	const std::shared_ptr<PictureFile> picture (new PictureFile (path, maxPixels));
 
 	if (const auto reason = picture->load (); !reason.empty ()) {
 	    return std::unexpected (reason);
@@ -71,7 +73,7 @@ std::expected<std::shared_ptr<PictureFile>, std::string> PictureFile::open (cons
 
 std::string PictureFile::load () {
     auto decoder = createPictureDecoder ();
-    auto reason = decoder->load (this->m_path);
+    auto reason = decoder->load (this->m_path, this->m_maxPixels);
 
     if (reason.empty ()) {
 	this->m_width = decoder->width;

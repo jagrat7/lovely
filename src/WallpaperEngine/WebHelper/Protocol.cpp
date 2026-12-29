@@ -170,6 +170,14 @@ WallpaperEngine::WebHelper::encodeResize (const InstanceId id, const uint32_t wi
     return frame (MessageType::Resize, writer.data ());
 }
 
+std::vector<uint8_t> WallpaperEngine::WebHelper::encodeSetFramerate (const InstanceId id, const uint32_t framerate) {
+    PayloadWriter writer;
+    writer.u32 (id);
+    writer.u32 (framerate);
+
+    return frame (MessageType::SetFramerate, writer.data ());
+}
+
 std::vector<uint8_t>
 WallpaperEngine::WebHelper::encodeMouseMove (const InstanceId id, const int32_t x, const int32_t y) {
     PayloadWriter writer;

@@ -4,6 +4,8 @@
 
 #include <cassert>
 #include <memory>
+#include <stdexcept>
+#include <string>
 
 #include "SPIRV/GlslangToSpv.h"
 #include "glslang/Include/ResourceLimits.h"
@@ -176,7 +178,7 @@ GLSLContext::Translation GLSLContext::toGlsl (const std::string& vertex, const s
     vertexShader.setAutoMapBindings (true);
 
     if (!vertexShader.parse (&BuiltInResource, 100, false, EShMsgDefault)) {
-	sLog.exception ("GLSL vertex unit parsing Failed: ", vertexShader.getInfoLog ());
+	throw std::runtime_error (std::string ("GLSL vertex unit parsing Failed: ") + vertexShader.getInfoLog ());
     }
     glslang::TShader fragmentShader (EShLangFragment);
 
@@ -199,14 +201,14 @@ GLSLContext::Translation GLSLContext::toGlsl (const std::string& vertex, const s
 		sLog.error ("FRAGSRC ", ++n, ": ", line);
 	    }
 	}
-	sLog.exception ("GLSL fragment unit parsing Failed: ", fragmentShader.getInfoLog ());
+	throw std::runtime_error (std::string ("GLSL fragment unit parsing Failed: ") + fragmentShader.getInfoLog ());
     }
     glslang::TProgram program;
     program.addShader (&vertexShader);
     program.addShader (&fragmentShader);
 
     if (!program.link (EShMsgDefault)) {
-	sLog.exception ("Program Linking Failed: ", program.getInfoLog ());
+	throw std::runtime_error (std::string ("Program Linking Failed: ") + program.getInfoLog ());
     }
 
     std::vector<uint32_t> spirv;

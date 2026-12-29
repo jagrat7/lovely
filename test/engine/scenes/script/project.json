@@ -1,5 +1,24 @@
 {
   "title": "script",
   "type": "scene",
-  "file": "scene.json"
+  "file": "scene.json",
+  "general": {
+    "properties": {
+      "side": {
+        "type": "combo",
+        "text": "Side",
+        "value": "2",
+        "options": [
+          {
+            "label": "Left",
+            "value": "1"
+          },
+          {
+            "label": "Right",
+            "value": "2"
+          }
+        ]
+      }
+    }
+  }
 }

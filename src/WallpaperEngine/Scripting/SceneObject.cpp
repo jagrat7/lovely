@@ -205,58 +205,81 @@ JSValue get_cameraparallaxmouseinfluence (JSContext* ctx, JSValueConst this_val,
     return JS_NewFloat64 (ctx, container->getScene ().getScene ().camera.parallax.mouseInfluence->value->getFloat ());
 }
 
+/** The layers of the scene in their order, without what the engine draws for itself */
+std::vector<ScriptableObject*> layersOf (const SceneObject& scene) {
+    std::vector<ScriptableObject*> layers;
+
+    for (auto* object : scene.getScene ().getObjectsByRenderOrder ()) {
+	if (auto* layer = dynamic_cast<ScriptableObject*> (object); layer != nullptr && object->getId () >= 0) {
+	    layers.push_back (layer);
+	}
+    }
+
+    return layers;
+}
+
+JSValue layerOrNull (const SceneObject& scene, ScriptableObject* layer) {
+    return layer != nullptr ? scene.getEngine ().getAdapters ().object->instantiate (*layer) : JS_NULL;
+}
+
+/** By name, or by number; null when there is no such layer */
 JSValue get_layer (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
-    if (argc != 1) {
-	return JS_ThrowTypeError (ctx, "invalid arguments");
+    if (argc < 1) {
+	return JS_NULL;
     }
 
-    auto* container = get_opaque (this_val);
+    const auto& scene = *get_opaque (this_val);
+    const auto layers = layersOf (scene);
 
-    JSValue layer = argv[0];
+    if (JS_IsNumber (argv[0])) {
+	int number = 0;
+	JS_ToInt32 (ctx, &number, argv[0]);
+	const auto byId = std::ranges::find (layers, number, [] (const auto* layer) { return layer->getId (); });
 
-    if (JS_IsNumber (layer)) {
-	int id = 0;
-
-	JS_ToInt32 (ctx, &id, layer);
-
-	auto* object = container->getScene ().getObject (id);
-
-	if (object == nullptr) {
-	    return JS_UNDEFINED;
+	if (byId != layers.end ()) {
+	    return layerOrNull (scene, *byId);
 	}
 
-	if (!object->is<ScriptableObject> ()) {
-	    return JS_UNDEFINED;
-	}
-
-	// TODO: REMOVE THIS CONST_CAST?
-	return container->getEngine ().getAdapters ().object->instantiate (
-	    const_cast<ScriptableObject&> (*object->as<ScriptableObject> ())
-	);
-    } else if (JS_IsString (layer)) {
-	// find by name, this is harder
-	const char* result = JS_ToCString (ctx, layer);
-
-	if (result == nullptr) {
-	    return JS_UNDEFINED;
-	}
-
-	ScopeGuard guard ([=] { JS_FreeCString (ctx, result); });
-
-	for (auto object : container->getScene ().getObjectsByRenderOrder ()) {
-	    if (object->getObject ().name != result) {
-		continue;
-	    }
-
-	    if (!object->is<ScriptableObject> ()) {
-		continue;
-	    }
-
-	    return container->getEngine ().getAdapters ().object->instantiate (*object->as<ScriptableObject> ());
-	}
+	return number >= 0 && static_cast<size_t> (number) < layers.size () ? layerOrNull (scene, layers[number])
+									    : JS_NULL;
     }
 
-    return JS_ThrowTypeError (ctx, "layer not found");
+    const char* text = JS_ToCString (ctx, argv[0]);
+    const std::string name = text != nullptr ? text : "";
+    JS_FreeCString (ctx, text);
+    const auto byName
+	= std::ranges::find_if (layers, [&name] (const auto* layer) { return layer->getObject ().name == name; });
+
+    return byName != layers.end () ? layerOrNull (scene, *byName) : JS_NULL;
+}
+
+JSValue get_layer_by_id (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
+    const auto& scene = *get_opaque (this_val);
+    int id = -1;
+
+    if (argc > 0) {
+	JS_ToInt32 (ctx, &id, argv[0]);
+    }
+
+    const auto layers = layersOf (scene);
+    const auto found = std::ranges::find (layers, id, [] (const auto* layer) { return layer->getId (); });
+    return found != layers.end () ? layerOrNull (scene, *found) : JS_NULL;
+}
+
+JSValue get_layer_count (JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
+    return JS_NewInt32 (ctx, static_cast<int> (layersOf (*get_opaque (this_val)).size ()));
+}
+
+JSValue enumerate_layers (JSContext* ctx, JSValueConst this_val, int, JSValueConst*) {
+    const auto& scene = *get_opaque (this_val);
+    JSValue result = JS_NewArray (ctx);
+    uint32_t count = 0;
+
+    for (auto* layer : layersOf (scene)) {
+	JS_SetPropertyUint32 (ctx, result, count++, layerOrNull (scene, layer));
+    }
+
+    return result;
 }
 
 JSValue scene_set_value (JSContext* ctx, JSValueConst this_val, int argc, JSValueConst* argv) {
@@ -377,6 +400,18 @@ SceneObject::SceneObject (ScriptEngine& engine, Render::Wallpapers::CScene& scen
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "getLayer",
 	JS_NewCFunction (this->m_engine.getContext (), get_layer, "getLayer", 1), JS_PROP_ENUMERABLE
+    );
+    JS_DefinePropertyValueStr (
+	this->m_engine.getContext (), this->m_instance, "getLayerByID",
+	JS_NewCFunction (this->m_engine.getContext (), get_layer_by_id, "getLayerByID", 1), JS_PROP_ENUMERABLE
+    );
+    JS_DefinePropertyValueStr (
+	this->m_engine.getContext (), this->m_instance, "getLayerCount",
+	JS_NewCFunction (this->m_engine.getContext (), get_layer_count, "getLayerCount", 0), JS_PROP_ENUMERABLE
+    );
+    JS_DefinePropertyValueStr (
+	this->m_engine.getContext (), this->m_instance, "enumerateLayers",
+	JS_NewCFunction (this->m_engine.getContext (), enumerate_layers, "enumerateLayers", 0), JS_PROP_ENUMERABLE
     );
     JS_DefinePropertyValueStr (
 	this->m_engine.getContext (), this->m_instance, "getCameraTransforms",

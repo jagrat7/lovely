@@ -195,6 +195,21 @@ void HelperServer::handle (const Message& message) {
 
 		break;
 	    }
+	case MessageType::SetFramerate:
+	    {
+		const uint32_t framerate = reader.u32 ();
+
+		if (!reader.ok ()) {
+		    sLog.error ("web-service: malformed set-framerate command");
+		    return;
+		}
+
+		if (WebInstance* instance = this->find (id); instance != nullptr) {
+		    instance->setFramerate (static_cast<int> (framerate));
+		}
+
+		break;
+	    }
 	case MessageType::MouseMove:
 	    {
 		const int32_t x = reader.i32 ();

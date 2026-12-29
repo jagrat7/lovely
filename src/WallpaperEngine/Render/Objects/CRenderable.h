@@ -20,14 +20,14 @@ public:
 
     [[nodiscard]] double getAnimationTime () const;
 
+    /** How a script plays the texture's frames; until one does they follow the scene's clock */
     struct TextureAnimationPlayback {
 	bool controlled = false;
 	bool playing = true;
 	double rate = 1.0;
-	// frame override (setFrame while paused); -1 = none
-	int frameOverride = -1;
-	// clock freeze point (pause) / rebase origin (play), in g_Time seconds
-	double baseTime = 0.0;
+	/** Where in the animation it was at `since`, both in seconds */
+	double position = 0.0;
+	double since = 0.0;
     };
 
     [[nodiscard]] bool hasTextureAnimation () const;
@@ -37,6 +37,13 @@ public:
     [[nodiscard]] bool isTextureAnimationPlaying () const;
     void setTextureAnimationFrame (size_t frame);
     [[nodiscard]] size_t getTextureAnimationFrame () const;
+    /** Pauses on the first frame */
+    void stopTextureAnimation ();
+    void setTextureAnimationRate (double rate);
+    /** Follows the scene's clock again */
+    void joinTextureAnimation ();
+    /** Seconds into the texture's animation, not folded into one round */
+    [[nodiscard]] double getTextureAnimationClock () const;
     [[nodiscard]] const TextureAnimationPlayback& getTextureAnimationPlayback () const {
 	return m_textureAnimationPlayback;
     }
@@ -63,6 +70,8 @@ public:
 
 protected:
     void detectTexture ();
+    /** Holds the clock where it is now, for a change of how it goes on */
+    void rebaseTextureAnimation ();
 
     double m_animationTime = 0.0;
 

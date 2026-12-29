@@ -14,12 +14,57 @@ CSound::CSound (Wallpapers::CScene& scene, const Sound& sound) :
 }
 
 void CSound::setup () {
-    if (this->getContext ().getApp ().getContext ().settings.audio.enabled) {
-	this->load ();
+    if (!this->m_sound.startsilent) {
+	this->play ();
     }
 }
 
-CSound::~CSound () {
+CSound::~CSound () { this->unload (); }
+
+void CSound::play () {
+    if (this->isPlaying ()) {
+	return;
+    }
+
+    if (this->m_state == State::Paused) {
+	for (const auto& [id, stream] : this->m_audioStreams) {
+	    stream->setPaused (false);
+	}
+    } else {
+	this->unload ();
+	if (this->getContext ().getApp ().getContext ().settings.audio.enabled) {
+	    this->load ();
+	}
+    }
+
+    this->m_state = State::Playing;
+}
+
+void CSound::pause () {
+    if (!this->isPlaying ()) {
+	return;
+    }
+
+    for (const auto& [id, stream] : this->m_audioStreams) {
+	stream->setPaused (true);
+    }
+
+    this->m_state = State::Paused;
+}
+
+void CSound::stop () {
+    this->unload ();
+    this->m_state = State::Stopped;
+}
+
+bool CSound::isPlaying () const {
+    return this->m_state == State::Playing
+	&& (this->m_audioStreams.empty () || !std::ranges::all_of (this->m_audioStreams, [] (const auto& entry) {
+		return entry.second->isFinished ();
+	    }));
+}
+
+void CSound::unload () {
     // free all the sound buffers and streams
     for (const auto& stream : this->m_audioStreams) {
 	this->getScene ().getAudioContext ().removeStream (stream.first);

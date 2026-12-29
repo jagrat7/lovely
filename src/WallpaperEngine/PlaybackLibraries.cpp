@@ -1,6 +1,7 @@
 #include "WallpaperEngine/Audio/AudioStream.h"
 #include "WallpaperEngine/Data/Assets/PictureDecoder.h"
 #include "WallpaperEngine/Logging/Log.h"
+#include "WallpaperEngine/Media/Cover.h"
 #include "WallpaperEngine/VideoPlayback/MPV/GLPlayer.h"
 
 #include <dlfcn.h>
@@ -63,3 +64,11 @@ std::shared_ptr<PictureDecoder> createPictureDecoder () {
     return { create (), [library] (PictureDecoder* decoder) { delete decoder; } };
 }
 } // namespace WallpaperEngine::Data::Assets
+
+namespace WallpaperEngine::Media {
+void fetch (const std::string& url, const std::filesystem::path& to, const std::stop_token& stop) {
+    const std::shared_ptr<void> library (open ("lwe-picture.so"), dlclose);
+    using Fetch = void (const std::string&, const std::filesystem::path&, const std::stop_token&);
+    find<Fetch> (library.get (), "lweFetch") (url, to, stop);
+}
+} // namespace WallpaperEngine::Media
