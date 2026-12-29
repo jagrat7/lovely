@@ -27,13 +27,17 @@ void RenderContext::render (Drivers::Output::OutputViewport* viewport) {
     glPushDebugGroup (GL_DEBUG_SOURCE_APPLICATION, 0, -1, str.c_str ());
 #endif /* DEBUG */
 
-    this->m_app.getScreens ().draw (
+    const bool picture = this->m_app.getScreens ().draw (
 	*viewport, this->getOutput ().renderVFlip (), this->m_app.getDestinationFramebuffer ()
     );
 
 #if !NDEBUG
     glPopDebugGroup ();
 #endif /* DEBUG */
+
+    if (!picture && viewport->waitsForPicture ()) {
+	return;
+    }
 
     {
 	ZoneScopedN ("swap");

@@ -196,17 +196,28 @@ Screens::Loader WallpaperApplication::loader () {
 std::expected<void, std::string> WallpaperApplication::changeScreens (
     const Screens::Looks& looks, const bool reload, const std::optional<Transition>& transition
 ) {
-    if (!this->makeAnyViewportCurrent () && reload) {
+    // what is about to be shown needs a surface to be built on, which hides nothing until it has a picture
+    this->coverOutputs (looks);
+    const bool drawable = this->makeAnyViewportCurrent ();
+
+    if (!drawable && reload && !this->m_videoDriver->canReleaseOutputSurfaces ()) {
 	return std::unexpected ("no active viewport to switch on");
     }
 
     const auto before = this->m_screens.loaded ();
+    // an output that shows nothing yet has nothing to come from, and the new wallpaper just appears
+    const bool comes = transition.has_value ()
+	&& std::ranges::any_of (this->m_videoDriver->getOutput ().getViewports (), [&] (const auto& entry) {
+	       return entry.second->covered () && std::ranges::any_of (looks | std::views::keys, [&] (const auto& name) {
+			  return std::ranges::contains (this->m_screens.all ().at (name).outputs, entry.first);
+		      });
+	   });
     Screens::Changes changes;
     const auto prepare = [&] (const Screens::Looks& on, const Transition& how) {
 	changes = this->m_screens.prepare (on, how, this->m_videoDriver->getOutput (), this->m_destinationFramebuffer);
     };
 
-    if (transition.has_value ()) {
+    if (comes) {
 	// nothing may come of it: the show can fail, and an unplugged screen has no transition
 	this->m_stillsDrawn = true;
 
@@ -214,6 +225,7 @@ std::expected<void, std::string> WallpaperApplication::changeScreens (
 	    this->ensureGL ();
 	    prepare (looks, *transition);
 	} catch (const std::exception& e) {
+	    this->coverOutputs ();
 	    return std::unexpected (e.what ());
 	}
     }
@@ -221,17 +233,18 @@ std::expected<void, std::string> WallpaperApplication::changeScreens (
     // without a transition it is a cut, but not before a video or a page has something to show
     const auto waiting = [&] (const Screens::Looks& blank) { prepare (blank, { .duration = 0.0f }); };
     auto result = this->m_screens.change (
-	looks, reload, this->loader (), reload && !transition.has_value () ? Screens::Waiting (waiting) : nullptr
+	looks, reload, this->loader (), reload && !comes ? Screens::Waiting (waiting) : nullptr
     );
 
     if (result) {
 	this->m_screens.begin (std::move (changes));
-    } else {
-	// it can have started OpenGL, which the still pictures that stay don't need
-	this->m_stillsDrawn = true;
     }
 
+    this->coverOutputs ();
+
     if (!result || before != this->m_screens.loaded ()) {
+	// OpenGL may have been for what is gone now, or for what failed
+	this->m_stillsDrawn = true;
 	const auto evicted = this->m_renderContext->evictUnusedTextures ();
 
 #ifdef __GLIBC__
@@ -970,6 +983,67 @@ void WallpaperApplication::setupOutput () {
     );
     this->m_fullScreenDetector
 	= sVideoFactories.createFullscreenDetector (XDG_SESSION_TYPE, this->m_context, *this->m_videoDriver);
+
+    if (this->m_context.settings.general.everyScreen) {
+	for (const auto& name : this->m_videoDriver->connectedOutputs ()) {
+	    this->m_screens.add (name, false);
+	}
+
+	// only the projects, as for the screens from the command line
+	if (const auto loaded = this->m_screens.reload (this->loader ()); !loaded) {
+	    throw std::runtime_error (loaded.error ());
+	}
+    }
+
+    this->coverOutputs ();
+}
+
+void WallpaperApplication::coverOutputs (const Screens::Looks& next) {
+    std::set<std::string> outputs;
+
+    for (const auto& [name, screen] : this->m_screens.all ()) {
+	if (const auto it = next.find (name); !screen.look.empty () || (it != next.end () && !it->second.empty ())) {
+	    outputs.insert (screen.outputs.begin (), screen.outputs.end ());
+	}
+    }
+
+    const auto& covered = this->m_videoDriver->getOutput ().getViewports ();
+    const size_t before = covered.size ();
+    this->m_videoDriver->coverOutputs (std::move (outputs));
+    // one that shows nothing any more may have been the last to need OpenGL
+    this->m_stillsDrawn = this->m_stillsDrawn || covered.size () < before;
+}
+
+void WallpaperApplication::connectScreens () {
+    if (this->m_releaseReason != ReleaseReason::Live || !std::exchange (this->m_outputsChanged, false)) {
+	return;
+    }
+
+    if (this->m_context.settings.general.everyScreen) {
+	for (const auto& name : this->m_videoDriver->connectedOutputs ()) {
+	    if (!this->m_screens.all ().contains (name) && this->m_screens.all ().size () < Screens::MAX_SCREENS) {
+		this->m_screens.add (name, false);
+	    }
+	}
+    }
+
+    // the outputs of these were not there when they should have been loaded
+    Screens::Looks waiting;
+
+    for (const auto& [name, screen] : this->m_screens.all ()) {
+	const bool loaded = screen.loaded != nullptr
+	    && (screen.loaded->wallpaper != nullptr || !this->needsGpu (screen.loaded->project.get ()));
+
+	if (!loaded && !screen.look.build.path.empty () && this->m_screens.plugged (screen)) {
+	    waiting.emplace (name, screen.look);
+	}
+    }
+
+    for (const auto& [name, look] : waiting) {
+	if (const auto shown = this->changeScreens ({ { name, look } }, true); !shown) {
+	    sLog.error ("Cannot show ", look.build.path.string (), " on ", name, ", now plugged in: ", shown.error ());
+	}
+    }
 }
 
 void WallpaperApplication::setupAudio () {
@@ -1022,15 +1096,16 @@ void WallpaperApplication::prepareOutputs () {
     m_renderContext
 	= std::make_unique<WallpaperEngine::Render::RenderContext> (*m_videoDriver, *this, *this->m_mediaSource);
 
+    // one that isn't plugged in has no output to be built for, and is once it is
+    this->screensChanged ();
+
     for (const auto& screen : this->m_screens.all () | std::views::values) {
-	if (screen.loaded != nullptr && screen.loaded->wallpaper == nullptr
+	if (screen.loaded != nullptr && screen.loaded->wallpaper == nullptr && this->m_screens.plugged (screen)
 	    && this->needsGpu (screen.loaded->project.get ())) {
 	    const Screens::Scope scope (this->m_context, screen.look, this->m_audioRecorder.get ());
 	    this->buildWallpaper (*screen.loaded, screen.look, screen);
 	}
     }
-
-    this->screensChanged ();
 }
 
 void WallpaperApplication::buildWallpaper (LoadedWallpaper& loaded, const Look& look, const Screens::Screen& screen) {
@@ -1218,7 +1293,7 @@ void WallpaperApplication::setup () {
 bool WallpaperApplication::pauseWanted () const {
     // a still picture has nothing to pause, and resting would make it miss a new screen
     return this->m_context.state.general.keepRunning && this->needsGpu ()
-	&& (this->m_screens.allHeld ()
+	&& (this->m_screens.allHeld (this->m_videoDriver->getOutput ().getViewports ())
 	    || (this->fullscreenBehaviorInEffect () == FullscreenBehavior::Pause
 		&& this->m_fullScreenDetector->anythingFullscreen ()));
 }
@@ -1909,7 +1984,13 @@ nlohmann::json WallpaperApplication::apiStatus () const {
     // the fields older than `screens` describe the first screen; a command without `screens` makes all of them equal
     const auto& first = this->m_screens.first ();
     const auto& look = first.look;
-    const auto screens = this->m_screens.status ();
+    auto screens = this->m_screens.status ();
+
+    for (auto& [name, entry] : screens.items ()) {
+	const auto& viewports = this->m_videoDriver->getOutput ().getViewports ();
+	const auto viewport = viewports.find (name);
+	entry["covered"] = viewport != viewports.end () && viewport->second->covered ();
+    }
 
     nlohmann::json result = nlohmann::json::object ();
     result["api"] = 1;
@@ -2044,7 +2125,10 @@ void WallpaperApplication::apiShow (
 	return;
     }
 
-    const auto names = this->m_screens.select (args);
+    // a daemon on the Wayland desktop can take any output, also one that isn't plugged in yet
+    const bool anyOutput
+	= this->m_context.settings.general.daemonMode && this->m_videoDriver->canReleaseOutputSurfaces ();
+    const auto names = this->m_screens.select (args, anyOutput);
 
     if (!names) {
 	this->m_commandServer->respond (client, Api::CommandDispatcher::failure (requestId, names.error ()));
@@ -2096,7 +2180,7 @@ void WallpaperApplication::apiShow (
 	}
     }
 
-    if (!this->makeAnyViewportCurrent ()) {
+    if (!this->makeAnyViewportCurrent () && !this->m_videoDriver->canReleaseOutputSurfaces ()) {
 	this->m_commandServer->respond (
 	    client, Api::CommandDispatcher::failure (requestId, "no active viewport to switch on")
 	);
@@ -2106,8 +2190,13 @@ void WallpaperApplication::apiShow (
     this->m_commandServer->respond (client, Api::CommandDispatcher::accepted (requestId));
 
     Screens::Looks looks;
+    std::vector<std::string> added;
 
     for (const auto& name : *names) {
+	if (this->m_screens.add (name, true)) {
+	    added.push_back (name);
+	}
+
 	// a span group keeps the wallpaper it was launched with
 	if (const auto& screen = this->m_screens.all ().at (name); !screen.span) {
 	    looks.emplace (name, Look::shown (screen.launch, *path, args));
@@ -2122,6 +2211,11 @@ void WallpaperApplication::apiShow (
 	    "API: show failed for ", plainColor ? args["color"].get<std::string> () : path->string (), ": ",
 	    shown.error (), "; nothing changed"
 	);
+
+	for (const auto& name : added) {
+	    this->m_screens.remove (name);
+	}
+
 	this->m_commandServer->respond (
 	    client, Api::CommandDispatcher::failure (requestId, "show failed: " + shown.error ())
 	);
@@ -2201,10 +2295,9 @@ void WallpaperApplication::apiSetFit (int client, int64_t requestId, const nlohm
 
 void WallpaperApplication::screensChanged () {
     if (this->m_videoDriver != nullptr) {
-	this->m_screens.setOutputs (
-	    this->m_videoDriver->getOutput ().getViewports () | std::views::keys
-	    | std::ranges::to<std::set<std::string>> ()
-	);
+	this->m_screens.setOutputs (this->m_videoDriver->connectedOutputs ());
+	// loading for one that came waits until the driver is done with its events
+	this->m_outputsChanged = true;
 	// one that went may have been the last to need OpenGL
 	this->m_stillsDrawn = true;
     }
@@ -2368,6 +2461,7 @@ void WallpaperApplication::restoreRuntimeState () {
 	}
 
 	if (state.contains ("automute")) {
+	    // the launch default follows, as for the fullscreen policy below
 	    this->m_context.settings.audio.automute = state["automute"].get<bool> ();
 	    this->m_launchPolicy.automute = this->m_context.settings.audio.automute;
 	}
@@ -2474,10 +2568,7 @@ std::expected<void, std::string> WallpaperApplication::apiReleaseOutputs (const 
 
     // GL teardown FIRST, while a surface still exists to hold the context current:
     // scenes, decoders and sole-owner cached textures all die here (VRAM freed)
-    if (!this->makeAnyViewportCurrent ()) {
-	return std::unexpected ("no active viewport");
-    }
-
+    this->makeAnyViewportCurrent ();
     this->m_screens.unload ();
     const auto evicted = this->m_renderContext->evictUnusedTextures ();
     this->m_renderContext->releaseShaderCompilers ();
@@ -2603,7 +2694,12 @@ std::expected<void, std::string> WallpaperApplication::apiAcquireOutputs () {
 
     this->screensChanged ();
 
-    if (const auto rebuilt = this->m_screens.reload (this->loader ()); !rebuilt) {
+    const auto rebuilt = this->m_screens.reload (this->loader ());
+
+    // connectScreens would try again what failed, and what is new is still to be added
+    this->m_outputsChanged = this->m_context.settings.general.everyScreen;
+
+    if (!rebuilt) {
 	sLog.error ("API: rebuild after acquire failed: ", rebuilt.error ());
 	return std::unexpected ("outputs acquired but rebuild failed: " + rebuilt.error ());
     }
@@ -2772,6 +2868,7 @@ void WallpaperApplication::show () {
 	this->checkPropertyReload ();
 	this->processApiRequests ();
 	this->markBootSurvived ();
+	this->connectScreens ();
 	this->tickFullscreenGate ();
 	this->tickAppCondition ();
 	this->tickDeadman ();

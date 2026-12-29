@@ -17,6 +17,7 @@
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 
 #include <argparse/argparse.hpp>
 
@@ -655,6 +656,14 @@ void ApplicationContext::loadSettingsFromArgv () {
 	// idle-daemon mode boots with NO backgrounds and awaits `show` over the socket
 	if (this->settings.general.defaultBackground.empty () && !this->settings.general.daemonMode) {
 	    throw std::runtime_error ("At least one background ID must be specified");
+	}
+
+	const char* session = getenv ("XDG_SESSION_TYPE");
+
+	if (this->settings.general.daemonMode && this->settings.render.mode == NORMAL_WINDOW && session != nullptr
+	    && std::string_view (session) == "wayland") {
+	    this->settings.general.everyScreen = true;
+	    this->settings.render.mode = DESKTOP_BACKGROUND;
 	}
 
 	this->settings.audio.volume = std::max (0, std::min (this->settings.audio.volume, 128));

@@ -281,6 +281,25 @@ TEST_CASE ("the removed playlist options are like any unknown one", "[argv]") {
     }
 }
 
+TEST_CASE ("a daemon on Wayland that names no screen takes every one", "[argv]") {
+    const std::string assets = std::filesystem::temp_directory_path ().string ();
+    EnvGuard session ("XDG_SESSION_TYPE");
+    CHECK_FALSE (parseArgv ({ "--daemon", "--assets-dir", assets }).general.everyScreen);
+
+    setenv ("XDG_SESSION_TYPE", "wayland", 1);
+    const auto bare = parseArgv ({ "--daemon", "--assets-dir", assets, "--scaling", "fit" });
+    CHECK (bare.general.everyScreen);
+    CHECK (bare.render.mode == ApplicationContext::DESKTOP_BACKGROUND);
+    CHECK (bare.render.window.scalingMode == WallpaperEngine::Render::WallpaperState::TextureUVsScaling::ZoomFitUVs);
+
+    for (const std::vector<std::string>& given :
+	 { std::vector<std::string> { "--screen", "DP-1" }, { "--window", "0x0x64x36" } }) {
+	std::vector<std::string> argv { "--daemon", "--assets-dir", assets };
+	argv.insert (argv.end (), given.begin (), given.end ());
+	CHECK_FALSE (parseArgv (argv).general.everyScreen);
+    }
+}
+
 TEST_CASE ("--edge and --clamp take the edge words and the old clamp words", "[argv]") {
     const std::string assets = std::filesystem::temp_directory_path ().string ();
     const std::vector<std::pair<std::string, TextureFlags>> words = {

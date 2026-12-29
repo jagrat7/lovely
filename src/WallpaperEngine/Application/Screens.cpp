@@ -260,6 +260,12 @@ Screens::Screens (ApplicationContext& context) : m_context (context) {
     launch.volume = settings.audio.volume;
     launch.setSpeed (Config::get ().timescale.value);
     launch.setColorCorrection (Config::get ().cc.value);
+    this->m_launch = launch;
+
+    if (general.everyScreen) {
+	this->m_launch.color = Api::colorFromHex (general.defaultBackground.string ());
+	this->m_launch.build.path = this->m_launch.color.has_value () ? "" : general.defaultBackground;
+    }
 
     const auto add = [&] (
 			 const std::string& name, std::vector<std::string> outputs, const bool span,
@@ -278,7 +284,7 @@ Screens::Screens (ApplicationContext& context) : m_context (context) {
     if (settings.render.mode == ApplicationContext::NORMAL_WINDOW
 	|| settings.render.mode == ApplicationContext::EXPLICIT_WINDOW) {
 	add ("default", { "default" }, false, "");
-    } else {
+    } else if (!general.everyScreen) {
 	for (const auto& [name, path] : general.screenBackgrounds) {
 	    // the placeholder of a span group, added below
 	    if (name.starts_with (SPAN_PREFIX)) {
@@ -329,15 +335,40 @@ const Screens::Screen& Screens::first () const {
     return it != this->m_screens.end () ? it->second : this->m_screens.begin ()->second;
 }
 
-std::expected<std::vector<std::string>, std::string> Screens::select (const nlohmann::json& args) const {
+bool Screens::add (const std::string& name, const bool byShow) {
+    const auto [it, added] = this->m_screens.try_emplace (name);
+
+    if (added) {
+	it->second.outputs = { name };
+	it->second.added = byShow;
+	it->second.launch = it->second.look = this->m_launch;
+    }
+
+    return added;
+}
+
+bool Screens::plugged (const Screen& screen) const {
+    return !this->m_outputs.has_value () || std::ranges::any_of (screen.outputs, [this] (const std::string& output) {
+	return this->m_outputs->contains (output);
+    });
+}
+
+std::expected<std::vector<std::string>, std::string>
+Screens::select (const nlohmann::json& args, const bool unknown) const {
     if (!args.contains ("screens")) {
 	return this->m_screens | std::views::keys | std::ranges::to<std::vector<std::string>> ();
     }
 
     auto names = args["screens"].get<std::vector<std::string>> ();
 
+    size_t missing = 0;
+
     for (const auto& name : names) {
-	if (const auto it = this->m_screens.find (name); it == this->m_screens.end () || it->second.span) {
+	const auto it = this->m_screens.find (name);
+
+	if (unknown && it == this->m_screens.end () && !name.starts_with (SPAN_PREFIX)) {
+	    missing++;
+	} else if (it == this->m_screens.end () || it->second.span) {
 	    std::string known;
 
 	    for (const auto& [other, screen] : this->m_screens) {
@@ -348,6 +379,10 @@ std::expected<std::vector<std::string>, std::string> Screens::select (const nloh
 
 	    return std::unexpected ("unknown screen: " + name + " (the engine has " + known + ")");
 	}
+    }
+
+    if (this->m_screens.size () + missing > MAX_SCREENS) {
+	return std::unexpected ("the engine has " + std::to_string (MAX_SCREENS) + " screens at most");
     }
 
     return names;
@@ -419,11 +454,14 @@ Screens::change (const Looks& looks, const bool reload, const Loader& load, cons
 	for (const auto& [name, look] : looks) {
 	    const auto& screen = this->m_screens.at (name);
 
-	    if (look.build.path.empty () || this->m_released || (!reload && screen.loaded == nullptr)) {
+	    const bool kept = !reload && screen.loaded != nullptr && keeps (screen, look);
+
+	    if (look.build.path.empty () || this->m_released || (!reload && screen.loaded == nullptr)
+		|| (!kept && !this->plugged (screen))) {
 		continue;
 	    }
 
-	    auto wallpaper = !reload && keeps (screen, look) ? screen.loaded : shared (screen, look);
+	    auto wallpaper = kept ? screen.loaded : shared (screen, look);
 
 	    if (wallpaper == nullptr) {
 		static uint32_t s_lastId = 0;
@@ -469,7 +507,8 @@ Screens::change (const Looks& looks, const bool reload, const Loader& load, cons
 
 	if (wallpaper != nullptr) {
 	    screen.title = wallpaper->project->title;
-	} else if (look.build.path.empty ()) {
+	} else if (look.build.path.empty () || look.build.path != screen.look.build.path) {
+	    // one that waits for its output has no title before it is loaded
 	    screen.title = look.color.has_value () ? Api::colorToHex (*look.color) : "";
 	}
 
@@ -500,6 +539,11 @@ Screens::Changes Screens::prepare (
 
 	for (const auto& [outputName, viewport] : output.getViewports ()) {
 	    if (!std::ranges::contains (this->m_screens.at (name).outputs, outputName)) {
+		continue;
+	    }
+
+	    // nothing of it is on the screen yet, see OutputViewport::waitsForPicture
+	    if (!viewport->covered ()) {
 		continue;
 	    }
 
@@ -606,7 +650,7 @@ void Screens::setOutputs (std::set<std::string> outputs) {
 	}
 
 	for (auto* frames : { &screen.change->from, &screen.change->to }) {
-	    std::erase_if (*frames, [this] (const auto& frame) { return !this->m_outputs.contains (frame.first); });
+	    std::erase_if (*frames, [this] (const auto& frame) { return !this->m_outputs->contains (frame.first); });
 	}
 
 	if (screen.change->from.empty ()) {
@@ -662,7 +706,9 @@ void Screens::sync () {
 	}
 
 	// one plugged-in, playing screen of a shared wallpaper sets its pace; the others present its frames
-	std::erase_if (playing, [this] (const std::string& output) { return !this->m_outputs.contains (output); });
+	std::erase_if (playing, [this] (const std::string& output) {
+	    return this->m_outputs.has_value () && !this->m_outputs->contains (output);
+	});
 
 	if (sharing.size () < 2 || playing.empty ()) {
 	    wallpaper.setMirrorOwner ("");
@@ -706,13 +752,13 @@ void Screens::tick (const float renderTime) {
     }
 }
 
-void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const bool vflip, const GLuint framebuffer) {
+bool Screens::draw (const Render::Drivers::Output::OutputViewport& output, const bool vflip, const GLuint framebuffer) {
     auto* screen = this->onOutput (output.name);
 
     if (screen != nullptr && screen->paused) {
 	if (const auto held = screen->held.find (output.name); held != screen->held.end ()) {
 	    held->second.draw (output.viewport, framebuffer);
-	    return;
+	    return true;
 	}
     }
 
@@ -770,12 +816,14 @@ void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const
 	}
 
 	// what comes after the last frame may not need OpenGL, and then none of it may be left
-	return;
+	return true;
     }
 
     if (screen != nullptr && screen->paused && picture) {
 	screen->held.try_emplace (output.name, output.viewport, framebuffer);
     }
+
+    return picture;
 }
 
 bool Screens::needsFrame (const std::string& output) const {
@@ -800,9 +848,11 @@ bool Screens::anyTransition () const {
     });
 }
 
-bool Screens::allHeld () const {
-    return !this->m_outputs.empty ()
-	&& std::ranges::none_of (this->m_outputs, [this] (const auto& output) { return this->needsFrame (output); });
+bool Screens::allHeld (const std::map<std::string, Render::Drivers::Output::OutputViewport*>& outputs) const {
+    return !outputs.empty ()
+	&& std::ranges::none_of (outputs | std::views::keys, [this] (const auto& output) {
+	       return this->needsFrame (output);
+	   });
 }
 
 nlohmann::json Screens::status () const {
@@ -826,7 +876,7 @@ nlohmann::json Screens::status () const {
 	entry["filter"] = look.build.nearest ? "nearest" : "linear";
 	entry["padding_color"] = Api::colorToHex (look.padding);
 	entry["color"] = look.color.has_value () ? Api::colorToHex (*look.color) : "";
-	entry["connected"] = this->m_outputs.contains (name);
+	entry["connected"] = this->plugged (screen);
 	entry["load"] = screen.loaded != nullptr ? screen.loaded->id : 0;
 	entry["frames"] = screen.frames;
 	entry["video_decoding"] = nullptr;
@@ -839,7 +889,7 @@ nlohmann::json Screens::status () const {
 					{ "last_exit", helper.lastExitDescription () } };
 	    }
 	}
-	if (this->m_outputs.contains (name) && screen.loaded) {
+	if (this->plugged (screen) && screen.loaded) {
 	    const auto* video = dynamic_cast<const Render::Wallpapers::CVideo*> (screen.loaded->wallpaper.get ());
 	    if (const auto status = video ? video->decoderStatus () : std::nullopt) {
 		entry["video_decoding"] = { { "using", status->usingDecoder }, { "why", status->why } };
@@ -856,6 +906,7 @@ nlohmann::json Screens::save () const {
 	auto entry = playback (screen.look);
 	entry["current"] = Api::toJson (screen.look.show);
 	entry["paused"] = screen.paused;
+	entry["added"] = screen.added;
 	return entry;
     };
 
@@ -864,7 +915,11 @@ nlohmann::json Screens::save () const {
     auto& screens = result["screens"] = this->m_absent;
 
     for (const auto& [name, screen] : this->m_screens) {
-	if (!screen.span) {
+	// one that only came by, on a daemon that takes what is plugged in, is not worth remembering
+	const bool passing = this->m_context.settings.general.everyScreen && !screen.added && screen.look.empty ()
+	    && !this->plugged (screen);
+
+	if (!screen.span && !passing) {
 	    screens[name] = saved (screen);
 	}
     }
@@ -880,13 +935,22 @@ std::map<std::string, Screens::Saved> Screens::restore (
     std::map<std::string, Saved> result;
 
     for (const auto& [name, entry] : screens.items ()) {
-	if (!this->m_screens.contains (name)) {
+	if (this->m_screens.contains (name)) {
+	    continue;
+	}
+
+	if (const bool added = entry.is_object () && entry.value ("added", false);
+	    (added || this->m_context.settings.general.everyScreen) && this->m_screens.size () < MAX_SCREENS) {
+	    this->add (name, added);
+	} else {
 	    this->m_absent[name] = entry;
 	}
     }
 
     for (const auto& [name, screen] : this->m_screens) {
-	if (screen.span) {
+	// a file from before `screens` speaks for all of them, else a screen that is new here starts empty
+	if (screen.span
+	    || (this->m_context.settings.general.everyScreen && state.contains ("screens") && !screens.contains (name))) {
 	    continue;
 	}
 

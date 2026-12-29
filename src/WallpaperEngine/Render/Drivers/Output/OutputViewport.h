@@ -33,6 +33,12 @@ public:
      */
     virtual void swapOutput () = 0;
 
+    /** Whether it shows something, which a transition can start from */
+    [[nodiscard]] virtual bool covered () const { return true; }
+
+    /** Without a picture yet: whether to leave what is behind the output in view, and ask again on the next pass */
+    virtual bool waitsForPicture () { return false; }
+
     /** Fills width x height pixels, one 0xFFRRGGBB each, from the top left */
     using DrawPixels = std::function<void (std::span<uint32_t> pixels, int width, int height)>;
 

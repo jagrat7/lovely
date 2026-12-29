@@ -359,7 +359,9 @@ describe("a still picture on a screen", () => {
     await looksLike("both colors", ([one, two]) => share(one!, "#c04020") === 1 && share(two!, "#1e2a3b") === 1);
     await send("set-overlay", { text: "" });
     await send("clear", {});
-    await looksLike("black", (screens) => screens.every((screen) => share(screen, "#000000") === 1));
+    // what is behind them, which is up to sway
+    await looksLike("neither color", (screens) => screens.every((screen) => share(screen, "#c04020") + share(screen, "#1e2a3b") === 0));
+    expect((await engine.status()).screens).toMatchObject({ [ONE]: { covered: false }, [TWO]: { covered: false } });
   }, 60_000);
 
   test.skipIf(!Bun.which("grim"))("an SVG is drawn at the size of the screen, sharp when zoomed in", async () => {

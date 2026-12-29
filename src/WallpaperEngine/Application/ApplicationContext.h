@@ -90,6 +90,8 @@ public:
 	    bool dumpStructure;
 	    bool apiSocket;
 	    bool daemonMode;
+	    /** A daemon that was given no screen: every one that is plugged in is its own (Wayland only) */
+	    bool everyScreen;
 	    /** If the user requested the particles to be deactivated */
 	    bool disableParticles;
 	    /** The path to the assets folder */
@@ -222,6 +224,7 @@ public:
             .dumpStructure = false,
             .apiSocket = false,
             .daemonMode = false,
+            .everyScreen = false,
             .assets = "",
             .defaultBackground = "",
             .screenBackgrounds = {},

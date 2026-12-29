@@ -5,6 +5,8 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GL/glew.h>
+#include <chrono>
+#include <optional>
 #include <wayland-client.h>
 #include <wayland-cursor.h>
 #include <wayland-egl.h>
@@ -93,6 +95,9 @@ namespace Output {
 	 */
 	void showPixels (const DrawPixels& draw) override;
 
+	[[nodiscard]] bool covered () const override { return this->m_covered; }
+	bool waitsForPicture () override;
+
 	/**
 	 * @return How many of the screen's pixels one logical unit covers
 	 */
@@ -118,6 +123,10 @@ namespace Output {
 
 	/** logical size and size in pixels at the last resize that asked for a new frame */
 	glm::ivec4 m_layout = {};
+	/** the surface has had a buffer, so it hides what is behind it */
+	bool m_covered = false;
+	/** when the new surface was first left without one */
+	std::optional<std::chrono::steady_clock::time_point> m_waitingSince;
 	WaylandOpenGLDriver* m_driver = nullptr;
     };
 } // namespace Output

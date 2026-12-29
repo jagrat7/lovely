@@ -25,6 +25,9 @@ extern "C" {
 using namespace WallpaperEngine::Render::Drivers;
 using namespace WallpaperEngine::Render::Drivers::Output;
 
+/** How long an uncovered output waits for a wallpaper that shows nothing */
+static constexpr std::chrono::seconds PATIENCE (5);
+
 static void handleLSConfigure (void* data, zwlr_layer_surface_v1* surface, uint32_t serial, uint32_t w, uint32_t h) {
     const auto viewport = static_cast<WaylandOutputViewport*> (data);
     viewport->size = { w, h };
@@ -240,6 +243,8 @@ void WaylandOutputViewport::teardownSurfaces () {
     this->m_layout = {};
     this->callbackInitialized = false;
     this->rendering = false;
+    this->m_covered = false;
+    this->m_waitingSince.reset ();
 }
 
 void WaylandOutputViewport::setupEGL () {
@@ -389,8 +394,22 @@ void WaylandOutputViewport::makeCurrent () {
     }
 }
 
+bool WaylandOutputViewport::waitsForPicture () {
+    const auto now = std::chrono::steady_clock::now ();
+
+    if (this->m_covered || now - this->m_waitingSince.value_or (now) > PATIENCE) {
+	return false;
+    }
+
+    this->m_waitingSince = this->m_waitingSince.value_or (now);
+    // nothing was handed over, so no frame callback will ask for the next one
+    this->framePending = true;
+    return true;
+}
+
 void WaylandOutputViewport::swapOutput () {
     this->callbackInitialized = true;
+    this->m_covered = true;
 
     this->makeCurrent ();
 
@@ -477,6 +496,8 @@ void WaylandOutputViewport::showPixels (const DrawPixels& draw) {
     wl_shm_pool_destroy (pool);
     close (fd);
     wl_buffer_add_listener (buffer, &pixelsListener, nullptr);
+
+    this->m_covered = true;
 
     // before the commit: EGL may have tied the surface to a kind of buffer this isn't
     this->teardownEGL ();
