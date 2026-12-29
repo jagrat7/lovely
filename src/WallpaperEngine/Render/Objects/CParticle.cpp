@@ -2076,6 +2076,17 @@ void CParticle::updateMatrices () {
     }
     m_viewUp = glm::vec3 (0.0f, 1.0f, 0.0f);
     m_viewRight = glm::vec3 (1.0f, 0.0f, 0.0f);
+    if (const auto& camera = getScene ().getCamera (); !camera.isOrthogonal ()) {
+	// sprites face the viewer: the view's own axes, in the layout's y-down space and then the system's
+	const glm::mat3 view = glm::transpose (glm::mat3 (camera.getLookAt ()));
+	const glm::mat3 local = glm::inverse (glm::mat3 (m_modelMatrix));
+	const auto facing = [&local] (const glm::vec3& axis) {
+	    return glm::normalize (local * glm::vec3 (axis.x, -axis.y, axis.z));
+	};
+	m_orientationRight = m_viewRight = facing (view[0]);
+	m_orientationUp = m_viewUp = facing (view[1]);
+	m_orientationForward = facing (view[2]);
+    }
 
     {
 	const float ax = std::abs (scale.x), ay = std::abs (scale.y);
@@ -2106,12 +2117,15 @@ void CParticle::applyParallaxToModelMatrix (glm::mat4& matrix) const {
 
 void CParticle::updateParticleViewProjection () {
     const auto& camera = getScene ().getCamera ();
-    if ((m_particle.flags & 4) != 0) {
+    if (!camera.isOrthogonal ()) {
+	m_viewProjectionMatrix = camera.getLayerViewProjection ();
+	m_eyePosition = camera.getLayerEye ();
+    } else if ((m_particle.flags & 4) != 0) {
 	float width = camera.getWidth ();
 	float height = camera.getHeight ();
 	float aspect = width / height;
 	// perspectiveoverridefov replaces fov in orthographic scenes, as for perspective layers
-	float fov = glm::radians (camera.isOrthogonal () ? camera.getOverrideFov () : camera.getFov ());
+	float fov = glm::radians (camera.getOverrideFov ());
 	float nearz = camera.getNearZ ();
 	float farz = camera.getFarZ ();
 
@@ -2122,8 +2136,7 @@ void CParticle::updateParticleViewProjection () {
 	glm::mat4 perspectiveView
 	    = glm::lookAt (glm::vec3 (0.0f, 0.0f, eyeZ), glm::vec3 (0.0f, 0.0f, 0.0f), glm::vec3 (0.0f, 1.0f, 0.0f));
 
-	m_viewProjectionMatrix
-	    = perspectiveProj * perspectiveView * (camera.isOrthogonal () ? camera.getLookAt () : glm::mat4 (1.0f));
+	m_viewProjectionMatrix = perspectiveProj * perspectiveView * camera.getLookAt ();
 	m_eyePosition = glm::vec3 (0.0f, 0.0f, eyeZ);
     } else {
 	// Orthographic projection from scene camera

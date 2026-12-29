@@ -1,8 +1,10 @@
 #include "ObjectParser.h"
+#include "CameraParser.h"
 #include "EffectParser.h"
 #include "MaterialParser.h"
 #include "ModelParser.h"
 #include "WallpaperEngine/Render/Objects/CParticle.h"
+#include "MotionParser.h"
 #include "WallpaperEngine/Render/Objects/PuppetModel.h"
 
 #include "ShaderConstantParser.h"
@@ -108,6 +110,29 @@ ObjectUniquePtr ObjectParser::parse (const JSON& it, const Project& project) {
 	}
     } else if (lightIt != it.end () && lightIt->is_string ()) {
 	return parseLight (it, project, std::move (basedata));
+    } else if (const auto sprite = it.optional ("sprite"); sprite.has_value () && sprite->is_string ()) {
+	const auto& properties = project.properties;
+	return std::make_unique<SpriteObject> (
+	    std::move (basedata),
+	    SpriteData {
+		.material = MaterialParser::load (project, *sprite),
+		.size = it.user ("size", properties, 1.0f),
+		.color = it.color ("color", properties, Builders::ColorBuilder::White),
+		.alpha = it.user ("alpha", properties, 1.0f),
+		.brightness = it.user ("brightness", properties, 1.0f),
+		.orientation = it.user ("orientation", properties, 0),
+		.axis = it.user ("axis", properties, glm::vec3 (0.0f, 1.0f, 0.0f)),
+		.pivot = it.user ("pivot", properties, glm::vec2 (0.5f)),
+		.rotation = it.user ("rotation", properties, 0.0f),
+		.worldSpace = it.optional ("worldspace", true),
+		.cameraRelative = it.optional ("camerarelative", false),
+		.towardsCenter = it.optional ("orienttowardsscreencenter", false),
+		.occlusion = it.optional ("occlusion", true),
+		.occlusionScale = it.user ("occlusiontestscale", properties, 1.0f),
+	    }
+	);
+    } else if (const auto camera = it.optional ("camera"); camera.has_value () && camera->is_string ()) {
+	return CameraParser::parse (it, project, std::move (basedata));
     } else if (shapeIt != it.end ()) {
 	static const bool shapesEnabled = [] {
 	    const char* env = std::getenv ("LWE_SHAPES");
@@ -370,30 +395,7 @@ ObjectParser::parseModelObject (const JSON& it, const Project& project, ObjectDa
     const auto layers = it.optional ("animationlayers");
     const auto& properties = project.properties;
 
-    std::unique_ptr<PropertyAnimation> anglesAnimation;
-    if (const auto anglesIt = it.find ("angles"); anglesIt != it.end () && anglesIt->is_object ()) {
-	if (const auto animIt = anglesIt->find ("animation"); animIt != anglesIt->end () && animIt->is_object ()) {
-	    anglesAnimation = std::make_unique<PropertyAnimation> ();
-	    for (int channel = 0; channel < 3; channel++) {
-		const std::string name = "c" + std::to_string (channel);
-		const auto chanIt = animIt->find (name);
-		if (chanIt == animIt->end () || !chanIt->is_array ()) {
-		    continue;
-		}
-		for (const auto& key : *chanIt) {
-		    AnimationKey k {};
-		    k.frame = key.value ("frame", 0.0f);
-		    k.value = key.value ("value", 0.0f);
-		    k.frontX
-			= key.contains ("front") && key["front"].is_object () ? key["front"].value ("x", 1.0f) : 1.0f;
-		    k.backX
-			= key.contains ("back") && key["back"].is_object () ? key["back"].value ("x", -1.0f) : -1.0f;
-		    anglesAnimation->channels[channel].keys.push_back (k);
-		    anglesAnimation->maxFrame = std::max (anglesAnimation->maxFrame, k.frame);
-		}
-	    }
-	}
-    }
+    auto motion = MotionParser::parse (it, *parsed);
 
     std::vector<MaterialUniquePtr> extraMaterials;
     for (size_t i = 1; i < materialPaths.size (); i++) {
@@ -415,7 +417,9 @@ ObjectParser::parseModelObject (const JSON& it, const Project& project, ObjectDa
 	    .material = MaterialParser::load (project, materialPaths.front ()),
 	    .extraMaterials = std::move (extraMaterials),
 	    .perspective = it.optional ("perspective", false),
-	    .anglesAnimation = std::move (anglesAnimation),
+	    .castShadow = it.optional ("castshadow", true),
+	    .motion = std::move (motion),
+	    .rootMotion = it.user ("rootmotion", properties, true),
 	}
     );
 }
@@ -436,16 +440,23 @@ LightUniquePtr ObjectParser::parseLight (const JSON& it, const Project& project,
 		}(),
 	    .color = it.color ("color", properties, Builders::ColorBuilder::White),
 	    .intensity = it.user ("intensity", properties, 1.0f),
-	    .radius = it.optional ("radius", 500.0f),
-	    .exponent = it.optional ("exponent", 2.0f),
-	    .innercone = it.optional ("innercone", 45.0f),
-	    .outercone = it.optional ("outercone", 60.0f),
+	    .radius = it.user ("radius", properties, 500.0f),
+	    .exponent = it.user ("exponent", properties, 2.0f),
+	    .innercone = it.user ("innercone", properties, 45.0f),
+	    .outercone = it.user ("outercone", properties, 60.0f),
 	    .controlPoint = it.optional ("controlpoint", glm::vec3 (2.0f, 0.0f, 0.0f)),
 	    .cascadeDistances = glm::vec3 (
 		it.optional ("cascadedistance0", 3.0f), it.optional ("cascadedistance1", 10.0f),
 		it.optional ("cascadedistance2", 100.0f)
 	    ),
 	    .castShadow = it.optional ("castshadow", false),
+	    .sourceSize = it.optional ("lightsourcesize", 0.0f),
+	    .cookie = it.optional ("usecookie", false) ? it.optional ("cookie", std::string ("cookie/flashlight1")) : "",
+	    .castVolumetrics = it.optional ("castvolumetrics", false),
+	    .density = it.user ("density", properties, 1.0f),
+	    .volumetricsScattering = it.user ("volumetricsscattering", properties, 1.0f),
+	    .volumetricsExponent = it.user ("volumetricsexponent", properties, 1.0f),
+	    .volumetricsDistance = it.user ("distance", properties, 20.0f),
 	}
     );
 }
@@ -609,6 +620,7 @@ ImageAnimationLayerUniquePtr ObjectParser::parseAnimationLayer (const JSON& it, 
 
     return std::make_unique<ImageAnimationLayer> (ImageAnimationLayer {
 	.id = it.require<int> ("id", "Animation layer must have an id"),
+	.name = it.optional ("name", std::string ()),
 	.rate = it.user ("rate", properties, 1.0f),
 	.visible = it.user ("visible", properties, false),
 	.blend = it.user ("blend", properties, 1.0f),
@@ -618,6 +630,10 @@ ImageAnimationLayerUniquePtr ObjectParser::parseAnimationLayer (const JSON& it, 
 	.blendOut = it.optional ("blendout", false),
 	.blendTime = it.optional ("blendtime", 0.5f),
 	.frame = it.user ("lweframe", properties, -1.0f),
+	.blendAnimation = it.optional<int> ("blendanimation"),
+	.stateMachine = it.optional<int> ("statemachine"),
+	.target = it.user ("target", properties, -1),
+	.parameters = MotionParser::parseParameters (it, properties),
     });
 }
 

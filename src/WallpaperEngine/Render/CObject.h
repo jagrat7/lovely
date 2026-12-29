@@ -32,6 +32,9 @@ public:
     /** Where the object is with its parents counted in, in scene.json's y-up space */
     [[nodiscard]] glm::mat4 getTransformMatrix () const;
 
+    /** The object's place in the space models and lights are drawn in: the world of a 3D scene, or a 2D canvas. */
+    [[nodiscard]] glm::mat4 worldMatrix () const;
+
     struct ResolvedTransform {
 	glm::vec3 origin;
 	glm::vec3 scale;
@@ -51,7 +54,6 @@ public:
     [[nodiscard]] const Objects::CPath* bendsAlong (const WallpaperEngine::Data::Model::Object& object) const;
 
 protected:
-
     [[nodiscard]] ResolvedTransform resolveTransform (const WallpaperEngine::Data::Model::Object& object) const;
 
     [[nodiscard]] glm::mat4 layerProjection (bool perspective) const;

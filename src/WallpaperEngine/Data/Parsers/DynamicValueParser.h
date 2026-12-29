@@ -12,7 +12,7 @@ public:
     static Model::DynamicValueUniquePtr
     parse (const json& data, const Properties& properties, bool expectColor, bool expectText = false);
 
-private:
     static Model::AnimationTimeline parseAnimation (const json& data, const glm::vec4& baseValue);
+
 };
 }

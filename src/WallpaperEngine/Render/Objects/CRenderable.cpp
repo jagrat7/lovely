@@ -16,6 +16,9 @@ CRenderable::CRenderable (Wallpapers::CScene& scene, const Object& object, const
     CObject (scene, object), Render::FBOProvider (&scene), m_material (material) { }
 
 void CRenderable::detectTexture () {
+    if (this->m_material.passes.empty ()) {
+	return;
+    }
     if (TextureMap* textures = &(*this->m_material.passes.begin ())->textures; !textures->empty ()) {
 	std::string textureName = textures->begin ()->second;
 

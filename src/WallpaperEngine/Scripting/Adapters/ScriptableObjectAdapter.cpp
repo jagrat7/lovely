@@ -7,9 +7,11 @@
 
 #include "WallpaperEngine/Data/Utils/ScopeGuard.h"
 #include "WallpaperEngine/Render/Objects/CImage.h"
+#include "WallpaperEngine/Render/Objects/CModel.h"
 #include "WallpaperEngine/Render/Objects/CRenderable.h"
 #include "WallpaperEngine/Render/Objects/CSound.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
+#include "WallpaperEngine/Scripting/MotionFunctions.h"
 #include "WallpaperEngine/Scripting/ScriptEngine.h"
 #include "WallpaperEngine/Scripting/ScriptableObject.h"
 
@@ -301,6 +303,38 @@ JSValue getAnimation (JSContext* ctx, JSValueConst, const int argc, JSValueConst
 
 // ---- Layers ----
 
+/** data is the layer and the place of the animation layer in it */
+JSValue motion (JSContext* ctx, JSValueConst, const int argc, JSValueConst* argv, const int magic, JSValue* data) {
+    const auto* model = dynamic_cast<Objects::CModel*> (objectOf (data[0]));
+    int index = 0;
+    JS_ToInt32 (ctx, &index, data[1]);
+    return callMotionFunction (ctx, model != nullptr ? model->getMotion (index) : nullptr, magic, argc, argv);
+}
+
+JSValue getAnimationLayer (JSContext* ctx, JSValueConst, const int argc, JSValueConst* argv, int, JSValue* data) {
+    const auto* model = dynamic_cast<Objects::CModel*> (objectOf (data[0]));
+
+    if (model == nullptr || argc < 1) {
+	return JS_NULL;
+    }
+
+    const auto index = JS_IsNumber (argv[0]) ? std::optional (static_cast<size_t> (numberOf (ctx, argc, argv)))
+					     : model->findAnimationLayer (textOf (ctx, argv[0]));
+
+    if (!index.has_value () || *index >= model->getAnimationLayerCount ()) {
+	return JS_NULL;
+    }
+
+    JSValue result = JS_NewObject (ctx);
+    JSValue bound[] = { data[0], JS_NewInt32 (ctx, static_cast<int> (*index)) };
+    for (int function = 0; function < MOTION_FUNCTION_COUNT; function++) {
+	JS_SetPropertyStr (
+	    ctx, result, MOTION_FUNCTIONS[function], JS_NewCFunctionData (ctx, motion, 2, function, 2, bound)
+	);
+    }
+    return result;
+}
+
 enum LayerMethod { GetTextureAnimation, GetParent, GetChildren, GetTransformMatrix, Play, Pause, Stop, IsPlaying };
 
 JSValue layerMethod (JSContext* ctx, JSValueConst, int, JSValueConst*, const int magic, JSValue* data) {
@@ -422,6 +456,11 @@ JSValue layerGet (JSContext* ctx, JSValueConst self, const JSAtom atom, JSValueC
 	    JSValue result = JS_NewCFunctionData (ctx, getAnimation, 1, 0, 2, data);
 	    JS_FreeValue (ctx, data[1]);
 	    return result;
+	}
+
+	if (name == "getAnimationLayer" && dynamic_cast<const Objects::CModel*> (object) != nullptr) {
+	    JSValue data = self;
+	    return JS_NewCFunctionData (ctx, getAnimationLayer, 1, 0, 1, &data);
 	}
 
 	if (const int method = methodNamed (name, *object); method >= 0) {

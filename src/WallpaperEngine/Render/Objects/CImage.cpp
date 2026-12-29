@@ -889,6 +889,11 @@ void CImage::setup () {
 
 	(*last)->setBlendingMode ((*first)->getBlendingMode ());
 	(*first)->setBlendingMode (BlendingMode_Normal);
+	// only the last pass draws into the scene, where a 3D one has something to be behind of
+	if (!this->getScene ().getCamera ().isOrthogonal ()) {
+	    (*last)->setDepthTest ((*first)->getDepthTest ());
+	    (*first)->setDepthTest (DepthtestMode_Disabled);
+	}
     }
 
     if (this->m_isShape && !this->m_passes.empty ()) {
@@ -1434,9 +1439,10 @@ CImage::ResolvedTransform CImage::updateGeometryBuffers () {
     }
 
     this->updateScenePosition (origin, size, scale, sceneWidth, sceneHeight);
-    // perspective:true objects sit at their authored z (e.g. 3D Earth at z=-3000);
+    // perspective:true objects and those of a 3D scene sit at their authored z (e.g. 3D Earth at z=-3000);
     // everything else renders on the z=0 plane
-    this->uploadGeometryBuffers (size, this->getImage ().perspective ? transform.origin.z : 0.0f);
+    const bool inDepth = this->getImage ().perspective || !this->getScene ().getCamera ().isOrthogonal ();
+    this->uploadGeometryBuffers (size, inDepth ? transform.origin.z : 0.0f);
     if (this->m_isShape) {
 	this->applyShapeGeometry (transform);
     }
@@ -1563,6 +1569,10 @@ glm::mat4 CImage::buildScreenViewProjection () const {
     if (!image.perspective && (image.model->fullscreen || image.model->passthrough)) {
 	return this->getScene ().getCamera ().getScreenProjection ();
     }
+    // the bloom layer (its id is -1) is no part of a 3D scene's world
+    if (image.id < 0 && !this->getScene ().getCamera ().isOrthogonal ()) {
+	return this->getScene ().getCamera ().getScreenProjection ();
+    }
     return this->layerProjection (image.perspective);
 }
 
@@ -1620,11 +1630,12 @@ void CImage::updateScreenSpacePosition () {
 	localToScene = glm::scale (localToScene, { sx, sy, 1.0f });
 	this->m_lweScreenVPComposite = mvp * localToScene;
 
-	this->m_litModelScene = glm::translate (glm::mat4 (1.0f), { lweParX, lweParY, 0.0f }) * rotModel;
+	const glm::mat4 toWorld = this->getScene ().getCamera ().layerToWorld ();
+	this->m_litModelScene = toWorld * glm::translate (glm::mat4 (1.0f), { lweParX, lweParY, 0.0f }) * rotModel;
 	this->m_litModelLocal = this->m_litModelScene * localToScene;
-	// the lights' space has y down and Wallpaper Engine's up, so a normal map's green leans the other way in it
-	this->m_litNormal = glm::mat3 (rotModel) * glm::mat3 (glm::scale (glm::mat4 (1.0f), { 1.0f, -1.0f, 1.0f }));
-	this->m_litViewProjection = this->buildScreenViewProjection ();
+	// the layout has y down and Wallpaper Engine's up, so a normal map's green leans the other way in it
+	this->m_litNormal = glm::mat3 (toWorld * rotModel) * glm::mat3 (glm::scale (glm::mat4 (1.0f), { 1.0f, -1.0f, 1.0f }));
+	this->m_litViewProjection = this->buildScreenViewProjection () * glm::inverse (toWorld);
     }
     if (this->getImage ().model->passthrough) {
 	this->m_modelViewProjectionCopy = this->m_modelViewProjectionScreen;

@@ -763,6 +763,9 @@ void CText::fitLayer () {
     image.size = size;
     image.visible->value->update (m_text.visible->value->getBool (), DynamicValue::UpdateSource::Animation);
     image.scale->value->update (m_text.scale->value->getVec3 (), DynamicValue::UpdateSource::Animation);
+    if (!getScene ().getCamera ().isOrthogonal ()) {
+	image.model->material->passes.front ()->depthtest = DepthtestMode_Enabled;
+    }
     m_layer = std::make_unique<CImage> (getScene (), image);
     m_layer->setup ();
 }
@@ -894,8 +897,8 @@ void CText::render () {
     model = glm::scale (model, transform.scale);
     const glm::mat4 mvp = layerProjection (m_text.perspective) * model;
 
-    glDisable (GL_DEPTH_TEST);
     glDisable (GL_CULL_FACE);
+    glDisable (GL_DEPTH_TEST);
     if (m_usesLayer) {
 	drawLayer (mvp, { origin, transform.scale, transform.rotation });
 #if !NDEBUG
@@ -913,7 +916,18 @@ void CText::render () {
     glEnable (GL_BLEND);
     glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
+    // in a 3D scene what is nearer covers it
+    const bool inDepth = !getScene ().getCamera ().isOrthogonal ();
+    if (inDepth) {
+	glEnable (GL_DEPTH_TEST);
+	glDepthFunc (GL_LEQUAL);
+	glDepthMask (GL_FALSE);
+    }
     draw (mvp);
+    if (inDepth) {
+	glDepthMask (GL_TRUE);
+	glDisable (GL_DEPTH_TEST);
+    }
 #if !NDEBUG
     glPopDebugGroup ();
 #endif /* DEBUG */

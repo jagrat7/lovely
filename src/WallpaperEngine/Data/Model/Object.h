@@ -9,6 +9,7 @@
 
 #include <glm/glm.hpp>
 
+#include "AnimationTimeline.h"
 #include "DynamicValue.h"
 #include "Effect.h"
 #include "Material.h"
@@ -17,6 +18,7 @@
 #include "Types.h"
 #include "UserSetting.h"
 #include "WallpaperEngine/Data/Utils/TypeCaster.h"
+#include "WallpaperEngine/Render/MotionPlayer.h"
 #include <memory>
 
 namespace WallpaperEngine::Render::Objects {
@@ -130,6 +132,8 @@ struct ImageEffect {
  */
 struct ImageAnimationLayer {
     int id;
+    /** What scripts know it by */
+    std::string name;
     UserSettingUniquePtr rate;
     UserSettingUniquePtr visible;
     UserSettingUniquePtr blend;
@@ -142,6 +146,12 @@ struct ImageAnimationLayer {
     float blendTime;
     /** Holds a frame, from 0 up; an editor's preview sets it, scenes have no such field */
     UserSettingUniquePtr frame;
+    /** What it plays instead of a clip: one of the model's blend animations, or its state machines */
+    std::optional<int> blendAnimation, stateMachine;
+    /** The target a state machine starts at, by its id; -1 leaves that to the machine */
+    UserSettingUniquePtr target;
+    /** Values for blend parameters, by their id */
+    std::map<std::string, UserSettingUniquePtr> parameters;
 };
 
 struct ImageData {
@@ -686,23 +696,74 @@ inline const Image* effectImage (const Object& object) {
     return dynamic_cast<const Image*> (&object);
 }
 
-struct AnimationKey {
-    float frame;
-    float value;
-    /** bezier handle x components (y ignored until a scene authors nonzero) */
-    float frontX;
-    float backX;
+/** A flat picture in a 3D scene that turns towards the viewer. */
+struct SpriteData {
+    MaterialUniquePtr material;
+    /** Its width before the layer's scale; its height follows its picture */
+    UserSettingUniquePtr size;
+    UserSettingUniquePtr color;
+    UserSettingUniquePtr alpha;
+    UserSettingUniquePtr brightness;
+    /** 0 faces the screen, 1 turns about `axis` only, 2 faces along it */
+    UserSettingUniquePtr orientation;
+    UserSettingUniquePtr axis;
+    /** The point of the picture that is where the layer is */
+    UserSettingUniquePtr pivot;
+    /** Degrees, about where it faces */
+    UserSettingUniquePtr rotation;
+    /** `axis` stays put when the layer turns */
+    bool worldSpace = true;
+    /** Goes where the camera goes, as if infinitely far */
+    bool cameraRelative = false;
+    /** Its top points to the middle of the screen */
+    bool towardsCenter = false;
+    /** Shrinks and fades as models cover it */
+    bool occlusion = true;
+    UserSettingUniquePtr occlusionScale;
 };
 
-struct AnimationChannel {
-    std::vector<AnimationKey> keys;
+class SpriteObject : public Object, public SpriteData {
+public:
+    explicit SpriteObject (ObjectData data, SpriteData spriteData) noexcept :
+	Object (std::move (data)), SpriteData (std::move (spriteData)) { };
+    ~SpriteObject () override = default;
 };
 
-/** Keyframe animation over a vec3 property: channels[0..2] = x/y/z. */
-struct PropertyAnimation {
-    AnimationChannel channels[3];
-    float maxFrame = 0.0f;
-    static constexpr float FPS = 30.0f;
+/** One shot of a camera. A channel without keys keeps the camera's own value. */
+struct CameraPath {
+    std::string id;
+    std::string name;
+    bool visible = true;
+    float rate = 1.0f;
+    AnimationTimeline center;
+    AnimationTimeline eye;
+    AnimationTimeline up;
+    AnimationTimeline zoom;
+    AnimationTimeline fov;
+    /** Carries the length, speed, mode and events every channel shares */
+    AnimationTimeline clock;
+};
+
+/** A camera layer. Its place and turn live in the ObjectData base. */
+struct CameraObjectData {
+    /** Degrees, for 3D scenes */
+    UserSettingUniquePtr fov;
+    /** For 2D scenes */
+    UserSettingUniquePtr zoom;
+    std::vector<CameraPath> paths;
+    /** Plays the paths in their order rather than at random */
+    bool sequential = false;
+    bool repeatSequence = true;
+    bool disableAfterCompletion = false;
+    /** Paths go on while another camera has the view */
+    bool backgroundPlay = true;
+};
+
+class CameraObject : public Object, public CameraObjectData {
+public:
+    explicit CameraObject (ObjectData data, CameraObjectData cameraData) noexcept :
+	Object (std::move (data)), CameraObjectData (std::move (cameraData)) { };
+    ~CameraObject () override = default;
 };
 
 struct ModelObjectData {
@@ -719,8 +780,11 @@ struct ModelObjectData {
     /** Materials of submeshes 1..N-1 (multi-submesh .mdl; empty for single-mesh models) */
     std::vector<MaterialUniquePtr> extraMaterials;
     bool perspective;
-    /** keyframed angles animation (Starscape statue: 360deg/60s on Y); null = static */
-    std::unique_ptr<PropertyAnimation> anglesAnimation;
+    bool castShadow = true;
+    /** Blends and state machines its animation layers can play; null without */
+    std::unique_ptr<Render::ModelMotion> motion;
+    /** Moves the whole model the way its root bone goes */
+    UserSettingUniquePtr rootMotion;
 };
 
 class ModelObject : public Object, public ModelObjectData {
@@ -740,15 +804,25 @@ struct LightData {
     UserSettingUniquePtr color;
     UserSettingUniquePtr intensity;
     /** Falloff radius (world units) */
-    float radius;
-    float exponent;
+    UserSettingUniquePtr radius;
+    UserSettingUniquePtr exponent;
     /** Spot inner cone (degrees) */
-    float innercone;
+    UserSettingUniquePtr innercone;
     /** Spot outer cone (degrees) */
-    float outercone;
+    UserSettingUniquePtr outercone;
     glm::vec3 controlPoint;
     glm::vec3 cascadeDistances;
     bool castShadow;
+    /** Nothing nearer to a point light than this shades it */
+    float sourceSize;
+    /** The texture a spot light projects; empty without */
+    std::string cookie;
+    bool castVolumetrics;
+    UserSettingUniquePtr density;
+    UserSettingUniquePtr volumetricsScattering;
+    UserSettingUniquePtr volumetricsExponent;
+    /** How far off a directional light shows in the air */
+    UserSettingUniquePtr volumetricsDistance;
 };
 
 class Light : public Object, public LightData {

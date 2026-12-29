@@ -30,7 +30,7 @@ public:
     );
     /** six +X/-X/+Y/-Y/+Z/-Z view-projections for the native 2x3 point atlas block */
     [[nodiscard]] static std::array<glm::mat4, 6>
-    calculatePointShadowViewProjections (const glm::vec3& origin, float radius);
+    calculatePointShadowViewProjections (const glm::vec3& origin, float radius, float sourceSize = 0.0f);
     [[nodiscard]] static glm::vec4 calculatePointShadowProjectionInfo (float radius);
     [[nodiscard]] static glm::vec3
     calculateTubeEndPosition (const glm::mat4& worldMatrix, const glm::vec3& controlPoint);

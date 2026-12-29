@@ -92,6 +92,10 @@ enum TextureFlags {
     TextureFlags_IsGif = 4,
     TextureFlags_ClampUVsBorder = 8,
     TextureFlags_Video = 32,
+    TextureFlags_ClampU = 1 << 7,
+    TextureFlags_ClampV = 1 << 8,
+    TextureFlags_MirrorU = 1 << 9,
+    TextureFlags_MirrorV = 1 << 10,
     TextureFlags_AlphaChannelPriority = 524288, // Indicates RG88/R8 format where alpha is in G/R channel
     /** painted-channel markers of a PBR component mask: bit 20 + component index */
     TextureFlags_ComponentMetallic = 1u << 20,

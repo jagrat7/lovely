@@ -819,6 +819,13 @@ void reach (
 }
 } // namespace
 
+PuppetModel::Key PuppetModel::boneAt (const Clip& clip, const int bone, const float frame) {
+    if (bone < 0 || static_cast<size_t> (bone) >= clip.channels.size () || clip.channels[bone].empty ()) {
+	return {};
+    }
+    return sampleChannel (clip.channels[bone], frame);
+}
+
 void PuppetModel::evaluateSkinning (
     const std::vector<ActiveLayer>& layers, double time, std::vector<glm::mat4>& out, Simulation* state,
     const glm::mat4& object
@@ -877,7 +884,15 @@ void PuppetModel::evaluateSkinning (
 		continue;
 	    }
 	    const auto& channel = layer.clip->channels[b];
-	    const Key key = sampleChannel (channel, frame);
+	    Key key = sampleChannel (channel, frame);
+	    if (static_cast<int> (b) == layer.rootBone) {
+		if (layer.rootPosition) {
+		    key.position = channel.front ().position;
+		}
+		if (layer.rootRotation) {
+		    key.rotation.y = channel.front ().rotation.y;
+		}
+	    }
 	    if (layer.additive) {
 		const auto& rest = channel.front ();
 		accumulated[b].position += (key.position - rest.position) * weight;
@@ -1022,7 +1037,7 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
 	    { 0x1000000, 16 }, { 8, 8 },        { 0x10, 12 },      { 0x20, 16 },    { 0x40, 8 },     { 0x80, 12 },
 	    { 0x100, 16 },     { 0x200, 8 },    { 0x400, 12 },     { 0x800, 16 },   { 0x1000, 8 },   { 0x2000, 12 },
 	    { 0x4000, 16 },    { 0x20000, 8 },  { 0x40000, 12 },   { 0x80000, 16 }, { 0x100000, 8 }, { 0x200000, 12 },
-	    { 0x400000, 16 },  { 0x8000, 16 } };
+	    { 0x400000, 16 },  { 0x8000, 16 },  { 0x8000000, 4 } };
     for (uint32_t mesh = 0; mesh < meshCount; ++mesh) {
 	auto material = cur.readCString ();
 	for (uint32_t skin = 1; skin < skinCount && cur.ok; ++skin) {
@@ -1089,6 +1104,9 @@ std::optional<PuppetModel> PuppetModel::parse (const std::vector<char>& data, st
 		vertex.tangent = glm::vec4 (0, 0, 0, 1);
 		if (format & 2) {
 		    std::memcpy (&vertex.normal, v + normalOffset, 12);
+		}
+		if (format & 0x8000000) {
+		    std::memcpy (&vertex.color, v + stride - 4, 4);
 		}
 		if (format & 4) {
 		    std::memcpy (&vertex.tangent, v + normalOffset + ((format & 2) ? 12 : 0), 16);

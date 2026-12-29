@@ -166,6 +166,8 @@ public:
 	    struct {
 		std::optional<float> ssfactor;
 		std::optional<float> clampComposites;
+		/** low, medium, high or ultra */
+		std::string lighting = "medium";
 		/** "" | "1" | "0" */
 		std::string texcomp;
 		/** "" | auto | full */

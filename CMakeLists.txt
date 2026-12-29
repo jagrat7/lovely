@@ -549,7 +549,15 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/Objects/PuppetModel.h
     src/WallpaperEngine/Render/Objects/PuppetModel.cpp
     src/WallpaperEngine/Render/Objects/CModel.h
+    src/WallpaperEngine/Render/Objects/CCamera.cpp
+    src/WallpaperEngine/Render/Objects/CSprite.cpp
     src/WallpaperEngine/Render/Objects/CLight.cpp
+    src/WallpaperEngine/Render/CameraSequence.cpp
+    src/WallpaperEngine/Render/MotionPlayer.cpp
+    src/WallpaperEngine/Data/Parsers/MotionParser.cpp
+    src/WallpaperEngine/Scripting/MotionFunctions.cpp
+    src/WallpaperEngine/Render/SceneLighting.cpp
+    src/WallpaperEngine/Data/Parsers/CameraParser.cpp
     src/WallpaperEngine/Render/Objects/CModel.cpp
     src/WallpaperEngine/Render/Objects/CPath.h
     src/WallpaperEngine/Render/Objects/CPath.cpp
@@ -706,6 +714,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Input/TestingMouseInput.h
         src/WallpaperEngine/Testing/Harnesses/RenderHarness.cpp
         src/WallpaperEngine/Testing/Harnesses/RenderHarness.h
+        src/WallpaperEngine/Testing/Cases/MotionPlayer.cpp
         src/WallpaperEngine/Testing/Cases/MouseCoordinates.cpp
         src/WallpaperEngine/Testing/Cases/FractionalScale.cpp
         src/WallpaperEngine/Testing/Cases/PointerMoveGate.cpp
@@ -759,6 +768,7 @@ if(BUILD_TESTING)
         src/WallpaperEngine/Testing/Cases/MouseHook.cpp
         src/WallpaperEngine/Testing/Cases/StereoSpectrum.cpp
         src/WallpaperEngine/Testing/Cases/SharedFonts.cpp
+        src/WallpaperEngine/Testing/Cases/CameraPaths.cpp
         src/WallpaperEngine/Testing/Cases/CameraShake.cpp
         src/WallpaperEngine/Testing/Cases/PathCurve.cpp
         src/WallpaperEngine/Testing/Cases/TextLayout.cpp

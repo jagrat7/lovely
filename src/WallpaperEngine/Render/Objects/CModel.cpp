@@ -10,6 +10,7 @@
 #include "WallpaperEngine/Logging/Log.h"
 
 #include <algorithm>
+#include <random>
 #include <cstring>
 #include <glm/gtc/matrix_inverse.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -26,6 +27,39 @@ CModel::CModel (Wallpapers::CScene& scene, const ModelObject& model) :
     this->registerProperty ("visible", *model.visible->value);
     this->registerProperty ("alpha", *model.alpha->value);
     this->registerProperty ("color", *model.color->value);
+
+    if (model.rootMotion != nullptr) {
+	this->registerProperty ("rootmotion", *model.rootMotion->value);
+	this->registerProperty ("rootMotionDeltaTranslation", m_rootDelta);
+	this->registerProperty ("rootMotionDeltaYaw", m_rootDeltaYaw);
+    }
+
+    const auto random = [] {
+	static std::mt19937 generator { std::random_device {} () };
+	return std::uniform_real_distribution<float> (0.0f, 1.0f) (generator);
+    };
+    for (const auto& layer : model.animationLayers) {
+	std::unique_ptr<MotionPlayer> player;
+	if (model.motion != nullptr && layer->stateMachine.has_value ()) {
+	    const auto& machines = model.motion->machines;
+	    const auto found = std::ranges::find (machines, *layer->stateMachine, &ModelMotion::Machine::id);
+	    if (found != machines.end ()) {
+		const int target = layer->target->value->getInt ();
+		player = std::make_unique<MotionPlayer> (
+		    *model.motion, *found, target > 0 ? std::optional (target) : std::nullopt, random
+		);
+	    }
+	} else if (model.motion != nullptr && layer->blendAnimation.has_value ()) {
+	    const auto& blends = model.motion->blends;
+	    const auto found = std::ranges::find (blends, *layer->blendAnimation, &ModelMotion::Blend::id);
+	    if (found != blends.end ()) {
+		player = std::make_unique<MotionPlayer> (*model.motion, *found, random);
+	    }
+	}
+	m_players.push_back (std::move (player));
+	m_lastTargets.push_back (layer->target->value->getInt ());
+	m_lastParameters.emplace_back ();
+    }
 
     this->detectTexture ();
 }
@@ -221,6 +255,14 @@ void CModel::setupPass (Submesh& submesh) {
 	);
     }
 
+    if (const GLint color = glGetAttribLocation (program, "a_Color4u"); color >= 0) {
+	glEnableVertexAttribArray (color);
+	glVertexAttribPointer (
+	    color, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride,
+	    reinterpret_cast<void*> (static_cast<uintptr_t> (offsetof (PuppetModel::Vertex, color)))
+	);
+    }
+
     glBindVertexArray (prevVAO);
 
     Submesh* self = &submesh;
@@ -257,66 +299,151 @@ void CModel::setupPass (Submesh& submesh) {
     );
 }
 
-namespace {
-float bezierEase (const float t, const float x1, const float x2) {
-    const auto bx = [x1, x2] (const float s) {
-	const float inv = 1.0f - s;
-	return 3.0f * inv * inv * s * x1 + 3.0f * inv * s * s * x2 + s * s * s;
-    };
-    float s = t;
-    for (int i = 0; i < 6; i++) {
-	const float inv = 1.0f - s;
-	const float dx = 3.0f * inv * inv * x1 + 6.0f * inv * s * (x2 - x1) + 3.0f * s * s * (1.0f - x2);
-	if (std::abs (dx) < 1e-6f) {
-	    break;
-	}
-	s -= (bx (s) - t) / dx;
-	s = std::clamp (s, 0.0f, 1.0f);
-    }
-    const float inv = 1.0f - s;
-    return 3.0f * inv * s * s + s * s * s;
-}
-
-float evalChannel (const AnimationChannel& channel, const float frame, const float fallback) {
-    if (channel.keys.empty ()) {
-	return fallback;
-    }
-    if (channel.keys.size () == 1 || frame <= channel.keys.front ().frame) {
-	return channel.keys.front ().value;
-    }
-    if (frame >= channel.keys.back ().frame) {
-	return channel.keys.back ().value;
-    }
-    for (size_t i = 0; i + 1 < channel.keys.size (); i++) {
-	const auto& k0 = channel.keys[i];
-	const auto& k1 = channel.keys[i + 1];
-	if (frame < k0.frame || frame > k1.frame) {
-	    continue;
-	}
-	const float span = std::max (k1.frame - k0.frame, 1e-6f);
-	const float t = (frame - k0.frame) / span;
-	const float x1 = std::clamp (k0.frontX * 0.5f, 0.0f, 1.0f);
-	const float x2 = std::clamp (1.0f + k1.backX * 0.5f, 0.0f, 1.0f);
-	return k0.value + (k1.value - k0.value) * bezierEase (t, x1, x2);
-    }
-    return fallback;
-}
-} // namespace
-
 extern float g_Time;
 
-glm::vec3 CModel::effectiveAngles () const {
-    const glm::vec3 authored = m_model.angles->value->getVec3 ();
-    const auto* anim = m_model.anglesAnimation.get ();
-    if (anim == nullptr || anim->maxFrame <= 0.0f) {
-	return authored;
+MotionPlayer* CModel::getMotion (const size_t layer) const {
+    return layer < m_players.size () ? m_players[layer].get () : nullptr;
+}
+
+std::optional<size_t> CModel::findAnimationLayer (const std::string& name) const {
+    for (size_t i = 0; i < m_model.animationLayers.size (); i++) {
+	if (m_model.animationLayers[i]->name == name) {
+	    return i;
+	}
     }
-    const float frame = std::fmod (g_Time * PropertyAnimation::FPS, anim->maxFrame);
-    return {
-	evalChannel (anim->channels[0], frame, authored.x),
-	evalChannel (anim->channels[1], frame, authored.y),
-	evalChannel (anim->channels[2], frame, authored.z),
+    return std::nullopt;
+}
+
+void CModel::moveRoot (const PuppetModel::Clip& clip, const float from, const float to, const float weight, const Wrap wrap) {
+    const auto& root = *m_model.motion->root;
+    const auto step = [&] (const float start, const float end) {
+	const auto a = PuppetModel::boneAt (clip, root.bone, start);
+	const auto b = PuppetModel::boneAt (clip, root.bone, end);
+	const auto turned = [] (const glm::vec3& way, const float angle) {
+	    return glm::mat3 (glm::rotate (glm::mat4 (1.0f), angle, glm::vec3 (0.0f, 1.0f, 0.0f))) * way;
+	};
+	if (root.position) {
+	    // the way it goes from where it faces, then from where the model faces by now
+	    const glm::vec3 way = root.rotation ? turned (b.position - a.position, -a.rotation.y) : b.position - a.position;
+	    const glm::vec3 moved = turned (way * weight, m_rootYaw);
+	    m_rootDelta.update (m_rootDelta.getVec3 () + moved, DynamicValue::UpdateSource::Animation);
+	}
+	if (root.rotation) {
+	    m_rootDeltaYaw.update (
+		m_rootDeltaYaw.getFloat () + glm::degrees (b.rotation.y - a.rotation.y) * weight,
+		DynamicValue::UpdateSource::Animation
+	    );
+	}
     };
+    const auto end = static_cast<float> (clip.frameCount);
+    if (wrap == Wrap::AtEnd && to < from) {
+	// it started over in between
+	step (from, end);
+	step (0.0f, to);
+    } else if (wrap == Wrap::AtStart && to > from) {
+	step (from, 0.0f);
+	step (end, to);
+    } else {
+	step (from, to);
+    }
+}
+
+std::vector<PuppetModel::ActiveLayer> CModel::playLayers (const float seconds) {
+    const auto& model = *m_model.geometry;
+    std::vector<PuppetModel::ActiveLayer> layers;
+    const bool rooted = m_model.motion != nullptr && m_model.motion->root.has_value ();
+    m_rootDelta.update (glm::vec3 (0.0f), DynamicValue::UpdateSource::Animation);
+    m_rootDeltaYaw.update (0.0f, DynamicValue::UpdateSource::Animation);
+
+    for (size_t index = 0; index < m_model.animationLayers.size (); index++) {
+	const auto& layer = m_model.animationLayers[index];
+	if (!layer->visible->value->getBool ()) {
+	    continue;
+	}
+	const float strength = layer->blend->value->getFloat ();
+	const auto add = [&] (PuppetModel::ActiveLayer active) {
+	    if (rooted) {
+		active.rootBone = m_model.motion->root->bone;
+		active.rootPosition = m_model.motion->root->position;
+		active.rootRotation = m_model.motion->root->rotation;
+	    }
+	    layers.push_back (active);
+	};
+
+	auto* player = m_players[index].get ();
+	if (player == nullptr) {
+	    const auto* clip = model.findClip (static_cast<uint32_t> (layer->animation->value->getInt ()));
+	    if (clip == nullptr || layer->blendAnimation.has_value () || layer->stateMachine.has_value ()) {
+		continue;
+	    }
+	    add ({ clip, layer->rate->value->getFloat (), strength, layer->additive, layer->blendIn, layer->blendOut,
+		   layer->blendTime, layer->frame->value->getFloat () });
+	    if (rooted && seconds > 0.0f) {
+		this->moveRoot (
+		    *clip, layers.back ().sampleFrame (g_Time - seconds), layers.back ().sampleFrame (g_Time), strength,
+		    // one that plays there and back, or once, only ever goes on
+		    clip->mode != PuppetModel::PlaybackMode::Loop ? Wrap::Never
+			: layer->rate->value->getFloat () < 0.0f ? Wrap::AtStart
+								 : Wrap::AtEnd
+		);
+	    }
+	    continue;
+	}
+
+	if (const int target = layer->target->value->getInt (); target != m_lastTargets[index]) {
+	    m_lastTargets[index] = target;
+	    for (const auto& machine : m_model.motion->machines) {
+		for (const auto& candidate : machine.targets) {
+		    if (machine.id == layer->stateMachine && candidate.id == target) {
+			player->requestTarget (candidate.name);
+		    }
+		}
+	    }
+	}
+	for (const auto& [id, value] : layer->parameters) {
+	    const float now = value->value->getFloat ();
+	    const auto [last, first] = m_lastParameters[index].try_emplace (id, now);
+	    if (first || last->second != now) {
+		last->second = now;
+		player->setBlendParameter (id, now);
+	    }
+	}
+
+	player->advance (seconds * layer->rate->value->getFloat ());
+	for (const auto& event : player->takeEvents ()) {
+	    this->getScene ().getScriptEngine ().notifyAnimationEvent (
+		this,
+		{ .name = event.name,
+		  .lifecycle = event.enter ? "enter" : "exit",
+		  .stateMachine = event.machine,
+		  .state = event.state }
+	    );
+	}
+
+	// Each clip takes its share of what the ones before it left, so together they are the layer's strength
+	float covered = layer->additive ? 0.0f : 1.0f - strength;
+	for (const auto& part : player->parts ()) {
+	    const auto* clip = model.findClip (static_cast<uint64_t> (part.clip));
+	    if (clip == nullptr) {
+		continue;
+	    }
+	    const float share = part.weight * strength;
+	    covered += share;
+	    add ({ .clip = clip,
+		   .blend = layer->additive ? share : covered > 0.0f ? share / covered : 0.0f,
+		   .additive = layer->additive,
+		   .frame = part.time * clip->fps });
+	    if (rooted) {
+		this->moveRoot (*clip, part.previous * clip->fps, part.time * clip->fps, share, Wrap::AtEnd);
+	    }
+	}
+    }
+
+    if (rooted && m_model.rootMotion->value->getBool ()) {
+	m_rootOffset += m_rootDelta.getVec3 ();
+	m_rootYaw += glm::radians (m_rootDeltaYaw.getFloat ());
+    }
+    return layers;
 }
 
 // Shadows and color share the same deformed vertex buffer, even with several cascades.
@@ -325,20 +452,9 @@ void CModel::updatePose () {
     if (!model.hasAnimation () || m_model.animationLayers.empty () || m_poseTime == g_Time) {
 	return;
     }
+    const float seconds = m_poseTime.has_value () ? std::clamp (g_Time - *m_poseTime, 0.0f, 1.0f) : 0.0f;
     m_poseTime = g_Time;
-    std::vector<PuppetModel::ActiveLayer> layers;
-    for (const auto& layer : m_model.animationLayers) {
-	if (!layer->visible->value->getBool ()) {
-	    continue;
-	}
-	const auto* clip = model.findClip (static_cast<uint32_t> (layer->animation->value->getInt ()));
-	if (clip) {
-	    layers.push_back (
-		{ clip, layer->rate->value->getFloat (), layer->blend->value->getFloat (), layer->additive,
-		  layer->blendIn, layer->blendOut, layer->blendTime, layer->frame->value->getFloat () }
-	    );
-	}
-    }
+    const auto layers = this->playLayers (seconds);
     std::vector<glm::mat4> skin;
     model.evaluateSkinning (layers, g_Time, skin);
     for (const auto& part : m_submeshes) {
@@ -380,38 +496,23 @@ void CModel::updateMatrices () {
     const auto& cam = this->getScene ().getCamera ();
     const float sceneW = cam.getWidth ();
     const float sceneH = cam.getHeight ();
-    const auto place = getTransform ();
-    const glm::mat3 rotation = m_model.anglesAnimation == nullptr
-	? place.rotation
-	: Effects::EngineUniforms::layerRotation (this->effectiveAngles ());
+
+    // a canvas counts y down, so what faced the viewer keeps doing so
+    m_modelMatrix = this->worldMatrix ();
+    if (m_rootOffset != glm::vec3 (0.0f) || m_rootYaw != 0.0f) {
+	m_modelMatrix = glm::rotate (
+	    glm::translate (m_modelMatrix, m_rootOffset), m_rootYaw, glm::vec3 (0.0f, 1.0f, 0.0f)
+	);
+    }
+    m_normalMatrix = glm::inverseTranspose (glm::mat3 (m_modelMatrix));
 
     if (!cam.isOrthogonal ()) {
-	m_modelMatrix = glm::translate (glm::mat4 (1.0f), place.origin) * glm::mat4 (rotation);
-	m_modelMatrix = glm::scale (m_modelMatrix, place.scale);
-
 	m_viewProjectionMatrix = cam.getProjection () * cam.getLookAt ();
 	m_eyePosition = cam.getEye () + cam.getShakeOffset ();
-
-	static const bool s_vpProbe = getenv ("LWE_CAMPROBE") != nullptr;
-	static int s_vpProbeCount = 0;
-	if (s_vpProbe && s_vpProbeCount < 3 && ++s_vpProbeCount > 0) {
-	    const auto& m = m_viewProjectionMatrix;
-	    for (int r = 0; r < 4; r++) {
-		sLog.out ("LWE-VPPROBE row", r, ": ", m[0][r], " ", m[1][r], " ", m[2][r], " ", m[3][r]);
-	    }
-	}
-
 	m_mvpMatrix = m_viewProjectionMatrix * m_modelMatrix;
 	m_mvpMatrixInverse = glm::inverse (m_mvpMatrix);
-	m_normalMatrix = glm::inverseTranspose (glm::mat3 (m_modelMatrix));
 	return;
     }
-
-    const glm::vec3 origin { place.origin.x - sceneW / 2.0f, sceneH / 2.0f - place.origin.y, place.origin.z };
-    m_modelMatrix = glm::translate (glm::mat4 (1.0f), origin)
-	* Effects::EngineUniforms::rotationAbout (glm::vec3 (0.0f), rotation);
-    m_modelMatrix = glm::scale (m_modelMatrix, place.scale);
-    m_modelMatrix = glm::scale (m_modelMatrix, glm::vec3 (1.0f, -1.0f, 1.0f));
 
     if (m_model.perspective) {
 	// Same construction as CImage::buildScreenViewProjection: perspectiveoverridefov,
@@ -436,10 +537,15 @@ void CModel::updateMatrices () {
 
     m_mvpMatrix = m_viewProjectionMatrix * m_modelMatrix;
     m_mvpMatrixInverse = glm::inverse (m_mvpMatrix);
-    m_normalMatrix = glm::inverseTranspose (glm::mat3 (m_modelMatrix));
 }
 
 void CModel::renderShadow (const glm::mat4& lightViewProjection) {
+    if (m_model.castShadow) {
+	this->renderDepth (lightViewProjection);
+    }
+}
+
+void CModel::renderDepth (const glm::mat4& viewProjection) {
     if (!m_initialized || m_shadowFailed || !m_model.visible->value->getBool ()) {
 	return;
     }
@@ -502,12 +608,16 @@ void CModel::renderShadow (const glm::mat4& lightViewProjection) {
     glGetIntegerv (GL_VERTEX_ARRAY_BINDING, &prevVao);
     glBindVertexArray (this->m_shadowVao);
     glUseProgram (this->m_shadowProgram);
-    glUniformMatrix4fv (this->m_shadowLightViewProjection, 1, GL_FALSE, glm::value_ptr (lightViewProjection));
+    glUniformMatrix4fv (this->m_shadowLightViewProjection, 1, GL_FALSE, glm::value_ptr (viewProjection));
     glUniformMatrix4fv (this->m_shadowModel, 1, GL_FALSE, glm::value_ptr (this->m_modelMatrix));
 
     glFrontFace (GL_CCW);
 
     for (const auto& submesh : m_submeshes) {
+	const auto blending = (**submesh.material->passes.begin ()).blending;
+	if (blending == BlendingMode_Translucent || blending == BlendingMode_Additive) {
+	    continue;
+	}
 	glBindBuffer (GL_ARRAY_BUFFER, submesh.vbo);
 	glEnableVertexAttribArray (0);
 	// position @0 in every layout; stride is per-submesh (48 static / 80 skinned, e1b04f4)

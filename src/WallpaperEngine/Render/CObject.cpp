@@ -116,18 +116,24 @@ glm::mat4 CObject::getTransformMatrix () const {
 	* glm::scale (glm::mat4 (1.0f), place.scale);
 }
 
+glm::mat4 CObject::worldMatrix () const {
+    const auto place = this->resolveTransform (this->getObject ());
+    return this->getScene ().getCamera ().sceneToWorld () * glm::translate (glm::mat4 (1.0f), place.origin)
+	* glm::scale (glm::mat4 (place.rotation), place.scale);
+}
+
 glm::mat4 CObject::layerProjection (const bool perspective) const {
     const auto& cam = this->getScene ().getCamera ();
+    if (!cam.isOrthogonal ()) {
+	return cam.getLayerViewProjection ();
+    }
     if (!perspective) {
-	// ortho scenes: lookAt is identity here (editor-viewport state, runtime-inert);
-	// perspective scenes: the 3D view belongs to models, never to 2D layers
-	return cam.isOrthogonal () ? cam.getScreenProjection () * cam.getLookAt () : cam.getScreenProjection ();
+	return cam.getScreenProjection () * cam.getLookAt ();
     }
     const float sceneW = cam.getWidth ();
     const float sceneH = cam.getHeight ();
-    // Wallpaper Engine draws perspective layers of an orthographic scene with
-    // perspectiveoverridefov, and the scene fov otherwise
-    const float projFov = glm::radians (cam.isOrthogonal () ? cam.getOverrideFov () : cam.getFov ());
+    // Wallpaper Engine draws perspective layers of an orthographic scene with perspectiveoverridefov
+    const float projFov = glm::radians (cam.getOverrideFov ());
     const float eyeZ = (sceneH * 0.5f) / std::tan (projFov * 0.5f);
     const float nearz = std::max (cam.getNearZ (), 1.0f);
     const float farz = std::max (cam.getFarZ (), eyeZ + 10.0f * sceneH);
@@ -136,5 +142,5 @@ glm::mat4 CObject::layerProjection (const bool perspective) const {
     const glm::mat4 view
 	= glm::lookAt (glm::vec3 (0.0f, 0.0f, eyeZ), glm::vec3 (0.0f, 0.0f, 0.0f), glm::vec3 (0.0f, 1.0f, 0.0f));
     // an ortho scene's view is the camera shake pan, which moves these layers too
-    return proj * view * (cam.isOrthogonal () ? cam.getLookAt () : glm::mat4 (1.0f));
+    return proj * view * cam.getLookAt ();
 }
