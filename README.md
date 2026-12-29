@@ -9,6 +9,10 @@
 It is the part of [WallpaperX](https://github.com/jagrat7/linux-wallpaper-engine) that
 draws the wallpapers. You can also run it on its own.
 
+It grew out of [linux-wallpaperengine](https://github.com/Almamu/linux-wallpaperengine), the
+original engine, and its pictures and transitions are modeled on
+[awww](https://codeberg.org/LGFae/awww). See [Credits](#credits).
+
 ## What it can do
 
 - **Scenes.** Layers, effects, particles, 3D models, text and scripts, drawn as close to
@@ -112,6 +116,8 @@ More in [Building](docs/building.md) and [Testing](docs/testing.md).
   to that work, not a replacement for it.
 - [portghost-dev](https://github.com/portghost-dev/linux-wallpaperengine), whose extended
   fork Lovely is built on.
+- [LGFae](https://codeberg.org/LGFae/awww) and the awww contributors. Lovely's still pictures
+  and transitions follow theirs: the same kinds, timing and defaults.
 - [ian-vinson](https://github.com/ian-vinson) and [Haberno](https://github.com/Haberno),
   for [fixes and ideas](docs/differences-from-upstream.md#credits) from their own forks.
 
