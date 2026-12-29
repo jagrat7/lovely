@@ -912,7 +912,7 @@ void CImage::setup () {
 	if (!this->m_puppetCanvas) {
 	    this->m_puppetCanvas
 		= std::make_unique<PuppetCanvas> (*this->m_puppetModel, [this] (const std::string& name) {
-		      return this->getScene ().getContext ().resolveTexture (name);
+		      return this->getScene ().getContext ().resolveTexture (this->getScene ().getScene ().project, name);
 		  });
 	}
     }

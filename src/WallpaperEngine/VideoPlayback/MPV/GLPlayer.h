@@ -59,6 +59,8 @@ public:
     virtual void setVolume (double volume);
     /** mpv playback rate; clamped to mpv's own 0.01..100 range */
     virtual void setSpeed (double speed);
+    /** Crops the video to this width over height, in place of keeping its own; set before it plays */
+    virtual void setAspect (float aspect);
     virtual void setPaused ();
     virtual void clearPaused ();
     /** The size it is shown at, which its picture needs no more than; 0 for its own size */
@@ -108,6 +110,7 @@ protected:
     bool m_muted = false;
     bool m_untimed = false;
     bool m_paused = false;
+    std::optional<float> m_aspect;
     std::optional<std::filesystem::path> m_file;
     std::optional<MemoryStreamProtocolUniquePtr> m_stream;
     uint32_t m_usageCount = 0;

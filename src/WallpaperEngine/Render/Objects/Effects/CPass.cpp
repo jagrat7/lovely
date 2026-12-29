@@ -16,6 +16,9 @@
 
 #include "WallpaperEngine/Data/Model/Effect.h"
 #include "WallpaperEngine/Data/Model/Material.h"
+#include "WallpaperEngine/Data/Model/Project.h"
+#include "WallpaperEngine/Data/Model/Property.h"
+#include "WallpaperEngine/Data/Model/Wallpaper.h"
 
 #include "WallpaperEngine/Render/CFBO.h"
 #include "WallpaperEngine/Render/Objects/CImage.h"
@@ -374,6 +377,35 @@ void CPass::setupRenderTexture () {
     }
 }
 
+PropertySharedPtr CPass::findUserProperty (const std::string& name) const {
+    const auto& properties = this->m_renderable.getScene ().getScene ().project.properties;
+    const auto it = properties.find (name);
+    return it == properties.end () ? nullptr : it->second;
+}
+
+std::shared_ptr<const TextureProvider>
+CPass::resolveUserTexture (const int index, const std::string& name) const {
+    if (name.find ("_rt_") == 0 || name.find ("_alias_") == 0) {
+	return this->resolveFBO (name);
+    }
+
+    const auto property = this->findUserProperty (name);
+    if (property == nullptr) {
+	return this->getContext ().resolveTexture (this->m_renderable.getScene ().getScene ().project, name);
+    }
+
+    // what the layer shows takes the layer's shape, and any other picture that of the one it replaces
+    glm::vec2 shape { 0.0f };
+    if (const auto it = this->m_textures.find (index); it != this->m_textures.end () && it->second->texture) {
+	shape = { it->second->texture->getRealWidth (), it->second->texture->getRealHeight () };
+    }
+    if (const auto* image = dynamic_cast<const CImage*> (&this->m_renderable); image != nullptr && index == 0) {
+	shape = image->getSize ();
+    }
+
+    return this->getContext ().getTextureCache ().resolveUser (property, shape.y > 0.0f ? shape.x / shape.y : 0.0f);
+}
+
 std::shared_ptr<const TextureProvider> CPass::resolveTexture0 () {
     auto texture0 = this->resolveTexture (this->m_input, 0, this->m_input);
     const auto it = this->m_textures.find (0);
@@ -382,6 +414,7 @@ std::shared_ptr<const TextureProvider> CPass::resolveTexture0 () {
 	return texture0;
     }
 
+    // a copy, as a texture not ready now may be on a later frame
     auto chain = it->second;
 
     do {
@@ -1174,7 +1207,16 @@ void CPass::setupShaders () {
 
     TextureMap passTextures = this->m_pass.textures;
     for (const auto& [index, texture] : this->m_pass.usertextures) {
-	passTextures.insert_or_assign (index, texture);
+	// the name of a user property is no texture's
+	if (this->findUserProperty (texture) == nullptr) {
+	    passTextures.insert_or_assign (index, texture);
+	} else {
+	    passTextures.try_emplace (index, "util/white");
+	}
+    }
+    TextureMap overrideTextures = this->m_override.textures;
+    for (const auto& [index, texture] : this->m_override.usertextures) {
+	overrideTextures.try_emplace (index, "util/white");
     }
 
     // component combos depend on the slot textures' header flags, so resolve those before the units are built
@@ -1195,17 +1237,16 @@ void CPass::setupShaders () {
 	}
     };
     collectFlags (passTextures);
-    collectFlags (this->m_override.textures);
+    collectFlags (overrideTextures);
     this->m_shader = new Render::Shaders::Shader (
 	this->m_renderable.getAssetLocator (), shaderName, this->m_combos, this->m_override.combos, passTextures,
-	this->m_override.textures, this->m_override.constants, this->m_pass.constants, textureFlags
+	overrideTextures, this->m_override.constants, this->m_pass.constants, textureFlags
     );
 
     // every sampler annotated "formatcombo" gets TEX<slot>FORMAT, the format of the texture in its slot, loading
     // the annotation's default when nothing is bound (0x1401a1d10); the units read the combos when they compile
-    const auto slotTexture = [this, &passTextures] (const int slot) -> std::string {
-	const std::initializer_list<const TextureMap*> maps { &this->m_override.usertextures,
-							      &this->m_override.textures, &passTextures };
+    const auto slotTexture = [this, &passTextures, &overrideTextures] (const int slot) -> std::string {
+	const std::initializer_list<const TextureMap*> maps { &overrideTextures, &passTextures };
 
 	for (const TextureMap* map : maps) {
 	    if (const auto it = map->find (slot); it != map->end () && !it->second.empty ()) {
@@ -1399,9 +1440,7 @@ void CPass::setupTextureUniforms () {
 
     for (const auto& [index, textureName] : this->m_pass.usertextures) {
 	try {
-	    auto texture = textureName.find ("_rt_") == 0 || textureName.find ("_alias_") == 0
-		? this->resolveFBO (textureName)
-		: this->getContext ().resolveTexture (this->m_renderable.getScene ().getScene ().project, textureName);
+	    const auto texture = this->resolveUserTexture (index, textureName);
 
 	    const auto it = this->m_textures.find (index);
 	    const auto chain = std::make_shared<TextureChainEntry> (TextureChainEntry {
@@ -1452,9 +1491,7 @@ void CPass::setupTextureUniforms () {
 	}
 
 	try {
-	    auto texture = textureName.find ("_rt_") == 0 || textureName.find ("_alias_") == 0
-		? this->resolveFBO (textureName)
-		: this->getContext ().resolveTexture (this->m_renderable.getScene ().getScene ().project, textureName);
+	    const auto texture = this->resolveUserTexture (index, textureName);
 
 	    const auto it = this->m_textures.find (index);
 	    const auto chain = std::make_shared<TextureChainEntry> (TextureChainEntry {

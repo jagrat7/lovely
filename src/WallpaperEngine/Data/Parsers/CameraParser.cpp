@@ -26,9 +26,8 @@ void pushLinear (AnimationTimeline& timeline, const size_t channel, const float 
     if (timeline.channels.size () <= channel) {
 	timeline.channels.resize (channel + 1);
     }
-    // zero-length handles make a straight line
-    const AnimationTangent flat { .enabled = true, .x = 0.0f, .y = 0.0f };
-    timeline.channels[channel].push_back ({ .frame = frame, .value = value, .back = flat, .front = flat });
+    // without handles it is a straight line
+    timeline.channels[channel].push_back ({ .frame = frame, .value = value });
 }
 
 CameraPath parseTransforms (const JSON& it, const JSON& transforms) {

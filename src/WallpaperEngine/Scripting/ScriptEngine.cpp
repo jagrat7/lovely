@@ -957,6 +957,11 @@ void ScriptEngine::dispatchCursorEvents () {
     static int s_cursorDbgTick = 0;
     const bool dbgTick = s_cursorDbg && (s_cursorDbgTick++ % 60) == 0;
 
+    // one press opens one shortcut, whichever of its events asks first
+    if (leftDown && !this->m_cursorLeftDown) {
+	this->m_shortcutOpened = false;
+    }
+
     for (auto& [key, module] : this->m_scriptModules) {
 	if (!module.cursorEvents) {
 	    continue;
@@ -988,7 +993,10 @@ void ScriptEngine::dispatchCursorEvents () {
 	    this->activateModule (module);
 	    JSValue event = this->makeCursorEvent (worldPosition, localPosition.value_or (glm::vec3 (0.0f)));
 	    JSValue args[] = { event };
+	    const std::string_view name = hook;
+	    this->m_inClick = name == "cursorDown" || name == "cursorUp" || name == "cursorClick";
 	    JSValue result = JS_Call (this->m_context, fn, JS_UNDEFINED, 1, args);
+	    this->m_inClick = false;
 	    if (JS_IsException (result)) {
 		logJSException (this->m_context, key.c_str ());
 	    }
@@ -1035,10 +1043,34 @@ JSValue ScriptEngine::buildUserPropertiesObject (const std::map<std::string, Pro
     JSValue obj = JS_NewObject (this->m_context);
 
     for (const auto& [name, property] : changed) {
+	if (const auto* user = dynamic_cast<const PropertyUserShortcut*> (property.get ()); user != nullptr) {
+	    const auto shortcut = user->getShortcut ().value_or (UserShortcut {});
+	    JSValue value = JS_NewObject (this->m_context);
+	    JS_SetPropertyStr (
+		this->m_context, value, "isbound", JS_NewBool (this->m_context, user->getShortcut ().has_value ())
+	    );
+	    JS_SetPropertyStr (
+		this->m_context, value, "commandtype", JS_NewString (this->m_context, shortcut.type.c_str ())
+	    );
+	    JS_SetPropertyStr (
+		this->m_context, value, "file", JS_NewString (this->m_context, shortcut.label ().c_str ())
+	    );
+	    JS_SetPropertyStr (this->m_context, obj, name.c_str (), value);
+	    continue;
+	}
 	JS_SetPropertyStr (this->m_context, obj, name.c_str (), this->dynamicToJs (*property));
     }
 
     return obj;
+}
+
+bool ScriptEngine::takeShortcut () {
+    if (!this->m_inClick || this->m_shortcutOpened) {
+	return false;
+    }
+
+    this->m_shortcutOpened = true;
+    return true;
 }
 
 void ScriptEngine::notifyUserPropertiesChanged (const std::map<std::string, PropertySharedPtr>& changed) {

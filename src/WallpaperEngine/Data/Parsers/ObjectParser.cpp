@@ -268,7 +268,12 @@ SoundUniquePtr ObjectParser::parseSound (const JSON& it, const Project& project,
 	    .playbackmode = it.optional<std::string> ("playbackmode"),
 	    .sounds = sounds,
 	    .volume = it.user ("volume", project.properties, 1.0f),
+	    .mintime = it.optional ("mintime", 1.0f),
+	    .maxtime = it.optional ("maxtime", 5.0f),
 	    .startsilent = it.optional ("startsilent", false),
+	    .spatialization = it.optional ("spatialization", false),
+	    .attenuation = it.optional ("attenuation", 1.0f),
+	    .mindistance = it.optional ("mindistance", 1.0f),
 	}
     );
 }

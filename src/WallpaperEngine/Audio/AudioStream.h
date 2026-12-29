@@ -110,6 +110,12 @@ public:
      */
     [[nodiscard]] virtual bool isFinished () const;
     /**
+     * @param pan Where a mono sound comes from, -1 the left speaker and 1 the right
+     */
+    virtual void setPan (float pan);
+    [[nodiscard]] virtual float getPan () const;
+    [[nodiscard]] virtual bool isMono () const;
+    /**
      * Stops decoding and playback of the stream
      */
     void stop ();
@@ -199,6 +205,7 @@ private:
     /** Linear playback gain 0..1 */
     std::atomic<float> m_volume = 1.0f;
     std::atomic<bool> m_paused = false;
+    std::atomic<float> m_pan = 0.0f;
     /** The codec context that contains the original audio format information */
     AVCodecContext* m_context = nullptr;
     /** The format context that controls how data is read off the file */

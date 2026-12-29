@@ -130,9 +130,17 @@ bool CWeb::syncFrameReader () {
 }
 
 void CWeb::injectProperties () {
-    this->m_helper.injectProperties (
-	this->m_instanceId, WallpaperEngine::WebHelper::classifyProperties (this->getWeb ().project.properties)
-    );
+    auto properties = WallpaperEngine::WebHelper::classifyProperties (this->getWeb ().project.properties);
+    // a folder can fill a message on its own, so each follows in one
+    const auto folders = std::ranges::stable_partition (properties, [] (const auto& property) {
+	return property.kind != WallpaperEngine::WebHelper::PropertyValue::Kind::Folder;
+    });
+
+    this->m_helper.injectProperties (this->m_instanceId, { properties.begin (), folders.begin () });
+
+    for (const auto& folder : folders) {
+	this->m_helper.setProperty (this->m_instanceId, folder);
+    }
 
     this->m_propertiesInjected = true;
 }

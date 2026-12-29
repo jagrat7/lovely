@@ -504,6 +504,8 @@ set(COMMON_SOURCES
     src/WallpaperEngine/Render/RenderContext.cpp
     src/WallpaperEngine/Render/TextureCache.h
     src/WallpaperEngine/Render/TextureCache.cpp
+    src/WallpaperEngine/Render/UserTexture.cpp
+    src/WallpaperEngine/Render/UserTexture.h
     src/WallpaperEngine/Render/FBOProvider.cpp
     src/WallpaperEngine/Render/FBOProvider.h
 

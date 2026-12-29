@@ -4,9 +4,11 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "TextureProvider.h"
 #include "WallpaperEngine/Media/Cover.h"
+#include "WallpaperEngine/Data/Model/Types.h"
 #include "WallpaperEngine/Render/Helpers/ContextAware.h"
 #include "WallpaperEngine/Render/RenderContext.h"
 
@@ -14,6 +16,7 @@ using namespace WallpaperEngine::Render;
 
 namespace WallpaperEngine::Render {
 class AlbumTexture;
+class UserTexture;
 namespace Helpers {
     class ContextAware;
 }
@@ -40,6 +43,17 @@ public:
 
     size_t evictUnused ();
 
+    /**
+     * The picture or video a user picked for a texture, kept up to date as they pick another
+     *
+     * @param property A scene texture, or a shortcut, whose icon it shows
+     * @param aspect Width over height to crop it to, or 0 for its own
+     */
+    std::shared_ptr<const TextureProvider>
+    resolveUser (const Data::Model::PropertySharedPtr& property, float aspect);
+    /** Those a wallpaper shows now */
+    std::vector<std::shared_ptr<const UserTexture>> userTextures (const Data::Model::Project& project);
+
 private:
     /** The previous album thumbnail texture */
     std::shared_ptr<const Media::Cover> m_cover = nullptr;
@@ -50,6 +64,8 @@ private:
     using Key = std::pair<const Data::Model::Project*, std::string>;
     /** Cached textures */
     std::map<Key, std::shared_ptr<const TextureProvider>> m_textureCache = {};
+    /** The ones in use; the passes that show them own them */
+    std::vector<std::weak_ptr<const UserTexture>> m_userTextures = {};
     /** The callback to de-register media events */
     std::function<void ()> m_mediaCallback;
 };

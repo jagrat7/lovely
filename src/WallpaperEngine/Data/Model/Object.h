@@ -225,13 +225,20 @@ public:
 };
 
 struct SoundData {
-    /** Playback mode, loop, */
-    // TODO: WRITE AN ENUM FOR THIS
+    /** "loop", "random" or "single"; anything else plays once too */
     std::optional<std::string> playbackmode;
+    /** One of these is picked at random each time the layer plays */
     std::vector<std::string> sounds;
     UserSettingUniquePtr volume;
-    /** Waits for a script to play it */
+    /** Seconds of silence between two sounds in random mode */
+    float mintime = 1.0f;
+    float maxtime = 5.0f;
+    /** Waits for a script to start it */
     bool startsilent = false;
+    /** Plays a mono sound from where the layer is */
+    bool spatialization = false;
+    float attenuation = 1.0f;
+    float mindistance = 1.0f;
 };
 
 class Sound : public Object, public SoundData {

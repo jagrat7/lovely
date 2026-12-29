@@ -1,4 +1,6 @@
 #include "WallpaperEngine/Render/FBOProvider.h"
+#include "WallpaperEngine/Render/UserTexture.h"
+#include "WallpaperEngine/Render/TextureCache.h"
 #include "WallpaperEngine/Render/Objects/CImage.h"
 #include "WallpaperEngine/Render/Objects/CCamera.h"
 #include "WallpaperEngine/Render/Objects/CLight.h"
@@ -1046,7 +1048,7 @@ bool CScene::loadCookie (const std::string& name) {
 	m_cookie.name = name;
 	m_cookie.texture = nullptr;
 	try {
-	    m_cookie.texture = this->getContext ().resolveTexture (name);
+	    m_cookie.texture = this->getContext ().resolveTexture (this->getScene ().project, name);
 	} catch (const std::exception& e) {
 	    sLog.error ("Cannot load the picture a light projects, ", name, ": ", e.what ());
 	}
@@ -1385,6 +1387,9 @@ void CScene::setPause (const bool newState) {
 	    object->as<Objects::CImage> ()->getTexture ()->setPaused (newState);
 	}
     }
+    for (const auto& texture : this->getContext ().getTextureCache ().userTextures (this->getScene ().project)) {
+	texture->setPaused (newState);
+    }
 
     CWallpaper::setPause (newState);
 }
@@ -1394,6 +1399,9 @@ void CScene::setResting (const bool resting) {
 	if (object->is<Objects::CImage> ()) {
 	    object->as<Objects::CImage> ()->setResting (resting);
 	}
+    }
+    for (const auto& texture : this->getContext ().getTextureCache ().userTextures (this->getScene ().project)) {
+	texture->setResting (resting);
     }
 }
 
@@ -1462,6 +1470,10 @@ void CScene::renderFrame (const glm::ivec4& viewport) {
     this->updateCameras ();
     // camera shake pans the view before anything reads it this frame
     this->m_camera->update (g_Time);
+
+    for (const auto& texture : this->getContext ().getTextureCache ().userTextures (this->getScene ().project)) {
+	texture->update ();
+    }
 
     // update main textures for images
     for (const auto& cur : this->m_objectsByRenderOrder) {
