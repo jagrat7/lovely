@@ -112,6 +112,37 @@ std::string stripTrailingCommas (const std::string& text) {
 
     return out;
 }
+
+/** Drops the zeros in front of a number, as in 01: WE's reader (JsonCpp) takes them */
+std::string stripLeadingZeros (const std::string& text) {
+    std::string out;
+    out.reserve (text.size ());
+    bool inString = false;
+    bool escaped = false;
+
+    for (size_t i = 0; i < text.size (); i++) {
+	const char c = text[i];
+	const char last = out.empty () ? ' ' : out.back ();
+	const auto isDigit = [] (const char d) { return std::isdigit (static_cast<unsigned char> (d)) != 0; };
+
+	if (c == '"' && !escaped) {
+	    inString = !inString;
+	}
+
+	escaped = inString && c == '\\' && !escaped;
+
+	const bool startsNumber
+	    = !inString && c == '0' && !isDigit (last) && last != '.' && last != 'e' && last != 'E' && last != '+';
+
+	if (startsNumber && i + 1 < text.size () && isDigit (text[i + 1])) {
+	    continue;
+	}
+
+	out.push_back (c);
+    }
+
+    return out;
+}
 } // namespace
 
 JSON WallpaperEngine::Data::JSON::parseLenient (const std::string& text) {
@@ -119,7 +150,7 @@ JSON WallpaperEngine::Data::JSON::parseLenient (const std::string& text) {
 	// allow_exceptions = true, ignore_comments = true (WE tolerates both)
 	return JSON::parse (text, nullptr, true, true);
     } catch (const nlohmann::detail::parse_error&) {
-	sLog.error ("JSON strict parse failed - retrying with trailing commas stripped (WE-lenient)");
-	return JSON::parse (stripTrailingCommas (stripComments (text)), nullptr, true, true);
+	sLog.error ("JSON strict parse failed - retrying as leniently as Wallpaper Engine");
+	return JSON::parse (stripLeadingZeros (stripTrailingCommas (stripComments (text))), nullptr, true, true);
     }
 }
