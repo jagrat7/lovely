@@ -1,6 +1,7 @@
 #pragma once
 
 #include "include/cef_client.h"
+#include "include/cef_life_span_handler.h"
 #include "include/cef_load_handler.h"
 
 #include <string>
@@ -10,12 +11,19 @@ namespace WallpaperEngine::WebBrowser::CEF {
 //! \brief Provide access to browser-instance-specific callbacks. A single
 //! CefClient instance can be shared among any number of browsers.
 // *************************************************************************
-class BrowserClient : public CefClient, public CefLoadHandler {
+class BrowserClient : public CefClient, public CefLoadHandler, public CefLifeSpanHandler {
 public:
     explicit BrowserClient (CefRefPtr<CefRenderHandler> ptr);
 
     [[nodiscard]] CefRefPtr<CefRenderHandler> GetRenderHandler () override;
     [[nodiscard]] CefRefPtr<CefLoadHandler> GetLoadHandler () override;
+    [[nodiscard]] CefRefPtr<CefLifeSpanHandler> GetLifeSpanHandler () override { return this; }
+
+    void OnAfterCreated (CefRefPtr<CefBrowser> browser) override { s_openBrowsers++; }
+    void OnBeforeClose (CefRefPtr<CefBrowser> browser) override { s_openBrowsers--; }
+
+    /** How many browsers have not finished closing, all on CEF's UI thread; CefShutdown has to wait for them */
+    [[nodiscard]] static int openBrowsers () { return s_openBrowsers; }
 
     void OnLoadEnd (CefRefPtr<CefBrowser> browser, CefRefPtr<CefFrame> frame, int httpStatusCode) override;
     void OnLoadError (
@@ -39,6 +47,8 @@ public:
 private:
     /** shared by both callbacks; the FIRST verdict for the main frame is the one that sticks */
     void recordFailure (int errorCode, const std::string& errorText, const std::string& failedUrl);
+
+    static inline int s_openBrowsers = 0;
 
     bool m_pageLoaded = false;
 

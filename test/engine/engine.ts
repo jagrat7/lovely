@@ -88,6 +88,13 @@ export const exited = (child: ChildProcess) =>
 export const userFor = (x11: boolean): { uid?: number; gid?: number } =>
   x11 && process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
 
+/** Builds a library of this folder to load into the engine with LD_PRELOAD, and returns where it is. */
+export const preload = (dir: string, name: string): string => {
+  const library = join(dir, `${name}.so`);
+  execFileSync("cc", ["-shared", "-fPIC", fileURLToPath(new URL(`./${name}.c`, import.meta.url)), "-ldl", "-o", library]);
+  return library;
+};
+
 /** Commands to an engine and their answers. */
 export class Client {
   private nextId = 1;
@@ -315,7 +322,12 @@ export class Engine {
 
   /** How many pictures it has given the compositor, once opened with `COUNT_PICTURES`. */
   picturesDrawn(): number {
-    return readFileSync(join(this.dir, "engine.log"), "utf8").match(/-> wl_surface[@#]\d+\.attach\(/g)?.length ?? 0;
+    return this.logged(/-> wl_surface[@#]\d+\.attach\(/g);
+  }
+
+  /** How often something is in the engine's log. */
+  logged(what: RegExp): number {
+    return readFileSync(join(this.dir, "engine.log"), "utf8").match(what)?.length ?? 0;
   }
 
   /** Kills the private sway, as a desktop that crashes; resolves once the engine has stopped too. */

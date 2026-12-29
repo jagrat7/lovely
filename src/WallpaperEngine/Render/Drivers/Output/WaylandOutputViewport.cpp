@@ -253,7 +253,14 @@ void WaylandOutputViewport::setupEGL () {
 
 void WaylandOutputViewport::teardownEGL () {
     if (this->eglSurface) {
-	eglDestroySurface (m_driver->getEGLContext ()->display, this->eglSurface);
+	const auto* egl = m_driver->getEGLContext ();
+
+	// the context stays current without a surface, because what is freed next still needs it
+	if (eglGetCurrentSurface (EGL_DRAW) == this->eglSurface) {
+	    eglMakeCurrent (egl->display, EGL_NO_SURFACE, EGL_NO_SURFACE, egl->context);
+	}
+
+	eglDestroySurface (egl->display, this->eglSurface);
 	this->eglSurface = nullptr;
     }
 

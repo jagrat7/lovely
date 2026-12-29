@@ -178,7 +178,14 @@ Screens::Loader WallpaperApplication::loader () {
 
 	    // a still picture needs no wallpaper object, drawStill reads it from the project
 	    if (this->needsGpu (loaded->project.get ())) {
-		this->buildWallpaper (*loaded, look, screen);
+		try {
+		    this->buildWallpaper (*loaded, look, screen);
+		} catch (...) {
+		    // the cache knows its textures by the address of its project, which the next one can get
+		    loaded.reset ();
+		    this->m_renderContext->evictUnusedTextures ();
+		    throw;
+		}
 	    }
 	}
 
@@ -214,6 +221,9 @@ std::expected<void, std::string> WallpaperApplication::changeScreens (
 
     if (result) {
 	this->m_screens.begin (std::move (changes));
+    } else {
+	// it can have started OpenGL, which the still pictures that stay don't need
+	this->m_stillsDrawn = true;
     }
 
     if (!result || before != this->m_screens.loaded ()) {
@@ -266,9 +276,15 @@ ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
 	const std::filesystem::path basePath = std::filesystem::path (bg).parent_path () / depId;
 	sLog.out ("Preset wallpaper: resolving dependency ", depId, " for ", bg);
 
-	s_presetDepth++;
-	auto project = this->loadBackground (basePath.string ());
-	s_presetDepth--;
+	// lowered however the load ends
+	struct Depth {
+	    Depth () { s_presetDepth++; }
+	    ~Depth () { s_presetDepth--; }
+	};
+	auto project = [&] {
+	    const Depth depth;
+	    return this->loadBackground (basePath.string ());
+	}();
 
 	const auto preset = json.find ("preset");
 	if (preset != json.end () && preset->is_object ()) {
@@ -2234,7 +2250,8 @@ void WallpaperApplication::persistRuntimeState () const {
     state["fullscreen_ignore"] = this->m_context.settings.render.fullscreenPauseIgnoreAppIds;
     state["tuning"] = { { "classic_k", g_LweClassicDivisor },
 			{ "classic_exp", g_LweFalloffExp },
-			{ "audio_gain", g_LweAudioGain } };
+			{ "audio_gain", g_LweAudioGain },
+			{ "audio_smooth", g_LweAudioSmoothMs } };
     state["app_condition"] = { { "names", this->m_appCondition.names }, { "behavior", this->m_appCondition.behavior } };
 
     static bool warned = false;
@@ -2313,6 +2330,10 @@ void WallpaperApplication::restoreRuntimeState () {
 
 	    if (tuning.contains ("audio_gain")) {
 		g_LweAudioGain = std::clamp (tuning["audio_gain"].get<float> (), 0.1f, 20.0f);
+	    }
+
+	    if (tuning.contains ("audio_smooth")) {
+		g_LweAudioSmoothMs = std::clamp (tuning["audio_smooth"].get<float> (), 0.0f, 500.0f);
 	    }
 	}
 

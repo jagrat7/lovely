@@ -23,6 +23,9 @@ public:
 	int height
     ) override;
 
+    /** Its instance is going, but the browser goes on asking and painting until it has closed */
+    void detach () { this->m_instance = nullptr; }
+
     //! \brief CefBase interface
     IMPLEMENT_REFCOUNTING (RenderHandler);
 

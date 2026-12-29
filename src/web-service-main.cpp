@@ -1,6 +1,7 @@
 
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/WebBrowser/CEF/BrowserApp.h"
+#include "WallpaperEngine/WebBrowser/CEF/BrowserClient.h"
 #include "WallpaperEngine/WebBrowser/WebBrowserContext.h"
 #include "WallpaperEngine/WebHelper/Service/HelperServer.h"
 #include "WallpaperEngine/WebHelper/Service/NullMediaSource.h"
@@ -44,6 +45,9 @@ constexpr int POLL_MAX_MS = 50;
  * to the atomic, so a genuine schedule from CEF can still shorten the wait.
  */
 constexpr int64_t PUMP_IDLE_FLOOR_MS = 8;
+
+/** Longest the browsers get to close at the end; the engine kills a service that takes a second to leave */
+constexpr int64_t CLOSE_BROWSERS_MS = 500;
 } // namespace
 
 int main (int argc, char* argv[]) {
@@ -155,6 +159,20 @@ int main (int argc, char* argv[]) {
 	}
 
 	if (poll (waits, count, timeoutMs) > 0 && wakeFd >= 0) {
+	    uint64_t drained = 0;
+	    [[maybe_unused]] const auto ignored = read (wakeFd, &drained, sizeof (drained));
+	}
+    }
+
+    // CefShutdown must not run before every browser has closed
+    server.closeInstances ();
+
+    for (const int64_t deadline = steadyNowMs () + CLOSE_BROWSERS_MS;
+	 WallpaperEngine::WebBrowser::CEF::BrowserClient::openBrowsers () > 0 && steadyNowMs () < deadline;) {
+	CefDoMessageLoopWork ();
+	pollfd wake { .fd = wakeFd, .events = POLLIN, .revents = 0 };
+
+	if (poll (&wake, 1, PUMP_IDLE_FLOOR_MS) > 0) {
 	    uint64_t drained = 0;
 	    [[maybe_unused]] const auto ignored = read (wakeFd, &drained, sizeof (drained));
 	}

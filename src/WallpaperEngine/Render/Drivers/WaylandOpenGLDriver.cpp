@@ -391,13 +391,17 @@ bool WaylandOpenGLDriver::releaseOutputSurfaces () {
     // the render loop and keepalive iterate that set, so nothing touches dead surfaces
     this->getOutput ().reset ();
     wl_display_flush (this->m_waylandContext.display);
+    this->m_released = any;
     return any;
 }
 
 bool WaylandOpenGLDriver::acquireOutputSurfaces () {
     bool any = false;
 
-    for (const auto& viewport : this->m_screens) {
+    // by index: setting one up reads the compositor's events, which can add another
+    for (size_t i = 0; i < this->m_screens.size (); i++) {
+	auto* viewport = this->m_screens[i];
+
 	if (viewport->layerSurface || viewport->name.empty () || !this->shouldSetupScreen (viewport->name)) {
 	    continue;
 	}
@@ -412,14 +416,17 @@ bool WaylandOpenGLDriver::acquireOutputSurfaces () {
 	any = true;
     }
 
+    // without a screen there is nothing to bring back yet, and the next try finds what returned until then
+    this->m_released = this->m_released && !any;
     this->getOutput ().reset ();
     return any;
 }
 
 void WaylandOpenGLDriver::onOutputAnnounced (Output::WaylandOutputViewport* viewport) {
     // startup announcements are handled by setupOutputLayerSurfaces; property-change
-    // bursts also end in `done` and are filtered by the layerSurface check
-    if (!this->m_outputsInitialized || viewport->layerSurface || viewport->name.empty ()
+    // bursts also end in `done` and are filtered by the layerSurface check; while the outputs are released
+    // every one is without a surface, and acquireOutputSurfaces sets up those that are there by then
+    if (!this->m_outputsInitialized || this->m_released || viewport->layerSurface || viewport->name.empty ()
 	|| !this->shouldSetupScreen (viewport->name)) {
 	return;
     }
