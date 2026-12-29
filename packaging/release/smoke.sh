@@ -24,7 +24,10 @@ if [ "$top" != "$expected" ]; then
 fi
 
 old="linux-wallpaperengine-${expected#lovely-}.tar.gz"
-cmp "$tarball" "$(dirname "$tarball")/$old"
+if [ "$(sha256sum <"$tarball")" != "$(sha256sum <"$(dirname "$tarball")/$old")" ]; then
+    echo "$old must be a copy of $(basename "$tarball")" >&2
+    exit 1
+fi
 (cd "$(dirname "$tarball")" && sha256sum -c "$old.sha256")
 
 dir="$(mktemp -d)"
