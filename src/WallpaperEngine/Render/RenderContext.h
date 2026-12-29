@@ -40,6 +40,11 @@ namespace Render {
 	void render (Drivers::Output::OutputViewport* viewport);
 	/** drop sole-owner texture cache entries; see TextureCache::evictUnused. Needs a current GL context */
 	size_t evictUnusedTextures ();
+	/** makes the texture cache, once an output is current */
+	void startGL ();
+	/** frees what is left of OpenGL once no wallpaper uses it, for a context that is about to go */
+	void releaseGL ();
+	[[nodiscard]] bool usesGL () const { return this->m_textureCache != nullptr; }
 	[[nodiscard]] Input::InputContext& getInputContext () const;
 	[[nodiscard]] const WallpaperApplication& getApp () const;
 	[[nodiscard]] const Drivers::VideoDriver& getDriver () const;
@@ -56,7 +61,7 @@ namespace Render {
 	WallpaperApplication& m_app;
 	/** Source for the media playback information */
 	Media::MediaSource& m_mediaSource;
-	/** Texture cache for the render */
+	/** Texture cache for the render; none while nothing uses OpenGL */
 	std::unique_ptr<TextureCache> m_textureCache = nullptr;
     };
 } // namespace Render

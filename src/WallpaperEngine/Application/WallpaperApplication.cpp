@@ -21,6 +21,7 @@
 #include "WallpaperEngine/Render/FBOProvider.h"
 #include "WallpaperEngine/Render/OverlayLabel.h"
 #include "WallpaperEngine/Render/RenderContext.h"
+#include "WallpaperEngine/Render/StillPicture.h"
 
 #include "WallpaperEngine/Data/Dumpers/StringPrinter.h"
 #include "WallpaperEngine/Data/Parsers/ProjectParser.h"
@@ -166,7 +167,11 @@ Screens::Loader WallpaperApplication::loader () {
 	if (this->m_renderContext != nullptr) {
 	    this->ensureBrowserForProject (*loaded->project);
 	    this->ensureAudioForProject (*loaded->project);
-	    this->buildWallpaper (*loaded, look, screen);
+
+	    // a still picture needs no wallpaper object, drawStill reads it from the project
+	    if (this->needsGpu (loaded->project.get ())) {
+		this->buildWallpaper (*loaded, look, screen);
+	    }
 	}
 
 	return loaded;
@@ -213,6 +218,10 @@ std::expected<void, std::string> WallpaperApplication::editScreens (
 }
 
 ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
+    if (!std::filesystem::is_directory (bg)) {
+	return this->loadFile (bg);
+    }
+
     auto container = this->setupAssetLocator (bg);
     auto json = WallpaperEngine::Data::JSON::parseLenient (container->readString ("project.json"));
 
@@ -250,6 +259,49 @@ ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
 	return project;
     }
 
+    this->scheduleScreenshot ();
+
+    auto project = WallpaperEngine::Data::Parsers::ProjectParser::parse (json, std::move (container));
+    project->fromPackage = std::filesystem::exists (std::filesystem::path (bg) / "scene.pkg");
+    return project;
+}
+
+ProjectUniquePtr WallpaperApplication::loadFile (const std::filesystem::path& path) {
+    if (this->m_openedFile == nullptr || this->m_openedFile->path () != path) {
+	auto opened = PictureFile::open (path);
+
+	if (!opened.has_value ()) {
+	    sLog.exception ("Cannot show ", path.string (), ": ", opened.error ());
+	}
+
+	this->m_openedFile = std::move (*opened);
+    }
+
+    this->scheduleScreenshot ();
+
+    // a video is played by its real path, so a link to it has to be followed here
+    const auto picture = this->m_openedFile;
+    const auto file = picture != nullptr ? path : std::filesystem::canonical (path);
+    auto project = std::make_unique<Project> (Project {
+	.title = path.filename ().string (),
+	.type = picture != nullptr ? Project::Type_Picture : Project::Type_Video,
+	.workshopId = "",
+	.supportsAudioProcessing = false,
+	.properties = {},
+	.assetLocator = WallpaperEngine::Assets::setupFileAssetLocator (file),
+    });
+    WallpaperData data { .filename = file.filename ().string (), .project = *project };
+
+    if (picture != nullptr) {
+	project->wallpaper = std::make_unique<PictureWallpaper> (std::move (data), picture);
+    } else {
+	project->wallpaper = std::make_unique<Video> (std::move (data));
+    }
+
+    return project;
+}
+
+void WallpaperApplication::scheduleScreenshot () {
     // when a background is loaded, reset the screenshot variables
     // this allows taking screenshots after a background changes
     // useful for playlists
@@ -262,10 +314,6 @@ ProjectUniquePtr WallpaperApplication::loadBackground (const std::string& bg) {
 
 	this->m_screenShotTaken = false;
     }
-
-    auto project = WallpaperEngine::Data::Parsers::ProjectParser::parse (json, std::move (container));
-    project->fromPackage = std::filesystem::exists (std::filesystem::path (bg) / "scene.pkg");
-    return project;
 }
 
 std::vector<std::size_t>
@@ -404,8 +452,49 @@ bool WallpaperApplication::makeAnyViewportCurrent () const {
 	return false;
     }
 
-    viewports.begin ()->second->makeCurrent ();
+    if (this->m_renderContext->usesGL ()) {
+	this->startGL ();
+    }
+
     return true;
+}
+
+void WallpaperApplication::startGL () const {
+    const auto& viewports = this->m_renderContext->getOutput ().getViewports ();
+    const auto drawn
+	= std::ranges::find_if (viewports, [this] (const auto& entry) { return this->needsGpu (entry.first); });
+
+    if (viewports.empty ()) {
+	sLog.exception ("no active viewport to draw on");
+    }
+
+    (drawn != viewports.end () ? drawn : viewports.begin ())->second->makeCurrent ();
+    this->m_renderContext->startGL ();
+}
+
+bool WallpaperApplication::needsGpu (const Project* project) const {
+    if (!this->m_videoDriver->canShowPixels () || this->m_context.settings.screenshot.take
+	|| Render::OverlayLabel::shown ()) {
+	return true;
+    }
+
+    if (project == nullptr) {
+	return false;
+    }
+
+    return !project->wallpaper->is<PictureWallpaper> ()
+	|| project->wallpaper->as<PictureWallpaper> ()->file->animated ();
+}
+
+bool WallpaperApplication::needsGpu (const std::string& output) const {
+    const auto* screen = this->m_screens.onOutput (output);
+    return this->needsGpu (screen != nullptr && screen->loaded != nullptr ? screen->loaded->project.get () : nullptr);
+}
+
+bool WallpaperApplication::needsGpu () const {
+    return this->needsGpu (nullptr) || std::ranges::any_of (this->m_screens.loaded (), [this] (const auto* loaded) {
+	       return this->needsGpu (loaded->project.get ());
+	   });
 }
 
 bool WallpaperApplication::preflightWallpaper (const std::string& path) {
@@ -970,7 +1059,8 @@ void WallpaperApplication::prepareOutputs () {
 	= std::make_unique<WallpaperEngine::Render::RenderContext> (*m_videoDriver, *this, *this->m_mediaSource);
 
     for (const auto& screen : this->m_screens.all () | std::views::values) {
-	if (screen.loaded != nullptr && screen.loaded->wallpaper == nullptr) {
+	if (screen.loaded != nullptr && screen.loaded->wallpaper == nullptr
+	    && this->needsGpu (screen.loaded->project.get ())) {
 	    const Screens::Scope scope (this->m_context, screen.look, this->m_audioRecorder.get ());
 	    this->buildWallpaper (*screen.loaded, screen.look, screen);
 	}
@@ -980,13 +1070,26 @@ void WallpaperApplication::prepareOutputs () {
 }
 
 void WallpaperApplication::buildWallpaper (LoadedWallpaper& loaded, const Look& look, const Screens::Screen& screen) {
+    if (!this->m_renderContext->usesGL ()) {
+	this->startGL ();
+	this->setupOpenGLDebugging ();
+	// still pictures leave the render clock behind, which the dead-man would read as a dead client
+	this->m_lastRender.store (std::chrono::steady_clock::now ().time_since_epoch ().count ());
+    }
+
     loaded.wallpaper = WallpaperEngine::Render::CWallpaper::fromWallpaper (
 	*loaded.project->wallpaper, *this->m_renderContext, *this->m_audioContext, this->m_webHelper.get (),
 	look.build.scaling, look.build.clamp
     );
 
+    if (const auto bounds = this->spanBounds (screen); bounds.has_value ()) {
+	loaded.wallpaper->setSpanInfo ({ .totalBounds = *bounds });
+    }
+}
+
+std::optional<glm::ivec4> WallpaperApplication::spanBounds (const Screens::Screen& screen) const {
     if (!screen.span) {
-	return;
+	return std::nullopt;
     }
 
     // Compute the bounding box of all viewports in this span group
@@ -1005,7 +1108,7 @@ void WallpaperApplication::buildWallpaper (LoadedWallpaper& loaded, const Look& 
 	const int w = vp->logicalSize.x;
 	const int h = vp->logicalSize.y;
 	sLog.debug (
-	    "SPAN DEBUG buildWallpaper: screen '", screenName, "' globalPos=(", x, ",", y, ") logicalSize=", w, "x", h
+	    "SPAN DEBUG spanBounds: screen '", screenName, "' globalPos=(", x, ",", y, ") logicalSize=", w, "x", h
 	);
 	minX = std::min (minX, x);
 	minY = std::min (minY, y);
@@ -1015,11 +1118,76 @@ void WallpaperApplication::buildWallpaper (LoadedWallpaper& loaded, const Look& 
 
     if (minX > maxX) {
 	sLog.error ("No viewports found for span group");
-	return;
+	return std::nullopt;
     }
 
-    sLog.debug ("SPAN DEBUG buildWallpaper: bounding box=(", minX, ",", minY, ",", maxX - minX, ",", maxY - minY, ")");
-    loaded.wallpaper->setSpanInfo ({ .totalBounds = { minX, minY, maxX - minX, maxY - minY } });
+    sLog.debug ("SPAN DEBUG spanBounds: bounding box=(", minX, ",", minY, ",", maxX - minX, ",", maxY - minY, ")");
+    return glm::ivec4 { minX, minY, maxX - minX, maxY - minY };
+}
+
+void WallpaperApplication::drawStill (Render::Drivers::Output::OutputViewport* viewport) {
+    auto* screen = this->m_screens.onOutput (viewport->name);
+    const auto* project = screen != nullptr && screen->loaded != nullptr ? screen->loaded->project.get () : nullptr;
+
+    try {
+	viewport->showPixels ([&] (const std::span<uint32_t> pixels, const int width, const int height) {
+	    if (project == nullptr) {
+		std::ranges::fill (pixels, 0xFF000000);
+		return;
+	    }
+
+	    const auto& look = screen->look;
+	    const auto bounds = this->spanBounds (*screen);
+	    auto& picture = *project->wallpaper->as<PictureWallpaper> ()->file;
+	    Render::WallpaperState state (look.build.scaling, look.build.clamp);
+	    state.setFit ({ .zoom = look.fit.zoom, .panX = look.fit.panX, .panY = look.fit.panY });
+	    state.updateState (
+		bounds.value_or (glm::ivec4 (0, 0, width, height)), true, picture.width (), picture.height ()
+	    );
+	    const auto uvs = bounds.has_value ()
+		? state.getSpanUVs (*bounds, viewport->globalPosition, viewport->logicalSize)
+		: state.getTextureUVs ();
+	    Render::drawStillPicture (picture, uvs, look.build.clamp, look.cc, pixels, width, height);
+	    screen->frames++;
+	});
+    } catch (const std::exception& e) {
+	sLog.error (
+	    "Cannot draw ", project != nullptr ? project->title : "nothing", " on ", viewport->name, ": ", e.what ()
+	);
+    }
+
+    this->m_stillsDrawn = true;
+}
+
+void WallpaperApplication::redrawChanged () {
+    for (const auto& output : this->m_videoDriver->getOutput ().getViewports () | std::views::keys) {
+	const auto* screen = this->m_screens.onOutput (output);
+	const Drawn now = screen != nullptr ? Drawn { .load = screen->loaded != nullptr ? screen->loaded->id : 0,
+						      .fit = screen->look.fit,
+						      .cc = screen->look.cc }
+					    : Drawn {};
+
+	if (const auto [last, first] = this->m_drawn.try_emplace (output, now); first || last->second != now) {
+	    last->second = now;
+	    this->m_videoDriver->requestRedraw (output);
+	}
+    }
+}
+
+void WallpaperApplication::settleStills () {
+    this->m_stillsDrawn = false;
+
+    for (const auto* loaded : this->m_screens.loaded ()) {
+	if (loaded->project->wallpaper->is<PictureWallpaper> ()) {
+	    loaded->project->wallpaper->as<PictureWallpaper> ()->file->dropPixels ();
+	}
+    }
+
+    if (!this->needsGpu ()) {
+	this->m_renderContext->releaseGL ();
+	this->m_videoDriver->releaseGL ();
+	this->evictResidentPages ();
+    }
 }
 
 void WallpaperApplication::setupOpenGLDebugging () {
@@ -1033,7 +1201,6 @@ void WallpaperApplication::setup () {
     this->setupOutput ();
     this->setupAudio ();
     this->prepareOutputs ();
-    this->setupOpenGLDebugging ();
     this->setupApi ();
 
     if (this->m_context.settings.general.dumpStructure) {
@@ -1061,7 +1228,8 @@ void WallpaperApplication::setup () {
 }
 
 bool WallpaperApplication::pauseWanted () const {
-    return this->m_context.state.general.keepRunning
+    // a still picture has nothing to pause, and resting would make it miss a new screen
+    return this->m_context.state.general.keepRunning && this->needsGpu ()
 	&& (this->m_screens.allHeld ()
 	    || (this->fullscreenBehaviorInEffect () == FullscreenBehavior::Pause
 		&& this->m_fullScreenDetector->anythingFullscreen ()));
@@ -1070,6 +1238,9 @@ bool WallpaperApplication::pauseWanted () const {
 void WallpaperApplication::render () {
     static time_t seconds;
     static struct tm* timeinfo;
+
+    this->m_openedFile.reset ();
+    this->redrawChanged ();
 
     if (this->m_isPaused) {
 	usleep (FULLSCREEN_CHECK_WAIT_TIME);
@@ -1168,6 +1339,10 @@ void WallpaperApplication::render () {
 	    }
 	}
 #endif /* DEMOMODE */
+	if (this->m_stillsDrawn) {
+	    this->settleStills ();
+	}
+
 	if (this->pauseWanted ()) {
 	    this->m_isPaused = true;
 	    this->m_pauseStart = std::chrono::steady_clock::now ();
@@ -1294,7 +1469,7 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
     }
 
     if (command.cmd == "show") {
-	this->apiShow (client, command.id, command.args["id"].get<std::string> (), command.args);
+	this->apiShow (client, command.id, command.args.value ("id", ""), command.args);
 	return;
     }
 
@@ -1537,7 +1712,24 @@ void WallpaperApplication::handleApiCommand (int client, const Api::Command& com
 	    visible = command.args["visible"].get<bool> ();
 	}
 
+	const bool wasShown = Render::OverlayLabel::shown ();
 	Render::OverlayLabel::set (text, corner, visible);
+
+	// still pictures are drawn without OpenGL, which the label needs
+	if (wasShown != Render::OverlayLabel::shown () && this->m_releaseReason == ReleaseReason::Live) {
+	    Screens::Looks stills;
+
+	    for (const auto& [name, screen] : this->m_screens.all ()) {
+		if (screen.loaded == nullptr || screen.loaded->project->wallpaper->is<PictureWallpaper> ()) {
+		    stills.emplace (name, screen.look);
+		}
+	    }
+
+	    if (const auto changed = this->changeScreens (stills, true); !changed) {
+		sLog.error ("API: the overlay label can't be drawn: ", changed.error ());
+	    }
+	}
+
 	const auto state = Render::OverlayLabel::current ();
 	this->m_commandServer->respond (
 	    client,
@@ -1842,6 +2034,8 @@ std::optional<std::filesystem::path> WallpaperApplication::resolveLibraryBackgro
 void WallpaperApplication::apiShow (
     int client, int64_t requestId, const std::string& backgroundId, const nlohmann::json& args
 ) {
+    const bool file = args.contains ("path");
+
     if (this->m_bootGuard.holdsShow (args)) {
 	this->m_commandServer->respond (client, Api::CommandDispatcher::done (requestId, { { "held", true } }));
 	return;
@@ -1854,7 +2048,7 @@ void WallpaperApplication::apiShow (
 	return;
     }
 
-    const auto path = resolveLibraryBackground (backgroundId);
+    const auto path = file ? args["path"].get<std::string> () : resolveLibraryBackground (backgroundId);
 
     if (!path.has_value ()) {
 	this->m_commandServer->respond (
@@ -1863,7 +2057,19 @@ void WallpaperApplication::apiShow (
 	return;
     }
 
-    if (!this->preflightWallpaper (path->string ())) {
+    if (file) {
+	auto opened = PictureFile::open (*path);
+
+	if (!opened.has_value ()) {
+	    this->m_commandServer->respond (
+		client,
+		Api::CommandDispatcher::failure (requestId, "cannot show " + path->string () + ": " + opened.error ())
+	    );
+	    return;
+	}
+
+	this->m_openedFile = std::move (*opened);
+    } else if (!this->preflightWallpaper (path->string ())) {
 	this->m_commandServer->respond (
 	    client, Api::CommandDispatcher::failure (requestId, "background failed preflight: " + backgroundId)
 	);
@@ -2188,8 +2394,8 @@ void WallpaperApplication::restoreRuntimeState () {
 	for (const auto& [name, screen] : saved) {
 	    if (const auto shown = this->changeScreens ({ { name, screen.look } }, true); !shown) {
 		sLog.error ("state restore: show failed on ", name, ": ", shown.error ());
-	    } else if (!screen.look.show.id.empty ()) {
-		sLog.out ("state restore: showing ", screen.look.show.id, " on ", name);
+	    } else if (!screen.look.build.path.empty ()) {
+		sLog.out ("state restore: showing ", screen.look.build.path.string (), " on ", name);
 	    }
 
 	    this->m_screens.setPaused ({ name }, screen.paused);
@@ -2381,7 +2587,9 @@ std::expected<void, std::string> WallpaperApplication::apiAcquireOutputs () {
 }
 
 void WallpaperApplication::tickDeadman () {
-    if (this->m_deadmanSeconds <= 0 || !this->m_pingSeen || this->m_releaseReason != ReleaseReason::Live) {
+    // a still picture draws no frames and costs nothing to keep
+    if (this->m_deadmanSeconds <= 0 || !this->m_pingSeen || this->m_releaseReason != ReleaseReason::Live
+	|| !this->needsGpu ()) {
 	return;
     }
 
@@ -2554,13 +2762,18 @@ void WallpaperApplication::show () {
 }
 
 void WallpaperApplication::update (Render::Drivers::Output::OutputViewport* viewport) {
-    // render the scene
-    m_renderContext->render (viewport);
+    if (this->needsGpu (viewport->name)) {
+	// render the scene
+	m_renderContext->render (viewport);
+    } else {
+	this->drawStill (viewport);
+    }
+
     this->m_lastRender.store (std::chrono::steady_clock::now ().time_since_epoch ().count ());
 }
 
 bool WallpaperApplication::willRenderScene (const Render::Drivers::Output::OutputViewport* viewport) const {
-    return this->m_screens.willRender (viewport->name);
+    return !this->needsGpu (viewport->name) || this->m_screens.willRender (viewport->name);
 }
 
 double WallpaperApplication::secondsSinceLastRender () const {

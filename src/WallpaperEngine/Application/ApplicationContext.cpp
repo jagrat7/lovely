@@ -918,6 +918,10 @@ int ApplicationContext::getArgc () const { return this->m_argc; }
 char** ApplicationContext::getArgv () const { return this->m_argv; }
 
 std::filesystem::path ApplicationContext::translateBackground (const std::string& bgIdOrPath) {
+    if (std::error_code error; std::filesystem::is_regular_file (bgIdOrPath, error)) {
+	return std::filesystem::absolute (bgIdOrPath);
+    }
+
     if (bgIdOrPath.find ('/') == std::string::npos) {
 	return Steam::FileSystem::workshopDirectory (WORKSHOP_APP_ID, bgIdOrPath);
     }

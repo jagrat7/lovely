@@ -1,11 +1,12 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
+const FILES = fileURLToPath(new URL("./files", import.meta.url));
 const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/linux-wallpaperengine", import.meta.url)));
 
 /** The private sway's two screens, of different sizes so nothing can pass by mixing them up. */
@@ -41,6 +42,9 @@ export interface Status {
   fit: { zoom: number };
   current: { id: string };
   screens: Record<ScreenName, ScreenStatus>;
+  uptime_s: number;
+  /** How many times the engine has drawn */
+  frames: number;
 }
 
 export interface Reply {
@@ -80,6 +84,11 @@ export class Engine {
     private readonly sway: ChildProcess,
   ) {}
 
+  /** Where a file of `files/`, or a broken one made in `open`, is on disk. */
+  file(name: string): string {
+    return join(this.dir, "files", name);
+  }
+
   /** `prepare` can put files in the temporary folder before the engine first starts. */
   static async open(prepare: (dir: string) => void = () => {}): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
@@ -88,6 +97,18 @@ export class Engine {
     for (const name of ["config", "state", "cache", "data/lwe", "assets"]) mkdirSync(at(name), { recursive: true });
     mkdirSync(at("runtime"), { mode: 0o700 });
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
+    cpSync(FILES, at("files"), { recursive: true });
+    for (const name of ["large.png", "photo.webp", "video.jpg"]) {
+      cpSync(join(FILES, name), at(`files/broken-${name}`));
+      truncateSync(at(`files/broken-${name}`), 100);
+    }
+    writeFileSync(at("files/text.jpg"), "not a picture");
+    writeFileSync(at("files/empty.png"), "");
+    // a header that promises more pixels than fit in memory
+    const huge = readFileSync(join(FILES, "large.png"));
+    huge.writeUInt32BE(2_000_000, 16);
+    huge.writeUInt32BE(2_000_000, 20);
+    writeFileSync(at("files/huge.png"), huge);
     writeFileSync(at("sway.conf"), "output HEADLESS-1 resolution 320x180\noutput HEADLESS-2 resolution 240x320\nxwayland disable\n");
 
     prepare(dir);
@@ -171,13 +192,30 @@ export class Engine {
     return reply.result as Status;
   }
 
+  /** What a private screen shows now, as a PNG. */
+  screenshot(screen: ScreenName): Buffer {
+    const grim = spawnSync("grim", ["-o", screen, "-t", "png", "-"], { env: this.env, maxBuffer: 1 << 26 });
+    if (grim.status !== 0) throw new Error(`grim failed: ${grim.error ?? grim.stderr}`);
+    return grim.stdout;
+  }
+
+  /** Whether the engine has loaded an OpenGL driver since it started: Mesa's, by its file name. */
+  hasLoadedOpenGL(): boolean {
+    return /libgallium|_dri\.so/.test(readFileSync(`/proc/${this.engine!.pid}/maps`, "utf8"));
+  }
+
   /** Plugs a screen in or out. */
   async plug(screen: ScreenName, plugged: boolean): Promise<void> {
-    const sway = spawn("swaymsg", ["-q", "output", screen, plugged ? "enable" : "disable"], {
+    await this.configureScreen(screen, plugged ? "enable" : "disable");
+  }
+
+  /** Runs sway's `output` command on a private screen. */
+  async configureScreen(screen: ScreenName, ...command: string[]): Promise<void> {
+    const sway = spawn("swaymsg", ["-q", "output", screen, ...command], {
       env: { ...this.env, SWAYSOCK: join(this.env.XDG_RUNTIME_DIR!, this.swaySocket()) },
     });
     await exited(sway);
-    if (sway.exitCode !== 0) throw new Error(`swaymsg could not ${plugged ? "enable" : "disable"} ${screen}`);
+    if (sway.exitCode !== 0) throw new Error(`swaymsg could not ${command.join(" ")} ${screen}`);
   }
 
   private swaySocket(): string {

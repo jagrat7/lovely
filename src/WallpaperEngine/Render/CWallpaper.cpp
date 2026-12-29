@@ -1,6 +1,7 @@
 #include "CWallpaper.h"
 #include "WallpaperEngine/Logging/Log.h"
 #include "WallpaperEngine/Render/OverlayLabel.h"
+#include "WallpaperEngine/Render/Wallpapers/CPicture.h"
 #include "WallpaperEngine/Render/Wallpapers/CScene.h"
 #include "WallpaperEngine/Render/Wallpapers/CVideo.h"
 #include "WallpaperEngine/Render/Wallpapers/CWeb.h"
@@ -274,39 +275,20 @@ void CWallpaper::render (
 	// Span mode: treat bounding box as virtual viewport, scale wallpaper using
 	// the normal scaling rules (fill/fit/stretch/default), then slice per monitor.
 	const auto& span = this->m_spanInfo.value ();
-	const float spanW = static_cast<float> (span.totalBounds.z);
-	const float spanH = static_cast<float> (span.totalBounds.w);
-	const float spanX = static_cast<float> (span.totalBounds.x);
-	const float spanY = static_cast<float> (span.totalBounds.y);
-
 	// Compute base UVs for the wallpaper scaled to the bounding box
 	this->updateUVs (span.totalBounds, vflip);
-	auto [baseUstart, baseUend, baseVstart, baseVend] = this->m_state.getTextureUVs ();
-
-	// This viewport's relative position within the bounding box [0..1]
-	// Use logicalSize (same coordinate space as globalPosition and totalBounds)
-	const float relLeft = (static_cast<float> (globalPosition.x) - spanX) / spanW;
-	const float relRight = (static_cast<float> (globalPosition.x + logicalSize.x) - spanX) / spanW;
-	const float relTop = (static_cast<float> (globalPosition.y) - spanY) / spanH;
-	const float relBottom = (static_cast<float> (globalPosition.y + logicalSize.y) - spanY) / spanH;
-
-	// Interpolate within the base UVs to get this viewport's slice
-	const float baseURange = baseUend - baseUstart;
-	const float baseVRange = baseVend - baseVstart;
-
-	ustart = baseUstart + relLeft * baseURange;
-	uend = baseUstart + relRight * baseURange;
-	vstart = baseVstart + relTop * baseVRange;
-	vend = baseVstart + relBottom * baseVRange;
+	const auto uvs = this->m_state.getSpanUVs (span.totalBounds, globalPosition, logicalSize);
+	ustart = uvs.ustart;
+	uend = uvs.uend;
+	vstart = uvs.vstart;
+	vend = uvs.vend;
 
 	// Log span debug info only on first few frames
 	if (this->m_lastRenderedFrame < 5) {
 	    sLog.debug (
 		"SPAN DEBUG: viewport=", viewport.z, "x", viewport.w, " globalPos=(", globalPosition.x, ",",
 		globalPosition.y, ")", " span=(", span.totalBounds.x, ",", span.totalBounds.y, ",", span.totalBounds.z,
-		",", span.totalBounds.w, ")", " rel=[", relLeft, ",", relRight, "]x[", relTop, ",", relBottom, "]",
-		" baseUV=[", baseUstart, ",", baseUend, "]x[", baseVstart, ",", baseVend, "]", " finalUV=[", ustart,
-		",", uend, "]x[", vstart, ",", vend, "]"
+		",", span.totalBounds.w, ")", " finalUV=[", ustart, ",", uend, "]x[", vstart, ",", vend, "]"
 	    );
 	}
     } else {
@@ -457,6 +439,12 @@ std::unique_ptr<CWallpaper> CWallpaper::fromWallpaper (
 
     if (wallpaper.is<Video> ()) {
 	return std::make_unique<WallpaperEngine::Render::Wallpapers::CVideo> (
+	    wallpaper, context, audioContext, scalingMode, clampMode
+	);
+    }
+
+    if (wallpaper.is<PictureWallpaper> ()) {
+	return std::make_unique<WallpaperEngine::Render::Wallpapers::CPicture> (
 	    wallpaper, context, audioContext, scalingMode, clampMode
 	);
     }

@@ -150,7 +150,11 @@ Look Look::shown (const Look& launch, const std::filesystem::path& path, const n
     next.build.quality.texcomp = args.contains ("texcomp") ? (args["texcomp"].get<bool> () ? "1" : "0") : "";
     next.build.quality.texdetail = args.value ("texdetail", "");
 
-    next.show = { .id = path.filename ().string (), .uiId = args.value ("ui_id", ""), .args = args };
+    const bool file = args.contains ("path");
+    next.show = { .id = file ? "" : path.filename ().string (),
+		  .path = file ? path.string () : "",
+		  .uiId = args.value ("ui_id", ""),
+		  .args = args };
     next.show.args.erase ("screens");
     return next;
 }
@@ -531,7 +535,9 @@ void Screens::tick (const float renderTime) {
     this->m_lastTick = renderTime;
 
     for (const auto* loaded : this->loaded ()) {
-	loaded->wallpaper->tick (seconds);
+	if (loaded->wallpaper != nullptr) {
+	    loaded->wallpaper->tick (seconds);
+	}
     }
 }
 
@@ -545,7 +551,7 @@ void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const
 	}
     }
 
-    if (screen != nullptr && screen->loaded != nullptr) {
+    if (screen != nullptr && screen->loaded != nullptr && screen->loaded->wallpaper != nullptr) {
 	auto& wallpaper = *screen->loaded->wallpaper;
 	const auto& look = screen->look;
 	const Scope scope (this->m_context, look, this->m_recorder);
@@ -572,7 +578,8 @@ void Screens::draw (const Render::Drivers::Output::OutputViewport& output, const
     }
 
     if (screen != nullptr && screen->paused
-	&& (screen->loaded == nullptr || screen->loaded->wallpaper->hasPicture ())) {
+	&& (screen->loaded == nullptr || screen->loaded->wallpaper == nullptr
+	    || screen->loaded->wallpaper->hasPicture ())) {
 	screen->held.try_emplace (output.name, output.viewport, framebuffer);
     }
 }
@@ -584,8 +591,8 @@ bool Screens::needsFrame (const std::string& output) const {
 
 bool Screens::willRender (const std::string& output) const {
     const auto* screen = this->onOutput (output);
-    return screen != nullptr && screen->loaded != nullptr && this->needsFrame (output)
-	&& screen->loaded->wallpaper->sceneRenderPending (output);
+    return screen != nullptr && screen->loaded != nullptr && screen->loaded->wallpaper != nullptr
+	&& this->needsFrame (output) && screen->loaded->wallpaper->sceneRenderPending (output);
 }
 
 bool Screens::allHeld () const {
@@ -661,7 +668,9 @@ std::map<std::string, Screens::Saved> Screens::restore (
 	try {
 	    const auto& entry = screens.contains (name) ? screens[name] : state;
 	    const auto show = Api::showRecordFromJson (entry.value ("current", nlohmann::json::object ()));
-	    const auto path = show.id.empty () ? std::nullopt : resolve (show.id);
+	    const auto path = !show.path.empty () ? std::optional<std::filesystem::path> (show.path)
+		: show.id.empty ()                ? std::nullopt
+						  : resolve (show.id);
 	    Saved saved { .look = screen.look, .paused = entry.value ("paused", false) };
 
 	    if (path.has_value ()) {
