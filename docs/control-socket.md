@@ -93,7 +93,7 @@ engine was started, not to what the last `show` said.
 | `ssfactor`, `clampcomposites` | the [size caps](command-line.md#settings) for this wallpaper, up to 4; 0 is no cap | as launched |
 | `texcomp` | true or false: compressed textures | as launched |
 | `texdetail` | `auto` or `full` | as launched |
-| `transition` | [how it comes on](#transitions) | it just changes |
+| `transition` | [how it comes on](#transitions) | it just changes, for a video or a web page once it has a picture |
 | `automute` | true or false: mute while another app plays sound | on, unless `--no-automute` |
 | `fullscreen_behavior` | `off`, `pause` or `stop` while an app is fullscreen | the last `set-fullscreen`, else `--fullscreen`, else `pause` (`stop` with `--daemon`) |
 | `fullscreen_pause` | the older form: true is `pause`, false is `off` | |
@@ -122,6 +122,9 @@ A `show` can bring the new wallpaper on with a `fade`, `wipe`, `wave` or `grow`,
 
 It starts once the new wallpaper has something to show. A restart never plays one again.
 `transition` under each screen in `status` is true while one runs.
+
+With or without one, the old picture stays until a video or a web page has something to
+show, for five seconds at most.
 
 ## Other commands
 

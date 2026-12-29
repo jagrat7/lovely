@@ -380,7 +380,8 @@ std::vector<LoadedWallpaper*> Screens::loaded () const {
     return result;
 }
 
-std::expected<void, std::string> Screens::change (const Looks& looks, const bool reload, const Loader& load) {
+std::expected<void, std::string>
+Screens::change (const Looks& looks, const bool reload, const Loader& load, const Waiting& waiting) {
     const auto next = [&looks] (const std::string& name, const Screen& screen) -> const Look& {
 	const auto it = looks.find (name);
 	return it != looks.end () ? it->second : screen.look;
@@ -433,6 +434,21 @@ std::expected<void, std::string> Screens::change (const Looks& looks, const bool
 	    }
 
 	    wallpapers.emplace (name, std::move (wallpaper));
+	}
+
+	Looks blank;
+
+	for (const auto& [name, loaded] : wallpapers) {
+	    const auto& screen = this->m_screens.at (name);
+
+	    if (loaded->wallpaper != nullptr && !loaded->wallpaper->hasPicture ()
+		&& (screen.loaded != nullptr || screen.look.color.has_value ())) {
+		blank.emplace (name, looks.at (name));
+	    }
+	}
+
+	if (waiting && !blank.empty ()) {
+	    waiting (blank);
 	}
     } catch (const std::exception& e) {
 	return std::unexpected (e.what ());
@@ -821,7 +837,7 @@ nlohmann::json Screens::status () const {
 		entry["video_decoding"] = { { "using", status->usingDecoder }, { "why", status->why } };
 	    }
 	}
-	entry["transition"] = screen.change != nullptr;
+	entry["transition"] = screen.change != nullptr && !screen.change->cut;
     }
 
     return result;

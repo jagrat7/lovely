@@ -349,6 +349,14 @@ test("a transition ends by itself, and a screen paused in the middle finishes it
   await ok("show", { id: "gif", screens: [ONE], transition: FADE });
   await settles(ONE);
   await stands(ONE);
+  // and without a transition, though the video has no picture at once
+  await ok("show", { id: "mp4", screens: [ONE] });
+  await until("the video on the paused screen", () => {
+    const { data, width, height } = PNG.sync.read(engine.screenshot(ONE));
+    const at = 4 * ((height >> 1) * width + (width >> 1));
+    return (data[at]! < 50 && data[at + 1]! > 100) || undefined;
+  });
+  await stands(ONE);
   await ok("resume", { screens: [ONE] });
   await plays(ONE);
 });

@@ -142,6 +142,18 @@ test("videos come on without a black frame", async () => {
   }
 });
 
+test("without a transition, the old picture stays until a video has one", async () => {
+  stage = await Stage.open("layers");
+  await stage.more(3);
+  const start = stage.frames.length;
+  const black = (frame: Frame) => frame.every((color, i) => i % 4 === 3 || color === 0);
+  for (const [id, colors] of [["mp4", MP4], ["gif", GIF], ["mp4", MP4]] as const) {
+    await stage.send("show", { id });
+    await stage.find(id, stage.frames.length, (frame) => colors.some((color) => color.every((value, i) => Math.abs(value - middle(frame)[i]!) <= 8)));
+  }
+  expect(stage.frames.slice(start).filter(black).length).toBe(0);
+});
+
 const BROWSER = existsSync(join(ENGINE, "../lwe-web-helper")) && Bun.which("Xwayland") !== null;
 test.skipIf(!BROWSER)("a web page comes on once it has loaded", async () => {
   stage = await Stage.open("gif", { x11: true });
