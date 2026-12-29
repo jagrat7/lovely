@@ -53,6 +53,11 @@ public:
      */
     const std::string& fragment ();
     /**
+     * @return Both stages as the GLSL the driver gets. When they don't compile, it tries again with the includes where
+     * the shader asks for them
+     */
+    [[nodiscard]] GLSLContext::Translation translate ();
+    /**
      * @return The vertex shader unit
      */
     [[nodiscard]] const ShaderUnit& getVertex () const;

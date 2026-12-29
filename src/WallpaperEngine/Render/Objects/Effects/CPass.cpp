@@ -1154,8 +1154,7 @@ void CPass::setupShaders () {
 	}
     }
 
-    const auto translation
-	= Shaders::GLSLContext::get ().toGlsl (this->m_shader->vertex (), this->m_shader->fragment ());
+    const auto translation = this->m_shader->translate ();
     const auto& vertex = translation.vertex;
     const auto& fragment = translation.fragment;
     this->m_shader->retainActiveParameters (translation);

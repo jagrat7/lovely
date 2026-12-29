@@ -50,6 +50,11 @@ public:
      */
     [[nodiscard]] const std::string& compile ();
     /**
+     * Prepares the unit again with its includes in the lines that ask for them. They normally go just before main,
+     * below every uniform they may read, which leaves them out of reach of functions the shader has above that
+     */
+    void placeIncludesAsWritten ();
+    /**
      * Drops the rewritten sources compile keeps while a scene loads, so none outlive the load
      */
     static void forgetCompatibilityRewrites ();
@@ -103,6 +108,8 @@ private:
      * Parses the input shader looking for include directives to extract the full list of included files
      */
     void preprocessIncludes ();
+    /** Puts every included file, and the ones it includes, in the line of source that asks for it */
+    void expandIncludes (std::string& source);
     /** Fetches one included file wrapped in begin/end markers, or a not-found comment */
     std::string resolveInclude (const std::string& filename);
     /**
@@ -170,6 +177,8 @@ private:
      * Includes content to be added on compilation
      */
     std::string m_includes;
+    /** Whether the includes go where the shader asks for them instead of before main */
+    bool m_includesAsWritten = false;
     /**
      * Shader's content after the preprocessing step
      */
