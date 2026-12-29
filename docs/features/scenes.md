@@ -8,7 +8,7 @@ speed of any.
 
 | What | Automatic test |
 |---|---|
-| Layers, brightness, an effect, a script and soft blending look right | `pictures.test.ts`, one small scene each |
+| Layers, brightness, an effect, solid layers, a script and soft blending look right | `pictures.test.ts`, one small scene each |
 | A wallpaper's own settings (`properties`) | none for how it looks; `PropertyParser.cpp` reads them |
 | Color, zoom, scaling and edges on a photo | `pictures.test.ts` |
 | Volume, speed, mouse and zoom are kept for each screen | `engine.tear.ts` |

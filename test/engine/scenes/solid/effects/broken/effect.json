@@ -1,0 +1,8 @@
+{
+  "name": "broken",
+  "passes": [
+    {
+      "material": "materials/broken.json"
+    }
+  ]
+}

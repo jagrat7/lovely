@@ -1,0 +1,11 @@
+{
+  "passes": [
+    {
+      "shader": "ring",
+      "blending": "translucent",
+      "cullmode": "nocull",
+      "depthtest": "disabled",
+      "depthwrite": "disabled"
+    }
+  ]
+}
