@@ -172,6 +172,19 @@ void GLPlayer::render () const {
 	    break;
 	}
 
+	if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
+	    const auto& message = *static_cast<const mpv_event_log_message*> (event->data);
+	    std::string_view text = message.text;
+	    text.remove_suffix (text.ends_with ('\n') ? 1 : 0);
+
+	    if (message.log_level <= MPV_LOG_LEVEL_WARN) {
+		sLog.error ("mpv ", message.prefix, ": ", text);
+	    } else {
+		sLog.out ("mpv ", message.prefix, ": ", text);
+	    }
+	    continue;
+	}
+
 	if (event->event_id == MPV_EVENT_PROPERTY_CHANGE && event->reply_userdata == 1) {
 	    const auto& property = *static_cast<const mpv_event_property*> (event->data);
 	    if (property.format == MPV_FORMAT_STRING) {
@@ -264,6 +277,7 @@ void GLPlayer::prepareGL () {
 
     // ensure first framebuffer is okay
     if (glCheckFramebufferStatus (GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+	glDeleteFramebuffers (1, &this->m_fbo);
 	sLog.exception ("Framebuffers are not properly set");
     }
 
@@ -283,11 +297,12 @@ void GLPlayer::init () {
     }
 
     // setup mpv options for playback
-    mpv_set_option_string (this->m_handle, "terminal", "yes");
+    // not through its "terminal" option: with that, mpv before 0.42 resets SIGTERM and SIGINT when a player ends,
+    // so the engine would no longer quit cleanly after its first video
 #if NDEBUG
-    mpv_set_option_string (this->m_handle, "msg-level", "all=status,statusline=no");
+    mpv_request_log_messages (this->m_handle, "info");
 #else
-    mpv_set_option_string (this->m_handle, "msg-level", "all=v");
+    mpv_request_log_messages (this->m_handle, "v");
 #endif
     mpv_set_option_string (this->m_handle, "input-cursor", "no");
     mpv_set_option_string (this->m_handle, "cursor-autohide", "no");

@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -84,6 +84,10 @@ export const exited = (child: ChildProcess) =>
     ? Promise.resolve()
     : new Promise<void>((resolve) => child.once("exit", () => resolve()));
 
+/** Who runs an engine that may show web pages: their browser refuses to run as root, which CI is, so there it is nobody. */
+export const userFor = (x11: boolean): { uid?: number; gid?: number } =>
+  x11 && process.getuid?.() === 0 ? { uid: 65534, gid: 65534 } : {};
+
 /** Commands to an engine and their answers. */
 export class Client {
   private nextId = 1;
@@ -108,15 +112,18 @@ export class Client {
   }
 
   /** Connects to an engine that is starting; `log` is the file that says why when it does not. */
-  static async open(engine: ChildProcess, runtime: string, log: string): Promise<Client> {
+  static async open(engine: ChildProcess, runtime: string, log: string, x11 = false): Promise<Client> {
+    const { uid } = userFor(x11);
     const path = join(runtime, "lwe/engine.sock");
     const socket = await until("the engine's socket", () => {
       if (engine.exitCode !== null) throw new Error(`the engine exited with ${engine.exitCode}:\n${readFileSync(log, "utf8").slice(-2000)}`);
+      // the engine takes commands from its own user only
+      if (uid) process.seteuid!(uid);
       return new Promise<Socket | undefined>((resolve) => {
         const socket = connect(path);
         socket.once("connect", () => resolve(socket));
         socket.once("error", () => resolve(undefined));
-      });
+      }).finally(() => uid && process.seteuid!(0));
     });
     return new Client(socket);
   }
@@ -138,15 +145,18 @@ export class Client {
 
 /**
  * Starts a sway no screen shows, with the `sway.conf` and `runtime` of a temporary folder, and puts it in `env` for others.
- * With `x11` it has an X server of its own too, which the browser for web pages does not start without.
+ * With `x11` it has an X server of its own too, which the browser for web pages does not start without, and the folder
+ * goes to the user from `userFor`.
  */
 export const startSway = async (dir: string, env: Record<string, string>, x11 = false): Promise<ChildProcess> => {
   const log = openSync(join(dir, "sway.log"), "a");
   const display = join(dir, "display");
   if (x11) appendFileSync(join(dir, "sway.conf"), `xwayland enable\nexec echo $DISPLAY > ${display}\n`);
   Object.assign(env, { WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1", WLR_RENDERER: "pixman" });
+  const user = userFor(x11);
+  if (user.uid) execFileSync("chown", ["-R", `${user.uid}:${user.gid}`, dir]);
   // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
-  const sway = spawn("sway", ["--unsupported-gpu", "-c", join(dir, "sway.conf")], { env, stdio: ["ignore", log, log] });
+  const sway = spawn("sway", ["--unsupported-gpu", "-c", join(dir, "sway.conf")], { env, stdio: ["ignore", log, log], ...user });
   try {
     env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(env.XDG_RUNTIME_DIR!).find((f) => /^wayland-\d+$/.test(f)));
     if (x11) env.DISPLAY = await until("a private X server", () => (existsSync(display) && readFileSync(display, "utf8").trim()) || undefined);
@@ -176,6 +186,7 @@ export class Engine {
     private readonly env: Record<string, string>,
     private readonly sway: ChildProcess,
     private readonly screens: string[],
+    private readonly x11: boolean,
   ) {}
 
   /** Where a file of `files/`, or a broken one made in `open`, is on disk. */
@@ -232,7 +243,7 @@ export class Engine {
       ...extra,
     };
     const sway = await startSway(dir, env, x11);
-    const self = new Engine(dir, env, sway, screens(at("data/lwe/wallpapers")));
+    const self = new Engine(dir, env, sway, screens(at("data/lwe/wallpapers")), x11);
     try {
       await self.start();
     } catch (error) {
@@ -247,10 +258,10 @@ export class Engine {
     const engine = spawn(
       ENGINE,
       ["--daemon", ...this.screens, "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
-      { env: this.env, stdio: ["ignore", log, log] },
+      { env: this.env, stdio: ["ignore", log, log], ...userFor(this.x11) },
     );
     this.engine = engine;
-    this.client = await Client.open(engine, this.env.XDG_RUNTIME_DIR!, `${this.dir}/engine.log`);
+    this.client = await Client.open(engine, this.env.XDG_RUNTIME_DIR!, `${this.dir}/engine.log`, this.x11);
   }
 
   /** Sends one command and resolves with its final reply. */
@@ -367,6 +378,13 @@ export class Engine {
     await whileDown();
     await this.start();
     return reply;
+  }
+
+  /** Asks the engine to stop as a service manager does, and says how it ended. */
+  async terminate(): Promise<{ code: number | null; signal: string | null }> {
+    this.engine!.kill("SIGTERM");
+    await exited(this.engine!);
+    return { code: this.engine!.exitCode, signal: this.engine!.signalCode };
   }
 
   async close(): Promise<void> {

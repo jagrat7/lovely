@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { Client, ENGINE, exited, LIBRARY, type Reply, startSway } from "./engine.ts";
+import { Client, ENGINE, exited, LIBRARY, type Reply, startSway, userFor } from "./engine.ts";
 
 const MESA = "/usr/share/glvnd/egl_vendor.d/50_mesa.json";
 const SCENES = fileURLToPath(new URL("./scenes", import.meta.url));
@@ -43,7 +43,7 @@ export class Stage {
   }
 
   /** Web pages need `x11`, a private one, because the browser does not start without. */
-  static async open(wallpaper: string, { step, x11 }: { step?: number; x11?: boolean } = {}): Promise<Stage> {
+  static async open(wallpaper: string, { step, x11 = false }: { step?: number; x11?: boolean } = {}): Promise<Stage> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
@@ -73,11 +73,11 @@ export class Stage {
       ["--headless", "--window", `0x0x${WIDTH}x${HEIGHT}`, "--frame-stream", "/dev/fd/3", "--api-socket", "--silent",
         "--no-audio-processing", "--assets-dir", at("assets"), "--fps", step ? "480" : "60",
         join(at("data/lwe/wallpapers"), wallpaper)],
-      { env, stdio: ["ignore", log, log, "pipe"] },
+      { env, stdio: ["ignore", log, log, "pipe"], ...userFor(x11) },
     );
     const self = new Stage(dir, engine, sway);
     try {
-      self.client = await Client.open(engine, at("runtime"), at("engine.log"));
+      self.client = await Client.open(engine, at("runtime"), at("engine.log"), x11);
     } catch (error) {
       await self.close();
       throw error;

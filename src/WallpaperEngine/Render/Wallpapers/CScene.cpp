@@ -47,9 +47,14 @@ public:
 }
 
 CScene::CScene (
+    Empty, const Wallpaper& wallpaper, RenderContext& context, AudioContext& audioContext,
+    const WallpaperState::TextureUVsScaling& scalingMode, const uint32_t& clampMode
+) : CWallpaper (wallpaper, context, audioContext, scalingMode, clampMode) { }
+
+CScene::CScene (
     const Wallpaper& wallpaper, RenderContext& context, AudioContext& audioContext,
     const WallpaperState::TextureUVsScaling& scalingMode, const uint32_t& clampMode
-) : CWallpaper (wallpaper, context, audioContext, scalingMode, clampMode) {
+) : CScene (Empty {}, wallpaper, context, audioContext, scalingMode, clampMode) {
     // the shader rewrites kept while the scene loads are dropped however the load ends
     struct ForgetRewrites {
 	~ForgetRewrites () { Shaders::ShaderUnit::forgetCompatibilityRewrites (); }

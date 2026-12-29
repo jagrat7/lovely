@@ -1,44 +1,43 @@
 pkgname=linux-wallpaperengine-git
 _pkgname=linux-wallpaperengine
-pkgver=r567.b6c1825
+pkgver=r1009.f5d93e8b
 pkgrel=1
-pkgdesc="use steam's wallpaperengine on linux"
+pkgdesc="Lovely, a Wallpaper Engine renderer for Linux"
 arch=('x86_64')
-url="https://github.com/portghost-dev/linux-wallpaperengine"
+url="https://github.com/jagrat7/lovely"
 license=('GPL-3.0-only')
-depends=('lz4' 'ffmpeg' 'mpv' 'glfw' 'glew' 'glu' 'libpulse' 'dbus' 'freetype2' 'sdl2-compat' 'librsvg'
-         'libcups' 'at-spi2-core' 'nss' 'libxcomposite' 'libxdamage' 'nspr')
-makedepends=('git' 'cmake' 'glm' 'wayland-protocols' 'xorg-xrandr' 'ispc')
-provides=("linux-wallpaperengine")
-source=("${pkgname}::git+https://github.com/portghost-dev/linux-wallpaperengine.git#branch=main")
+# librsvg is opened by name to draw SVG wallpapers, so no built file links it
+depends=('lz4' 'ffmpeg' 'mpv' 'glfw' 'glew' 'libglvnd' 'libpulse' 'dbus' 'freetype2'
+         'sdl2-compat' 'librsvg' 'wayland' 'libx11' 'libxext' 'libxrandr' 'libxfixes' 'libxcb'
+         'libcups' 'at-spi2-core' 'nss' 'libxcomposite' 'libxdamage' 'nspr'
+         'alsa-lib' 'libxkbcommon' 'mesa' 'pango' 'cairo' 'expat' 'glib2' 'systemd-libs'
+         'glibc' 'libgcc' 'libstdc++')
+makedepends=('git' 'cmake>=3.30' 'glm' 'zlib' 'libxxf86vm' 'wayland-protocols' 'ispc')
+provides=("$_pkgname")
+conflicts=("$_pkgname")
+source=("${pkgname}::git+${url}.git#branch=main")
 sha512sums=('SKIP')
 
 pkgver() {
     cd "$pkgname"
-        ( set -o pipefail
-          git describe --long 2>/dev/null | sed 's/\([^-]*-g\)/r\1/;s/-/./g' ||
-          printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
-        )
+    printf "r%s.%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
 }
 
 build() {
-    cmake -B build -S "$pkgname" \
-        -DCMAKE_BUILD_TYPE='Release' \
-        -DCMAKE_INSTALL_PREFIX="/opt/${_pkgname}" \
-        -Wno-dev \
-        -DCMAKE_CXX_FLAGS="-ffat-lto-objects -Wno-builtin-macro-redefined" \
-        -DCMAKE_C_FLAGS="-Wno-builtin-macro-redefined"
-    cmake --build build
+    cd "$pkgname"
+    # CEF sets its own level with -U and -D, which can't undo makepkg's -Wp, spelling and fails on -Werror
+    CFLAGS="${CFLAGS/-Wp,-D_FORTIFY_SOURCE/-D_FORTIFY_SOURCE}"
+    CXXFLAGS="${CXXFLAGS/-Wp,-D_FORTIFY_SOURCE/-D_FORTIFY_SOURCE}"
+    cmake --preset release -DCMAKE_INSTALL_PREFIX="/opt/$_pkgname"
+    cmake --build --preset release
 }
 
 package() {
-    DESTDIR="$pkgdir" cmake --install build --component lwe
-    # the install is flat and the binaries find their libraries next to themselves
-    install -d -m755 "${pkgdir}/usr/bin"
-    cat > "${pkgdir}/usr/bin/${_pkgname}" << EOF
-#!/bin/bash
-cd /opt/${_pkgname}; exec ./${_pkgname} "\$@"
-EOF
-    chmod +x ${pkgdir}/usr/bin/${_pkgname}
-    ln -s "/opt/${_pkgname}/${_pkgname}" "${pkgdir}/usr/bin/lwe"
+    DESTDIR="$pkgdir" cmake --install "$pkgname/build" --component lwe
+    install -d "$pkgdir/usr/bin"
+    local bin
+    for bin in "$_pkgname" lwe-web-service lwe_bc7enc; do
+        ln -s "/opt/$_pkgname/$bin" "$pkgdir/usr/bin/$bin"
+    done
+    ln -s "$_pkgname" "$pkgdir/usr/bin/lwe"
 }

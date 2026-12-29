@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <cstring>
+#include <strings.h>
 #include <unistd.h>
 
 using namespace WallpaperEngine::WebBrowser::CEF;
@@ -76,6 +79,15 @@ void BrowserApp::OnContextInitialized () {
 }
 
 void BrowserApp::OnBeforeCommandLineProcessing (const CefString& process_type, CefRefPtr<CefCommandLine> command_line) {
+    // If Mesa was told to use software, start CEF with software compositing too.
+    // Falling back while the first windowless page loads can leave it painting only transparent frames.
+    const char* software = std::getenv ("LIBGL_ALWAYS_SOFTWARE");
+    if (software
+	&& (strcmp (software, "1") == 0 || strcasecmp (software, "true") == 0 || strcasecmp (software, "yes") == 0
+	    || strcasecmp (software, "on") == 0)) {
+	command_line->AppendSwitch ("disable-gpu-compositing");
+    }
+
     command_line->AppendSwitchWithValue (
 	"--disable-features",
 	"IsolateOrigins,HardwareMediaKeyHandling,WebContentsOcclusion,RendererCodeIntegrityEnabled,site-per-process"

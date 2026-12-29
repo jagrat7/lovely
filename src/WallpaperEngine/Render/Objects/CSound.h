@@ -17,6 +17,7 @@ public:
     CSound (Wallpapers::CScene& scene, const Sound& sound);
     ~CSound () override;
 
+    void setup () override;
     void render () override;
 
 protected:

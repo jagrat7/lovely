@@ -189,6 +189,16 @@ protected:
     friend class CWallpaper;
 
 private:
+    /**
+     * Makes a scene with no layers. The public constructor starts from it, because C++ runs the destructor
+     * of an object whose first constructor finished: a scene that fails to load halfway frees its layers.
+     */
+    struct Empty { };
+    CScene (
+	Empty, const Wallpaper& wallpaper, RenderContext& context, AudioContext& audioContext,
+	const WallpaperState::TextureUVsScaling& scalingMode, const uint32_t& clampMode
+    );
+
     Render::CObject* createObject (const Object& object);
     Render::CObject* dispatchObjectType (const Object& object);
     /** Recomputes m_lightState from the scene's light objects (colors/intensity can be dynamic) */

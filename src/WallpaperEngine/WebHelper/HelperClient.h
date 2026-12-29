@@ -105,6 +105,9 @@ public:
 
     void stopHelper ();
 
+    /** A running browser can't learn a scheme, so it ends here and the next create() starts one that knows it */
+    void addScheme (SchemeEntry scheme);
+
     /** hand out the next instance id; one per CWeb, monotonic, never reused */
     [[nodiscard]] InstanceId allocateInstance ();
 

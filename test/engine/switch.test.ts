@@ -1,0 +1,195 @@
+import { expect, test } from "bun:test";
+import { cpSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { PNG } from "pngjs";
+import { Engine, SCREENS, type ScreenName, type Status, until } from "./engine.ts";
+
+const SCENE = join(import.meta.dir, "scenes/effect");
+
+const status = async (app: Engine) => (await app.status()) as Status & { pid: number; frames: number; current: { title: string } };
+
+/** Shows the video and returns the folder of the engine's own copy of the library. */
+const showVideo = async (app: Engine): Promise<string> => {
+  const reply = await app.send("show", { id: "mp4" });
+  expect(reply.ok).toBe(true);
+  return dirname((reply.result as { path: string }).path);
+};
+
+const addScene = (library: string, id: string, edit: (layer: Record<string, unknown>) => unknown[]) => {
+  cpSync(SCENE, join(library, id), { recursive: true });
+  const file = join(library, id, "scene.json");
+  const scene = JSON.parse(readFileSync(file, "utf8"));
+  writeFileSync(file, JSON.stringify({ ...scene, objects: edit(scene.objects[0]) }));
+};
+
+test("a failed switch leaves the wallpaper on screen alone and frees what it loaded", async () => {
+  const app = await Engine.open();
+  try {
+    const library = await showVideo(app);
+    // the second layer is wider than any texture can be, so the scene fails with 16 MiB already loaded
+    addScene(library, "bad", (layer) => [
+      { ...layer, effects: [], size: "2048 2048" },
+      { ...layer, id: 2, effects: [], size: "99999 1" },
+    ]);
+    // an engine that opened the video again would report this title
+    const project = join(library, "mp4/project.json");
+    writeFileSync(project, JSON.stringify({ ...JSON.parse(readFileSync(project, "utf8")), title: "opened again" }));
+
+    const { pid } = await status(app);
+    const memory = () => Number(readFileSync(`/proc/${pid}/status`, "utf8").match(/VmRSS:\s+(\d+)/)![1]) / 1024;
+    const fail = async () => {
+      const reply = await app.send("show", { id: "bad", speed: 0 });
+      expect(reply.ok).toBe(false);
+      expect(reply.error).toContain("Framebuffers are not properly set");
+    };
+    await fail(); // the first one also loads the shader compiler, which stays
+    const before = memory();
+    for (let i = 0; i < 10; i++) await fail();
+    expect(memory() - before).toBeLessThan(64);
+
+    const after = await status(app);
+    expect(after.current).toMatchObject({ id: "mp4", title: "mp4" });
+    expect(after.speed).toBe(1);
+    await until("the video to go on", async () => ((await status(app)).frames > after.frames ? true : undefined));
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
+test("a scene plays without a sound it can't find", async () => {
+  const app = await Engine.open();
+  try {
+    const library = await showVideo(app);
+    const placed = { origin: "0 0 0", angles: "0 0 0", scale: "1 1 1", visible: true };
+    addScene(library, "quiet", (layer) => [layer, { ...placed, id: 2, name: "sound", sound: ["gone.mp3"], volume: 1 }]);
+    expect(await app.send("show", { id: "quiet" })).toMatchObject({ ok: true });
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
+const [ONE, TWO] = SCREENS;
+type Color = [number, number, number];
+
+const fragment = (library: string, id: string, main: string) =>
+  writeFileSync(join(library, id, "shaders/checker.frag"), `varying vec2 v_TexCoord;\nuniform vec4 g_Color4;\n${main}`);
+
+/** A scene that is one color all over, which it reads from a texture named as in every other of these. */
+const addTextured = (library: string, id: string, [r, g, b]: Color) => {
+  addScene(library, id, (layer) => [{ ...layer, effects: [], size: "320 180", color: "1 1 1" }]);
+  fragment(library, id, "uniform sampler2D g_Texture0;\nvoid main() { gl_FragColor = texSample2D(g_Texture0, v_TexCoord); }\n");
+  const material = join(library, id, "materials/checker.json");
+  const { passes: [pass] } = JSON.parse(readFileSync(material, "utf8"));
+  writeFileSync(material, JSON.stringify({ passes: [{ ...pass, textures: ["picture"] }] }));
+  // 4x4 ARGB8888, uncompressed
+  const numbers = (...values: number[]) => Buffer.from(Uint32Array.from(values).buffer);
+  writeFileSync(join(library, id, "materials/picture.tex"), Buffer.concat([
+    Buffer.from("TEXV0005\0TEXI0001\0"), numbers(0, 0, 4, 4, 4, 4, 0),
+    Buffer.from("TEXB0002\0"), numbers(1, 1, 4, 4, 0, 64, 64), Buffer.alloc(64, Uint8Array.of(r, g, b, 255)),
+  ]));
+};
+
+const middle = (app: Engine, screen: ScreenName) => {
+  const { data, width, height } = PNG.sync.read(app.screenshot(screen));
+  return [...data.subarray(4 * ((height >> 1) * width + (width >> 1))).subarray(0, 3)];
+};
+const turns = (app: Engine, screen: ScreenName, color: Color) =>
+  until(`${color} on ${screen}`, () => `${middle(app, screen)}` === `${color}` || undefined);
+
+test("a failed switch leaves the settings of a show as they were", async () => {
+  const app = await Engine.open();
+  try {
+    const library = await showVideo(app);
+    addScene(library, "good", (layer) => [
+      { ...layer, effects: [], size: "320 180", color: { user: "tint", value: "1 1 1" } },
+      { ...layer, id: 2, effects: [], size: "320 180", color: "1 1 1" },
+    ]);
+    const project = { title: "good", type: "scene", file: "scene.json" };
+    writeFileSync(join(library, "good/project.json"),
+      JSON.stringify({ ...project, general: { properties: { tint: { type: "color", value: "0 0 1", text: "", order: 0 } } } }));
+    fragment(library, "good", "void main() { gl_FragColor = vec4(g_Color4.rgb, 1.0); }\n");
+    addScene(library, "bad", (layer) => [{ ...layer, effects: [], size: "99999 1" }]);
+
+    const show = { id: "good", speed: 2, volume: 3, properties: { tint: "1 0 0" }, skip_objects: [2], cc: [1, 1, 1, 0] };
+    expect(await app.send("show", show)).toMatchObject({ ok: true });
+    await turns(app, ONE, [255, 0, 0]);
+    const kept = async () => SCREENS.map((name) => app.status().then(({ screens }) => ({ ...screens[name], frames: 0 })));
+    const before = await Promise.all(await kept());
+
+    const other = { speed: 5, volume: 9, properties: { tint: "0 1 0" }, skip_objects: [7], skip_effects: [7], cc: [0, 0, 0, 0] };
+    expect(await app.send("show", { id: "bad", ...other })).toMatchObject({ ok: false });
+    expect(await Promise.all(await kept())).toEqual(before);
+    const { frames } = await status(app);
+    await until("the scene to go on", async () => ((await status(app)).frames > frames + 2 ? true : undefined));
+    expect(middle(app, ONE)).toEqual([255, 0, 0]);
+    expect(middle(app, TWO)).toEqual([255, 0, 0]);
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
+test("a wallpaper gets its own files when another one has files with the same names", async () => {
+  const app = await Engine.open();
+  try {
+    const library = await showVideo(app);
+    addTextured(library, "red", [255, 0, 0]);
+    addTextured(library, "green", [0, 255, 0]);
+    expect(await app.send("show", { id: "red" })).toMatchObject({ ok: true });
+    await turns(app, ONE, [255, 0, 0]);
+    expect(await app.send("show", { id: "green", screens: [TWO] })).toMatchObject({ ok: true });
+    await turns(app, TWO, [0, 255, 0]);
+    expect(middle(app, ONE)).toEqual([255, 0, 0]);
+
+    // the first one breaks while the screens are released, so it fails with its texture already loaded
+    expect(await app.send("release-outputs")).toMatchObject({ ok: true });
+    const file = join(library, "red/scene.json");
+    const scene = JSON.parse(readFileSync(file, "utf8"));
+    writeFileSync(file, JSON.stringify({ ...scene, objects: [...scene.objects, { ...scene.objects[0], id: 2, size: "99999 1" }] }));
+    expect(await app.send("acquire-outputs")).toMatchObject({ ok: false });
+    await turns(app, TWO, [0, 255, 0]);
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
+test("a failed switch to a wallpaper that hears what is playing leaves the one on screen silent", async () => {
+  const app = await Engine.open();
+  try {
+    const library = await showVideo(app);
+    addScene(library, "listener", (layer) => [{ ...layer, effects: [], size: "320 180" }]);
+    // green, and red as soon as it reads anything but silence
+    fragment(library, "listener", `uniform float g_AudioSpectrum64Left[64];
+void main() {
+	float sum = 0.0;
+	for (int i = 0; i < 64; i++) { sum += abs(g_AudioSpectrum64Left[i]); }
+	gl_FragColor = sum == 0.0 ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+}
+`);
+    expect(await app.send("show", { id: "listener" })).toMatchObject({ ok: true });
+    await turns(app, ONE, [0, 255, 0]);
+
+    addScene(library, "bad", (layer) => [{ ...layer, effects: [], size: "2048 2048" }, { ...layer, id: 2, effects: [], size: "99999 1" }]);
+    writeFileSync(join(library, "bad/project.json"),
+      JSON.stringify({ title: "bad", type: "scene", file: "scene.json", general: { supportsaudioprocessing: true } }));
+    for (let i = 0; i < 3; i++) {
+      expect(await app.send("show", { id: "bad", audio_processing: true })).toMatchObject({ ok: false });
+      const { frames } = await status(app);
+      await until("the scene to go on", async () => ((await status(app)).frames > frames + 2 ? true : undefined));
+      expect(middle(app, ONE)).toEqual([0, 255, 0]);
+    }
+  } finally {
+    await app.close();
+  }
+}, 60_000);
+
+test("the engine still quits cleanly when it is told to stop after a video", async () => {
+  const app = await Engine.open();
+  try {
+    await showVideo(app);
+    await until("the video to play", async () => (await app.status()).screens[ONE].video_decoding ?? undefined);
+    expect(await app.send("clear")).toMatchObject({ ok: true });
+    expect(await app.terminate()).toEqual({ code: 0, signal: null });
+  } finally {
+    await app.close();
+  }
+}, 60_000);

@@ -45,37 +45,66 @@ PropertySharedPtr PropertyParser::parse (const JSON& it, const std::string& name
     return nullptr;
 }
 
+namespace {
+/** What a setting holds; one bad value must not refuse the whole wallpaper, so it is logged and the fallback used */
+template <typename T> T valueOr (const JSON& it, const std::string& name, const T& fallback) {
+    if (const auto value = it.optional<T> ("value"); value.has_value ()) {
+	return *value;
+    }
+
+    const auto value = it.optional ("value");
+    sLog.error ("Setting '", name, "' has no usable value, using its default: ", value.value_or (nullptr).dump ());
+    return fallback;
+}
+
+std::optional<std::string> comboText (const std::optional<JSON>& value) {
+    if (!value.has_value ()) {
+	return std::nullopt;
+    }
+    if (value->is_number ()) {
+	return std::to_string (value->get<int> ());
+    }
+    return value->is_string () ? value->get<std::string> () : value->dump ();
+}
+} // namespace
+
 PropertySharedPtr PropertyParser::parseCombo (const JSON& it, const std::string& name) {
     std::map<std::string, std::string> optionsMap = {};
+    std::string first;
 
-    const auto options = it.require ("options", "Combo property must have options");
+    const auto options = it.optional ("options");
 
-    if (!options.is_array ()) {
-	sLog.exception ("Property combo options should be an array");
-    }
+    if (!options.has_value () || !options->is_array ()) {
+	sLog.error ("Setting '", name, "' has no list of options");
+    } else {
+	for (const auto& cur : *options) {
+	    const auto value = comboText (cur.optional ("value"));
 
-    for (auto& cur : options) {
-	if (!cur.is_object ()) {
-	    continue;
+	    if (!value.has_value ()) {
+		sLog.error ("Setting '", name, "' has an option without a value: ", cur.dump ());
+		continue;
+	    }
+
+	    if (optionsMap.empty ()) {
+		first = *value;
+	    }
+
+	    optionsMap.emplace (*value, comboText (cur.optional ("label")).value_or (*value));
 	}
-
-	const auto value = cur.require ("value", "Combo option must have a value");
-
-	optionsMap.emplace (
-	    value.is_number () ? std::to_string (value.get<int> ()) : value.get<std::string> (),
-	    cur.require ("label", "Combo option must have a label")
-	);
     }
 
-    const auto value = it.require ("value", "Combo property must have a value");
+    const auto value = comboText (it.optional ("value"));
+
+    if (!value.has_value ()) {
+	sLog.error ("Setting '", name, "' has no value, using its first option");
+    }
 
     return std::make_shared<PropertyCombo> (
 	PropertyData {
 	    .name = name,
 	    .text = it.optional<std::string> ("text", ""),
 	},
-	ComboData { .values = optionsMap },
-	value.is_number () ? std::to_string (value.get<int> ()) : value.get<std::string> ()
+	ComboData { .values = optionsMap }, value.value_or (first)
     );
 }
 
@@ -85,7 +114,7 @@ PropertySharedPtr PropertyParser::parseColor (const JSON& it, const std::string&
 	    .name = name,
 	    .text = it.optional<std::string> ("text", ""),
 	},
-	it.require ("value", "Property must have a value")
+	valueOr<std::string> (it, name, "1 1 1")
     );
 }
 
@@ -95,22 +124,23 @@ PropertySharedPtr PropertyParser::parseBoolean (const JSON& it, const std::strin
 	    .name = name,
 	    .text = it.optional<std::string> ("text", ""),
 	},
-	it.optional ("value", false)
+	valueOr (it, name, false)
     );
 }
 
 PropertySharedPtr PropertyParser::parseSlider (const JSON& it, const std::string& name) {
+    const SliderData slider {
+	.min = it.optional ("min", 0.0f),
+	.max = it.optional ("max", 0.0f),
+	.step = it.optional ("step", 0.0f),
+    };
+
     return std::make_shared<PropertySlider> (
 	PropertyData {
 	    .name = name,
 	    .text = it.optional<std::string> ("text", ""),
 	},
-	SliderData {
-	    .min = it.optional ("min", 0.0f),
-	    .max = it.optional ("max", 0.0f),
-	    .step = it.optional ("step", 0.0f),
-	},
-	it.require ("value", "Property must have a value")
+	slider, valueOr (it, name, slider.min)
     );
 }
 
@@ -127,7 +157,7 @@ PropertySharedPtr PropertyParser::parseSceneTexture (const JSON& it, const std::
 	    .name = name,
 	    .text = it.optional<std::string> ("text", ""),
 	},
-	it.require ("value", "Property must have a value")
+	valueOr<std::string> (it, name, "")
     );
 }
 

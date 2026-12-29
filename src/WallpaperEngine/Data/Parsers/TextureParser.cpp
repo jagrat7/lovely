@@ -29,8 +29,11 @@ TextureUniquePtr TextureParser::parse (const BinaryReader& file) {
     }
 
     for (uint32_t image = 0; image < result->imageCount; image++) {
-	const uint32_t placeholderMipmapCount = file.nextUInt32 ();
-	const uint32_t mipmapCount = result->rawGLMipLevels > 0 ? result->rawGLMipLevels : placeholderMipmapCount;
+	const uint32_t mipmapCount = file.nextUInt32 ();
+	if (result->containerVersion == ContainerVersion_TEXB0004 && result->freeImageFormat == FIF_UNKNOWN
+	    && mipmapCount > 16) {
+	    sLog.exception ("raw-GL texture declares ", mipmapCount, " mip levels");
+	}
 	MipmapList mipmaps;
 
 	if (mipmapCount == 0 || mipmapCount > MAX_MIPMAP_COUNT) {
@@ -38,7 +41,7 @@ TextureUniquePtr TextureParser::parse (const BinaryReader& file) {
 	}
 
 	for (uint32_t mipmap = 0; mipmap < mipmapCount; mipmap++) {
-	    mipmaps.emplace_back (parseMipmap (file, *result, image, mipmap, budget));
+	    mipmaps.emplace_back (parseMipmap (file, *result, budget));
 	}
 
 	result->images.emplace (image, mipmaps);
@@ -134,52 +137,12 @@ static void validateRawPixelBytes (const Mipmap& mipmap, const Texture& header) 
 }
 
 MipmapSharedPtr TextureParser::parseMipmap (
-    const BinaryReader& file, const Texture& header, uint32_t imageIndex, uint32_t mipIndex, uint64_t& budget
+    const BinaryReader& file, const Texture& header, uint64_t& budget
 ) {
     auto result = std::make_shared<Mipmap> ();
 
-    if (header.containerVersion == ContainerVersion_TEXB0004 && header.freeImageFormat == FIF_UNKNOWN) {
-	uint32_t mipWidth = header.textureWidth;
-	uint32_t mipHeight = header.textureHeight;
-
-	if (imageIndex > 0 || mipIndex > 0) {
-	    mipWidth = file.nextUInt32 ();
-	    mipHeight = file.nextUInt32 ();
-	    std::ignore = file.nextUInt32 (); // 0/1-valued flag, purpose unknown
-	}
-
-	result->width = mipWidth;
-	result->height = mipHeight;
-	result->uncompressedSize = file.nextInt ();
-	result->compressedSize = file.nextInt ();
-	result->compression = (result->uncompressedSize != result->compressedSize) ? 1 : 0;
-
-	validateMipmapPayloadBounds (*result, file);
-	validateRawPixelBytes (*result, header);
-	chargeTextureBudget (*result, budget);
-
-	result->uncompressedData = std::unique_ptr<char[]> (new char[result->uncompressedSize]);
-
-	if (result->compression == 1) {
-	    result->compressedData = std::unique_ptr<char[]> (new char[result->compressedSize]);
-	    file.next (result->compressedData.get (), result->compressedSize);
-
-	    if (LZ4_decompress_safe (
-		    result->compressedData.get (), result->uncompressedData.get (), result->compressedSize,
-		    result->uncompressedSize
-		)
-		!= static_cast<int> (result->uncompressedSize)) {
-		sLog.exception ("Cannot decompress raw-GL texture mipmap data");
-	    }
-	} else {
-	    file.next (result->uncompressedData.get (), result->uncompressedSize);
-	}
-
-	return result;
-    }
-
-    // TEXB0004 has some extra data in the header that has to be handled
-    if (header.containerVersion == ContainerVersion_TEXB0004) {
+    const bool rawGL = header.containerVersion == ContainerVersion_TEXB0004 && header.freeImageFormat == FIF_UNKNOWN;
+    if (header.containerVersion == ContainerVersion_TEXB0004 && !rawGL) {
 	// some integers that we can ignore as they only seem to affect
 	// the editor
 	std::ignore = file.nextUInt32 ();
@@ -202,6 +165,9 @@ MipmapSharedPtr TextureParser::parseMipmap (
 
     result->compressedSize = file.nextInt ();
 
+    if (rawGL && result->compression > 1) {
+	sLog.exception ("Unknown raw-GL compression flag ", result->compression);
+    }
     if (result->compression == 0) {
 	// this might be better named as mipmap_bytes_size instead of compressedSize
 	// as in uncompressed files this variable actually holds the file length
@@ -362,15 +328,7 @@ void TextureParser::parseContainer (Texture& header, const BinaryReader& file) {
 	    header.freeImageFormat = FIF_MP4;
 	}
 
-	if (header.freeImageFormat == FIF_UNKNOWN) {
-	    header.rawGLMipLevels = file.nextUInt32 ();
-	    std::ignore = file.nextUInt32 ();
-	    std::ignore = file.nextUInt32 ();
-
-	    if (header.rawGLMipLevels == 0 || header.rawGLMipLevels > 16) {
-		sLog.exception ("raw-GL texture declares ", header.rawGLMipLevels, " mip levels");
-	    }
-	} else if (header.freeImageFormat != FIF_MP4) {
+	if (header.freeImageFormat != FIF_UNKNOWN && header.freeImageFormat != FIF_MP4) {
 	    header.containerVersion = ContainerVersion_TEXB0003;
 	}
     } else if (strncmp (magic, "TEXB0003", 9) == 0) {

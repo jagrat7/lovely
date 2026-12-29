@@ -23,7 +23,7 @@ public:
 	std::function<std::string (const std::string&)> metadataLoader
     );
     static MipmapSharedPtr parseMipmap (
-	const BinaryReader& file, const Texture& header, uint32_t imageIndex, uint32_t mipIndex, uint64_t& budget
+	const BinaryReader& file, const Texture& header, uint64_t& budget
     );
     static FrameSharedPtr parseFrame (const BinaryReader& file);
     static FrameSharedPtr parseFrameV1 (const BinaryReader& file);

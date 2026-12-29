@@ -428,6 +428,12 @@ void HelperClient::stopHelper () {
     this->reapShmObjects (pid);
 }
 
+void HelperClient::addScheme (SchemeEntry scheme) {
+    this->m_config.schemes.push_back (std::move (scheme));
+    this->invalidateInstanceState ();
+    this->stopHelper ();
+}
+
 InstanceId HelperClient::allocateInstance () {
     const InstanceId id = this->m_nextInstanceId++;
     this->m_instances[id] = {};
