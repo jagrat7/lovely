@@ -1,6 +1,8 @@
 #include "CFBO.h"
 #include "WallpaperEngine/Logging/Log.h"
 
+#include <algorithm>
+
 using namespace WallpaperEngine::Render;
 
 namespace {
@@ -41,6 +43,14 @@ CFBO::CFBO (
     std::string name, const TextureFormat format, const uint32_t flags, const float scale, uint32_t realWidth,
     uint32_t realHeight, uint32_t textureWidth, uint32_t textureHeight
 ) : m_scale (scale), m_name (std::move (name)), m_format (format), m_flags (flags) {
+    // a layer may be longer than the graphics card takes, which is 16384 on AMD
+    GLint longest = 0;
+    glGetIntegerv (GL_MAX_TEXTURE_SIZE, &longest);
+
+    for (uint32_t* length : { &realWidth, &realHeight, &textureWidth, &textureHeight }) {
+	*length = std::min (*length, static_cast<uint32_t> (longest));
+    }
+
     this->createGL (textureWidth, textureHeight);
 
     this->m_resolution = { textureWidth, textureHeight, realWidth, realHeight };
