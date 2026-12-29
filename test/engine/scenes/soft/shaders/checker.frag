@@ -10,6 +10,9 @@ void main() {
 	float shade = mix(0.6, 1.0, mod(cell.x + cell.y, 2.0));
 	gl_FragColor = vec4(g_Color4.rgb * shade, g_Color4.a);
 #if SOFTBLENDING
-	gl_FragColor.a *= Nearness(v_TexCoord, 0.5);
+	// each column is farther back than the one before: 0, 0.99, 0.9999 and 0.999999, where perspective puts most of a scene
+	gl_FragColor.a *= Nearness(v_TexCoord, 1.0 - pow(0.01, cell.x));
+	// and all of it where this layer really is
+	gl_FragColor.a *= Nearness(v_TexCoord, gl_FragCoord.z);
 #endif
 }

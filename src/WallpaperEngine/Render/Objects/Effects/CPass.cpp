@@ -1543,6 +1543,12 @@ void CPass::setupUniforms () {
     this->addUniform ("g_PointerPositionLast", scene.getMousePositionLast ());
     this->addUniform ("g_PointerState", scene.getPointerState ());
     this->addUniform ("g_ParallaxPosition", scene.getParallaxPosition ());
+    // How shaders turn a depth d into a distance: (d * z + w) / (d * x + y). None gets a real depth, only the white
+    // pixel ShaderUnit gives soft blending, so this isn't the camera's range but puts 1 far behind every smaller depth,
+    // whichever projection a layer is drawn with
+    constexpr glm::vec4 depthToDistance (-1.0f, 1.0f + 0x1p-20f, 0.0f, 1.0f);
+    this->addUniform ("g_DepthLinearizeParams", depthToDistance);
+    this->addUniform ("g_DepthLinearizeParamsPerspective", depthToDistance);
     this->addUniform ("g_EffectTextureProjectionMatrix", &this->m_effectTextureProjectionMatrix);
     this->addUniform ("g_EffectTextureProjectionMatrixInverse", &this->m_effectTextureProjectionMatrixInverse);
     this->addUniform ("g_TexelSize", glm::vec2 (1.0 / scene.getWidth (), 1.0 / scene.getHeight ()));
