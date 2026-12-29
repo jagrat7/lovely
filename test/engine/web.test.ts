@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -49,7 +49,9 @@ const addPage = (folder: string, color: string, project: object = {}) => {
 };
 
 /** Starts the engine without a window on a folder, waits until a frame ends in the page's color, and then does `next`. */
-const expectDrawn = async (folder: string, color: number[], next?: (engine: ChildProcess, drawn: (color: number[]) => Promise<true>) => Promise<unknown>) => {
+const expectDrawn = async (
+  folder: string, color: number[], next?: (engine: ChildProcess, drawn: (color: number[]) => Promise<true>) => Promise<unknown>, extra: NodeJS.ProcessEnv = {},
+) => {
   const at = (name: string) => join(dir, name);
   rmSync(at("frames"), { force: true });
   const output = (name: string) => openSync(at(name), "w");
@@ -57,7 +59,7 @@ const expectDrawn = async (folder: string, color: number[], next?: (engine: Chil
     ENGINE,
     ["--headless", "--window", `0x0x${WIDTH}x${HEIGHT}`, "--assets-dir", at("assets"), "--silent",
       "--no-audio-processing", "--api-socket", "--fps", "30", "--frame-stream", at("frames"), folder],
-    { env, stdio: ["ignore", output("engine.log"), output("engine.err")], ...userFor(true) },
+    { env: { ...env, ...extra }, stdio: ["ignore", output("engine.log"), output("engine.err")], ...userFor(true) },
   );
   try {
     const said = () => ["engine.err", "state/lwe/logs/cef/cef-window.log"].filter((name) => existsSync(at(name)))
@@ -85,6 +87,12 @@ test("a web wallpaper without a workshop id, outside the library", async () => {
 test("a web wallpaper without a workshop id, in the library", async () => {
   await expectDrawn(addPage(join(dir, "data/lwe/wallpapers/Clock"), "rgb(0, 0, 200)"), [0, 0, 200]);
 }, 40_000);
+
+for (const [what, DISPLAY] of [["without an X server", undefined], ["with an empty DISPLAY", ""]] as const) {
+  test(`a web wallpaper ${what}`, async () => {
+    await expectDrawn(addPage(join(dir, "alone"), "rgb(20, 120, 220)"), [20, 120, 220], undefined, { DISPLAY });
+  }, 40_000);
+}
 
 test("a copy of a library wallpaper shows its own files", async () => {
   addPage(join(dir, "data/lwe/wallpapers/42"), "rgb(200, 0, 0)", { workshopid: "42" });
@@ -141,6 +149,28 @@ test("a page on screen goes on when another one from outside the library fails t
     await moves();
     await moves();
     await moves();
+  } finally {
+    await engine.close();
+  }
+}, 60_000);
+
+test("the browser's end is in the status, and the page comes back", async () => {
+  const engine = await Engine.open(undefined, undefined, undefined, true);
+  try {
+    const helper = async (screen: 0 | 1 = 0) =>
+      ((await engine.status()).screens[SCREENS[screen]] as unknown as { web_helper: { state: string; deaths: number; last_exit: string } | null }).web_helper;
+    expect(await engine.send("show", { id: "web", screens: [SCREENS[0]] })).toMatchObject({ ok: true });
+    await until("the browser", async () => (await helper())?.state === "Connected" || undefined);
+    expect(await helper()).toEqual({ state: "Connected", deaths: 0, last_exit: "" });
+    expect(await helper(1)).toBeNull();
+
+    const { pid } = (await engine.status()) as unknown as { pid: number };
+    execFileSync("pkill", ["-KILL", "-P", `${pid}`, "lwe-web-service"]);
+    await until("its end", async () => (await helper())?.deaths === 1 || undefined);
+    expect((await helper())!.last_exit).toContain("killed by signal 9");
+    await until("another one", async () => (await helper())?.state === "Connected" || undefined);
+    expect(await engine.send("show", { id: "pixels" })).toMatchObject({ ok: true });
+    expect(await helper()).toBeNull();
   } finally {
     await engine.close();
   }

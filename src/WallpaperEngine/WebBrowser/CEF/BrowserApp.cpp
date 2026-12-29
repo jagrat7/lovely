@@ -79,6 +79,13 @@ void BrowserApp::OnContextInitialized () {
 }
 
 void BrowserApp::OnBeforeCommandLineProcessing (const CefString& process_type, CefRefPtr<CefCommandLine> command_line) {
+    // CEF draws no window, but wants an X server by default. Its headless platform doesn't, and finds the graphics
+    // card, which WebGL needs, only when it is told to look for it through EGL
+    if (const char* display = std::getenv ("DISPLAY"); display == nullptr || *display == '\0') {
+	command_line->AppendSwitchWithValue ("ozone-platform", "headless");
+	command_line->AppendSwitchWithValue ("use-angle", "gl-egl");
+    }
+
     // If Mesa was told to use software, start CEF with software compositing too.
     // Falling back while the first windowless page loads can leave it painting only transparent frames.
     const char* software = std::getenv ("LIBGL_ALWAYS_SOFTWARE");

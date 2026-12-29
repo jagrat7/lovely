@@ -10,6 +10,7 @@
 #include "WallpaperEngine/Render/MipResidency.h"
 #include "WallpaperEngine/Render/StillPicture.h"
 #include "WallpaperEngine/Render/Wallpapers/CVideo.h"
+#include "WallpaperEngine/Render/Wallpapers/CWeb.h"
 
 using namespace WallpaperEngine;
 using namespace WallpaperEngine::Application;
@@ -831,6 +832,15 @@ nlohmann::json Screens::status () const {
 	entry["load"] = screen.loaded != nullptr ? screen.loaded->id : 0;
 	entry["frames"] = screen.frames;
 	entry["video_decoding"] = nullptr;
+	entry["web_helper"] = nullptr;
+	if (screen.loaded) {
+	    if (const auto* web = dynamic_cast<const Render::Wallpapers::CWeb*> (screen.loaded->wallpaper.get ())) {
+		const auto& helper = web->getHelper ();
+		entry["web_helper"] = { { "state", helper.stateName () },
+					{ "deaths", helper.unexpectedDeaths () },
+					{ "last_exit", helper.lastExitDescription () } };
+	    }
+	}
 	if (this->m_outputs.contains (name) && screen.loaded) {
 	    const auto* video = dynamic_cast<const Render::Wallpapers::CVideo*> (screen.loaded->wallpaper.get ());
 	    if (const auto status = video ? video->decoderStatus () : std::nullopt) {
