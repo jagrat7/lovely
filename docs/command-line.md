@@ -23,7 +23,6 @@ Your desktop names the screens. `hyprctl monitors`, `swaymsg -t get_outputs` or,
 | Show all of a picture, with black around it | add `--scaling fit --padding-color "#000000"` after the wallpaper |
 | Use a different wallpaper on each screen | `linux-wallpaperengine --screen DP-1 --wallpaper 2317494988 --screen HDMI-A-1 --wallpaper 1108150151` |
 | Stretch one wallpaper across two screens | `linux-wallpaperengine --span DP-1,HDMI-A-1 --wallpaper 2317494988` |
-| Play a playlist saved in Wallpaper Engine | `linux-wallpaperengine --screen DP-1 --steamplaylist "My playlist"` |
 | Wait for commands from another program | `linux-wallpaperengine --screen DP-1 --daemon` |
 | See which settings a wallpaper has | `linux-wallpaperengine --list-properties 2317494988` |
 | Print the version alone and exit | `linux-wallpaperengine --version` |
@@ -116,9 +115,8 @@ Good to know:
 - With `--daemon`, a saved state brings back light dimming, light falloff and
   sound strength right after launch and shows the wallpaper that was on screen,
   with its own speed and color or else these flags' values. A wallpaper on the
-  command line (`--wallpaper`, alone or after `--screen` or `--span`, or
-  `--steamplaylist` after `--screen`) skips the saved state. The `config` block
-  shows the flags' values. Two engines started with different `--socket` paths
+  command line (`--wallpaper`, alone or after `--screen` or `--span`) skips the saved state.
+  The `config` block shows the flags' values. Two engines started with different `--socket` paths
   still share one saved state; give each its own `XDG_STATE_HOME`.
 - A `show` command that carries its own caps or texture choices keeps them for
   that wallpaper, whatever the flags say.
@@ -134,7 +132,7 @@ A wallpaper that looks soft is often the `--resclamp` limit; see
 
 ## Plainer flag names
 
-Every flag keeps its old spelling. Sixteen also have a plainer name. Both
+Every flag keeps its old spelling. Fifteen also have a plainer name. Both
 spellings are the same flag, so giving both for a flag that can appear only once
 is refused.
 
@@ -143,7 +141,6 @@ is refused.
 | `--screen` | `-r`, `--screen-root` |
 | `--span` | `--screen-span` |
 | `--wallpaper` | `-b`, `--bg` |
-| `--steamplaylist` | `--playlist` |
 | `--edge` | `--clamp` |
 | `--mute` | `-s`, `--silent` |
 | `--no-automute` | `--noautomute` |

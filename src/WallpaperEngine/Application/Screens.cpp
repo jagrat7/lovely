@@ -278,8 +278,7 @@ Screens::Screens (ApplicationContext& context) : m_context (context) {
 
     if (settings.render.mode == ApplicationContext::NORMAL_WINDOW
 	|| settings.render.mode == ApplicationContext::EXPLICIT_WINDOW) {
-	const bool playlist = general.defaultPlaylist.has_value () && !general.defaultPlaylist->items.empty ();
-	add ("default", { "default" }, false, playlist ? general.defaultPlaylist->items.front () : "");
+	add ("default", { "default" }, false, "");
     } else {
 	for (const auto& [name, path] : general.screenBackgrounds) {
 	    // the placeholder of a span group, added below

@@ -192,7 +192,6 @@ If the last two starts each crashed within 60 seconds, the engine starts with no
 wallpaper instead of crashing again. Until a wallpaper is shown:
 
 - the `status` answer, and `lwe status --json`, has `"restore_refused": true`
-- the `--playlist` timer waits
 - a `show` that a program marked `"automatic": true` is held
 
 A `show` without that mark, once it works, ends this.

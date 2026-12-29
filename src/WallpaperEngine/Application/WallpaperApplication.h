@@ -4,9 +4,6 @@
 #include <chrono>
 #include <expected>
 
-#include <random>
-#include <set>
-
 #include "WallpaperEngine/Application/ApplicationContext.h"
 #include "WallpaperEngine/Application/BootGuard.h"
 #include "WallpaperEngine/Application/Screens.h"
@@ -275,24 +272,7 @@ private:
      */
     void takeScreenshot (const std::filesystem::path& filename) const;
 
-    /** A --playlist rotation from Wallpaper Engine's config.json, one per screen (or the window) */
-    struct ActivePlaylist {
-	ApplicationContext::PlaylistDefinition definition;
-	std::vector<std::size_t> order;
-	std::size_t orderIndex = 0;
-	std::chrono::steady_clock::time_point nextSwitch;
-	std::chrono::steady_clock::time_point lastUpdate;
-	std::set<std::size_t> failedIndices;
-    };
-
-    void initializePlaylists ();
-    void updatePlaylists ();
-    void advancePlaylist (
-	const std::string& screen, ActivePlaylist& playlist, const std::chrono::steady_clock::time_point& now
-    );
-    bool selectNextCandidate (ActivePlaylist& playlist, std::size_t& outOrderIndex);
     bool preflightWallpaper (const std::string& path);
-    std::vector<std::size_t> buildPlaylistOrder (const ApplicationContext::PlaylistDefinition& definition);
     /** Gives a web wallpaper the helper that draws it and the id it is served under */
     void ensureBrowserForProject (Project& project);
     /** @return the id the web wallpaper in this folder is served under */
@@ -313,8 +293,6 @@ private:
 
     /** The application context that contains the current app settings */
     ApplicationContext& m_context;
-    /** The --playlist rotations running, keyed by screen ("default" for the window) */
-    std::map<std::string, ActivePlaylist> m_activePlaylists {};
 
     std::unique_ptr<WallpaperEngine::Audio::Drivers::Detectors::AudioPlayingDetector> m_audioDetector = nullptr;
     std::unique_ptr<WallpaperEngine::Audio::AudioContext> m_audioContext = nullptr;
@@ -368,13 +346,11 @@ private:
     /** filled by setupBrowser; the scheme universe CEF gets registered with */
     std::vector<WebLibraryEntry> m_webLibrary {};
     std::unique_ptr<WallpaperEngine::Media::MediaSource> m_mediaSource = nullptr;
-    std::mt19937 m_playlistRng { std::random_device {}() };
     bool m_isPaused = false;
     bool m_screenShotTaken = false;
     std::atomic<bool> m_reloadPropertiesRequested { false };
     std::atomic<uint32_t> m_pendingSignals { 0 };
     uint32_t m_nextFrameScreenshot = 0;
-    std::chrono::steady_clock::time_point m_pauseStart {};
     GLuint m_destinationFramebuffer = 0;
 };
 } // namespace WallpaperEngine::Application
