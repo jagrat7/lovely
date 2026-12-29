@@ -236,6 +236,20 @@ const FADE = { type: "fade", duration_ms: 200 };
 // still running whenever the next command comes
 const LONG = { type: "wipe", duration_ms: 60_000 };
 
+test("clearing a plain color cuts its transition and the last one gives OpenGL back", async () => {
+  await open(undefined, COUNT_PICTURES);
+  await ok("show", { color: "#1e2a3b", transition: LONG });
+  expect((await screen(ONE)).transition).toBe(true);
+  await ok("clear", { screens: [ONE] });
+  expect(await screen(ONE)).toMatchObject({ color: "", transition: false });
+  expect(await screen(TWO)).toMatchObject({ color: "#1e2a3b", transition: true });
+
+  await ok("clear");
+  expect(await screen(TWO)).toMatchObject({ color: "", transition: false });
+  await until("OpenGL to go", async () => ((await engine.status()).graphics === null && !engine.usesOpenGL()) || undefined);
+  await rests();
+});
+
 test("a transition ends by itself, and a screen paused in the middle finishes it and then stands still", async () => {
   await open();
   await ok("show", { id: "gif" });
