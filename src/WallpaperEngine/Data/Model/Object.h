@@ -124,6 +124,8 @@ struct ImageData {
     std::string alignment;
     /** The size of the image in pixels */
     glm::vec2 size;
+    /** Whether the scene gives it a size of zero, unlike one it doesn't give a size */
+    bool empty = false;
     /** Parallax depth used for parallax scrolling */
     UserSettingUniquePtr parallaxDepth;
     /** The color blending mode for this image */
