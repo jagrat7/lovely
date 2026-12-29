@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Engine, SCREENS, type ScreenName, until } from "./engine.ts";
 
 const [ONE, TWO] = SCREENS;
 let engine: Engine;
-const open = async (prepare?: (dir: string) => void) => (engine = await Engine.open(prepare));
+const open = async (...how: Parameters<typeof Engine.open>) => (engine = await Engine.open(...how));
 afterEach(() => engine.close());
 
 const ok = async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -19,6 +19,9 @@ const plays = async (name: ScreenName, frames = 10) => {
   const from = (await screen(name)).frames;
   await until(`${name} to draw`, async () => ((await screen(name)).frames >= from + frames ? true : undefined));
 };
+/** Waits until a transition is over. */
+const settles = (name: ScreenName) =>
+  until(`${name} to finish its transition`, async () => ((await screen(name)).transition ? undefined : true));
 /** Waits until a paused screen has the frame it will keep. */
 const stands = (name: ScreenName) =>
   until(`${name} to stand still`, async () => {
@@ -137,4 +140,97 @@ test("a state file from before separate screens goes to every screen", async () 
       id: "gif", ui_id: "mine", volume: 30, speed: 0.5, mouse: false, paused: true, fit: { zoom: 1.5 },
     });
   }
+});
+
+const FADE = { type: "fade", duration_ms: 200 };
+// still running whenever the next command comes
+const LONG = { type: "wipe", duration_ms: 60_000 };
+
+test("a transition ends by itself, and a screen paused in the middle finishes it and then stands still", async () => {
+  await open();
+  await ok("show", { id: "gif" });
+  await ok("show", { id: "mp4", screens: [ONE], transition: { ...FADE, duration_ms: 1000 } });
+  expect((await screen(ONE)).transition).toBe(true);
+  expect((await screen(TWO)).transition).toBe(false);
+  await ok("pause", { screens: [ONE] });
+  await settles(ONE);
+  await stands(ONE);
+  // shown on a paused screen, it comes on and stands still too
+  await ok("show", { id: "gif", screens: [ONE], transition: FADE });
+  await settles(ONE);
+  await stands(ONE);
+  await ok("resume", { screens: [ONE] });
+  await plays(ONE);
+});
+
+test("a transition survives what does not concern it, and what ends it leaves nothing behind", async () => {
+  await open((dir) => {
+    const broken = join(dir, "data/lwe/wallpapers/broken");
+    mkdirSync(broken);
+    writeFileSync(join(broken, "project.json"), '{"title":"broken","type":"scene","file":"scene.json"}');
+  });
+  const begin = async () => {
+    await ok("show", { id: "gif", transition: LONG });
+    const [one, two] = [await screen(ONE), await screen(TWO)];
+    expect([one.transition, two.transition]).toEqual([true, true]);
+    expect(one.load).toBe(two.load);
+    return one.load;
+  };
+  const load = await begin();
+  await plays(ONE);
+  expect(await engine.send("show", { id: "broken", transition: LONG })).toMatchObject({ ok: false });
+  expect(await engine.send("show", { id: "mp4", transition: { type: "spin" } })).toMatchObject({
+    ok: false, error: "args.transition.type must be one of none/fade/wipe/wave/grow",
+  });
+  await ok("set-volume", { volume: 3, screens: [ONE] });
+  await ok("set-fit", { zoom: 1.5, screens: [TWO] });
+  await ok("clear", { screens: [TWO] });
+  expect(await screen(ONE)).toMatchObject({ id: "gif", load, transition: true, volume: 3 });
+  expect(await screen(TWO)).toMatchObject({ load: 0, transition: false });
+  await plays(ONE);
+
+  await begin();
+  await engine.plug(TWO, false);
+  await until("the screen to go", async () => ((await screen(TWO)).connected ? undefined : true));
+  expect(await screen(TWO)).toMatchObject({ id: "gif", transition: false });
+  expect((await screen(ONE)).transition).toBe(true);
+  await engine.plug(TWO, true);
+  await until("the screen to return", async () => ((await screen(TWO)).connected ? true : undefined));
+  await plays(TWO);
+
+  await begin();
+  await ok("release-outputs");
+  expect(await screen(ONE)).toMatchObject({ load: 0, transition: false });
+  await ok("acquire-outputs");
+  await plays(ONE);
+  await plays(TWO);
+
+  await begin();
+  await ok("show", { id: "mp4" });
+  expect(await screen(ONE)).toMatchObject({ id: "mp4", transition: false });
+  await plays(ONE);
+});
+
+test("a restart shows the wallpaper without its transition", async () => {
+  let dir = "";
+  await open((folder) => void (dir = folder));
+  await ok("show", { id: "gif", volume: 9, transition: LONG });
+  await engine.restart();
+  expect(await screen(ONE)).toMatchObject({ id: "gif", volume: 9, transition: false });
+  const saved = readFileSync(join(dir, "state/lwe/engine/engine-state.json"), "utf8");
+  expect(saved).toContain('"volume": 9');
+  expect(saved).not.toContain("transition");
+});
+
+test("a show leaves a span group as it is and changes the screen beside it", async () => {
+  const beside = "HEADLESS-3" as ScreenName;
+  await open(undefined, {}, (library) => ["--screen-span", SCREENS.join(","), "--bg", join(library, "gif"), "--screen-root", beside]);
+  await engine.compositor("create_output");
+  await until("the third screen", async () => ((await screen(beside)).connected ? true : undefined));
+  for (const id of ["mp4", "gif"]) {
+    await ok("show", { id, transition: FADE });
+    await settles(beside);
+    await plays(beside);
+  }
+  expect(Object.keys((await engine.status()).screens)).toEqual([beside]);
 });

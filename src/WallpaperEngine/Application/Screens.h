@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -14,9 +15,12 @@
 
 #include "WallpaperEngine/Api/ShowRecord.h"
 #include "WallpaperEngine/Application/ApplicationContext.h"
+#include "WallpaperEngine/Application/Transition.h"
 #include "WallpaperEngine/Audio/Drivers/Recorders/PlaybackRecorder.h"
 #include "WallpaperEngine/Data/Model/Project.h"
+#include "WallpaperEngine/Render/Drivers/Output/Output.h"
 #include "WallpaperEngine/Render/Drivers/Output/OutputViewport.h"
+#include "WallpaperEngine/Render/TransitionPass.h"
 
 namespace WallpaperEngine::Render {
 class CWallpaper;
@@ -77,17 +81,23 @@ struct LoadedWallpaper {
     std::unique_ptr<Render::CWallpaper> wallpaper;
 };
 
-/** The picture a paused screen keeps showing. */
+/** A copy of what an output shows: what a paused screen keeps showing, and what a transition starts from. */
 class HeldFrame {
 public:
     HeldFrame (const glm::ivec4& viewport, GLuint framebuffer);
+    /** From pixels drawn on the CPU, as OutputViewport::showPixels takes them */
+    HeldFrame (const glm::ivec2& size, std::span<const uint32_t> pixels);
     ~HeldFrame ();
     HeldFrame (const HeldFrame&) = delete;
     HeldFrame& operator= (const HeldFrame&) = delete;
 
     void draw (const glm::ivec4& viewport, GLuint framebuffer) const;
 
+    [[nodiscard]] GLuint texture () const { return this->m_texture; }
+
 private:
+    explicit HeldFrame (const glm::ivec2& size);
+
     glm::ivec2 m_size;
     GLuint m_framebuffer = GL_NONE;
     GLuint m_texture = GL_NONE;
@@ -98,6 +108,31 @@ private:
  */
 class Screens {
 public:
+    /**
+     * A screen on its way from one picture to a wallpaper. The old wallpaper itself is already gone: what it last
+     * showed is all that is left of it.
+     */
+    struct Change {
+	explicit Change (const Transition& transition) : clock (transition.duration), pass (transition) { }
+
+	TransitionClock clock;
+	Render::TransitionPass pass;
+	/** By output; an output without one just shows the wallpaper */
+	std::map<std::string, HeldFrame> from;
+	/** By output, the still picture it goes to; empty when a wallpaper draws itself */
+	std::map<std::string, HeldFrame> to;
+    };
+
+    /** How the outputs are drawn that need no OpenGL; a transition needs their pictures as textures */
+    struct Stills {
+	/** Whether the CPU draws what is on this output */
+	std::function<bool (const std::string& output)> has;
+	/** The pixels of the still picture on it, or of nothing; throws when its file can't be read any more */
+	std::function<std::vector<uint32_t> (const Render::Drivers::Output::OutputViewport& output)> draw;
+    };
+
+    using Changes = std::map<std::string, std::unique_ptr<Change>>;
+
     /** One screen; a member because Xlib has a global Screen */
     struct Screen {
 	/** The outputs it covers: its own name, or every member of a span group */
@@ -112,6 +147,8 @@ public:
 	std::shared_ptr<LoadedWallpaper> loaded;
 	/** While paused, by output */
 	std::map<std::string, HeldFrame> held;
+	/** While a transition runs */
+	std::unique_ptr<Change> change;
 	/** New pictures it showed, over every wallpaper; a frame presented again does not count */
 	uint32_t frames = 0;
 	/** CWallpaper::getFramesDrawn at the last of them */
@@ -140,6 +177,13 @@ public:
      * never touched; a wallpaper one of them already shows is shared.
      */
     std::expected<void, std::string> change (const Looks& looks, bool reload, const Loader& load);
+    /** Copies what the screens of these looks show now, before anything is loaded for them */
+    [[nodiscard]] Changes prepare (
+	const Looks& looks, const Transition& transition, const Render::Drivers::Output::Output& output,
+	GLuint framebuffer
+    );
+    /** Goes from the copied pictures to what the screens show since */
+    void begin (Changes changes);
     /** Drops every wallpaper and remembers what to show; until reload, changes load nothing */
     void unload ();
     /** Loads what every screen should show again, each on its own; returns what failed */
@@ -151,6 +195,8 @@ public:
     void setSuspended (bool suspended);
     void setFrozen (bool frozen);
     [[nodiscard]] bool frozen () const { return this->m_frozen; }
+    void setStills (Stills stills) { this->m_stills = std::move (stills); }
+    [[nodiscard]] bool anyTransition () const;
     /** Which outputs are plugged in; a shared wallpaper is drawn at the pace of one of them */
     void setOutputs (std::set<std::string> outputs);
 
@@ -158,7 +204,7 @@ public:
     void tick (float renderTime);
     /** Draws an output, black when it has nothing to show */
     void draw (const Render::Drivers::Output::OutputViewport& output, bool vflip, GLuint framebuffer);
-    /** False once a paused screen's last frame is on it */
+    /** False once a paused screen's last frame is on it, which a transition finishes first */
     [[nodiscard]] bool needsFrame (const std::string& output) const;
     /** Whether drawing the output would run its scene, not only present it */
     [[nodiscard]] bool willRender (const std::string& output) const;
@@ -203,7 +249,12 @@ private:
     /** Tells every wallpaper what its screens now ask for */
     void sync ();
 
+    /** The still picture on an output as a texture, made the first time; null when it can't be drawn */
+    const HeldFrame*
+    still (std::map<std::string, HeldFrame>& frames, const Render::Drivers::Output::OutputViewport& output) const;
+
     ApplicationContext& m_context;
+    Stills m_stills;
     All m_screens;
     /** Saved screens this run was not started with, written back as they were */
     nlohmann::json m_absent = nlohmann::json::object ();

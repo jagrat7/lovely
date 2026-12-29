@@ -20,6 +20,8 @@ draws the wallpapers. You can also run it on its own.
 - **Sound.** Wallpapers can play sound and move to your music.
 - **Light on your computer.** It pauses or steps aside while a game or app is fullscreen,
   and uses about half the video memory of the original project on typical scenes.
+- **Transitions.** A new wallpaper can fade, wipe, wave or grow over the old one, whatever
+  kind the two are.
 - **Control from other programs.** Change the wallpaper and its settings while it runs.
 
 ## Install

@@ -1,7 +1,8 @@
 # Testing Lovely
 
 First [install what building needs](building.md#what-you-need). The engine tests also
-need [Bun](https://bun.sh), sway and grim.
+need [Bun](https://bun.sh), sway and grim. The one with a web page also needs Xwayland,
+and is skipped without it.
 
 ## Build and run the tests
 
@@ -22,8 +23,8 @@ LOVELY_ENGINE=../../build/dev/output/linux-wallpaperengine bun run test
 
 ## Pictures
 
-The engine tests also draw the scenes in `test/engine/scenes` and compare them to the
-approved pictures in `test/engine/pictures`. When one differs, the new picture and a
+The engine tests also draw the scenes in `test/engine/scenes`, and each kind of transition
+halfway, and compare them to the approved pictures in `test/engine/pictures`. When one differs, the new picture and a
 marked copy are saved in `test/engine/changed`.
 
 If you changed how something looks on purpose, approve the new pictures from
@@ -32,6 +33,8 @@ If you changed how something looks on purpose, approve the new pictures from
 ```
 LOVELY_APPROVE=1 LOVELY_ENGINE=../../build/dev/output/linux-wallpaperengine bun run pictures
 ```
+
+For the transitions it is `bun run frames`.
 
 ## Memory errors
 

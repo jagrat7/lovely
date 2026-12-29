@@ -6,9 +6,9 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Pointer } from "./pointer.ts";
 
-const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
+export const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
 const FILES = fileURLToPath(new URL("./files", import.meta.url));
-const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/linux-wallpaperengine", import.meta.url)));
+export const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/linux-wallpaperengine", import.meta.url)));
 
 /** The private sway's two screens, of different sizes so nothing can pass by mixing them up. */
 export const SCREENS = ["HEADLESS-1", "HEADLESS-2"] as const;
@@ -30,6 +30,8 @@ export interface ScreenStatus {
   /** Which loaded wallpaper it shows; 0 for none, equal on screens that share one, new after a rebuild */
   load: number;
   frames: number;
+  /** Whether it is still on its way from what it showed before */
+  transition: boolean;
 }
 
 /** The parts of the engine's `status` reply the tests read. */
@@ -40,6 +42,7 @@ export interface Status {
   speed: number;
   fps: number;
   manual_pause: boolean;
+  outputs: { state: "live" | "released" };
   fit: { zoom: number };
   current: { id: string };
   screens: Record<ScreenName, ScreenStatus>;
@@ -64,10 +67,76 @@ export const until = async <T>(what: string, read: () => T | undefined | Promise
   throw new Error(`timed out waiting for ${what}`);
 };
 
-const exited = (child: ChildProcess) =>
+export const exited = (child: ChildProcess) =>
   child.exitCode !== null || child.signalCode !== null
     ? Promise.resolve()
     : new Promise<void>((resolve) => child.once("exit", () => resolve()));
+
+/** Commands to an engine and their answers. */
+export class Client {
+  private nextId = 1;
+  private waiting = new Map<number, (reply: Reply) => void>();
+
+  private constructor(private readonly socket: Socket) {
+    let buffered = "";
+    socket.on("data", (chunk) => {
+      const lines = (buffered + chunk).split("\n");
+      buffered = lines.pop()!;
+      for (const line of lines) {
+        const reply = JSON.parse(line) as Reply & { id: number; status?: string };
+        if (reply.status === "accepted") continue;
+        this.waiting.get(reply.id)?.(reply);
+        this.waiting.delete(reply.id);
+      }
+    });
+    socket.on("close", () => {
+      for (const answer of this.waiting.values()) answer({ ok: false, error: "the engine closed the connection" });
+      this.waiting.clear();
+    });
+  }
+
+  /** Connects to an engine that is starting; `log` is where to look when it does not. */
+  static async open(engine: ChildProcess, runtime: string, log: string): Promise<Client> {
+    const path = join(runtime, "lwe/engine.sock");
+    const socket = await until("the engine's socket", () => {
+      if (engine.exitCode !== null) throw new Error(`the engine exited with ${engine.exitCode}: ${log}`);
+      return new Promise<Socket | undefined>((resolve) => {
+        const socket = connect(path);
+        socket.once("connect", () => resolve(socket));
+        socket.once("error", () => resolve(undefined));
+      });
+    });
+    return new Client(socket);
+  }
+
+  /** Sends one command and resolves with its final reply. */
+  send(cmd: string, args: Record<string, unknown> = {}): Promise<Reply> {
+    const id = this.nextId++;
+    return new Promise((resolve) => {
+      this.waiting.set(id, resolve);
+      this.socket.write(`${JSON.stringify({ id, cmd, args })}\n`);
+    });
+  }
+
+  close(): void {
+    this.socket.destroy();
+  }
+}
+
+/** Starts a sway no screen shows, with the `sway.conf` and `runtime` of a temporary folder, and puts it in `env` for others. */
+export const startSway = async (dir: string, env: Record<string, string>): Promise<ChildProcess> => {
+  const log = openSync(join(dir, "sway.log"), "a");
+  Object.assign(env, { WLR_BACKENDS: "headless", WLR_LIBINPUT_NO_DEVICES: "1", WLR_RENDERER: "pixman" });
+  // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
+  const sway = spawn("sway", ["--unsupported-gpu", "-c", join(dir, "sway.conf")], { env, stdio: ["ignore", log, log] });
+  try {
+    env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(env.XDG_RUNTIME_DIR!).find((f) => /^wayland-\d+$/.test(f)));
+  } catch (error) {
+    sway.kill("SIGKILL");
+    throw error;
+  }
+  return sway;
+};
 
 /** A see-through 4x4 cursor in the Xcursor format: older sways draw the cursor into what grim captures. */
 const NO_CURSOR = Uint32Array.of(
@@ -80,14 +149,14 @@ const NO_CURSOR = Uint32Array.of(
  */
 export class Engine {
   private engine?: ChildProcess;
-  private socket?: Socket;
-  private nextId = 1;
-  private waiting = new Map<number, (reply: Reply) => void>();
+  private client?: Client;
+  private readonly unplugged = new Set<ScreenName>();
 
   private constructor(
     private readonly dir: string,
     private readonly env: Record<string, string>,
     private readonly sway: ChildProcess,
+    private readonly screens: string[],
   ) {}
 
   /** Where a file of `files/`, or a broken one made in `open`, is on disk. */
@@ -95,8 +164,15 @@ export class Engine {
     return join(this.dir, "files", name);
   }
 
-  /** `prepare` can put files in the temporary folder before the engine first starts; `extra` is added to the environment. */
-  static async open(prepare: (dir: string) => void = () => {}, extra: Record<string, string> = {}): Promise<Engine> {
+  /**
+   * `prepare` can put files in the temporary folder before the engine first starts, `extra` is added to the environment,
+   * and `screens` are the flags that say what goes where, from the folder with the wallpapers.
+   */
+  static async open(
+    prepare: (dir: string) => void = () => {},
+    extra: Record<string, string> = {},
+    screens: (library: string) => string[] = () => SCREENS.flatMap((name) => ["--screen-root", name]),
+  ): Promise<Engine> {
     if (!existsSync(ENGINE)) throw new Error(`no engine at ${ENGINE}: build it, or set LOVELY_ENGINE`);
     const dir = mkdtempSync(join(tmpdir(), "lovely-"));
     const at = (name: string) => join(dir, name);
@@ -117,7 +193,6 @@ export class Engine {
     huge.writeUInt32BE(2_000_000, 20);
     writeFileSync(at("files/huge.png"), huge);
     writeFileSync(at("sway.conf"), "output HEADLESS-1 resolution 320x180\noutput HEADLESS-2 resolution 240x320\nxwayland disable\n");
-
     prepare(dir);
 
     const env: Record<string, string> = {
@@ -129,22 +204,16 @@ export class Engine {
       XDG_CACHE_HOME: at("cache"),
       XDG_DATA_HOME: at("data"),
       XDG_SESSION_TYPE: "wayland",
-      WLR_BACKENDS: "headless",
       WLR_HEADLESS_OUTPUTS: `${SCREENS.length}`,
-      WLR_LIBINPUT_NO_DEVICES: "1",
-      WLR_RENDERER: "pixman",
       LIBGL_ALWAYS_SOFTWARE: "1",
       SDL_AUDIODRIVER: "dummy",
       XCURSOR_PATH: at("cursors"),
       XCURSOR_THEME: "none",
       ...extra,
     };
-    const log = openSync(at("sway.log"), "a");
-    // sway draws on the CPU here, but would still refuse to start beside an Nvidia driver
-    const sway = spawn("sway", ["--unsupported-gpu", "-c", at("sway.conf")], { env, stdio: ["ignore", log, log] });
-    const self = new Engine(dir, env, sway);
+    const sway = await startSway(dir, env);
+    const self = new Engine(dir, env, sway, screens(at("data/lwe/wallpapers")));
     try {
-      env.WAYLAND_DISPLAY = await until("sway", () => readdirSync(at("runtime")).find((f) => /^wayland-\d+$/.test(f)));
       await self.start();
     } catch (error) {
       await self.close();
@@ -157,43 +226,16 @@ export class Engine {
     const log = openSync(join(this.dir, "engine.log"), "a");
     const engine = spawn(
       ENGINE,
-      ["--daemon", ...SCREENS.flatMap((name) => ["--screen-root", name]), "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
+      ["--daemon", ...this.screens, "--assets-dir", join(this.dir, "assets"), "--fps", "30"],
       { env: this.env, stdio: ["ignore", log, log] },
     );
     this.engine = engine;
-    const path = join(this.env.XDG_RUNTIME_DIR!, "lwe/engine.sock");
-    this.socket = await until("the engine's socket", () => {
-      if (engine.exitCode !== null) throw new Error(`the engine exited with ${engine.exitCode}: ${this.dir}/engine.log`);
-      return new Promise<Socket | undefined>((resolve) => {
-        const socket = connect(path);
-        socket.once("connect", () => resolve(socket));
-        socket.once("error", () => resolve(undefined));
-      });
-    });
-    let buffered = "";
-    this.socket.on("data", (chunk) => {
-      const lines = (buffered + chunk).split("\n");
-      buffered = lines.pop()!;
-      for (const line of lines) {
-        const reply = JSON.parse(line) as Reply & { id: number; status?: string };
-        if (reply.status === "accepted") continue;
-        this.waiting.get(reply.id)?.(reply);
-        this.waiting.delete(reply.id);
-      }
-    });
-    this.socket.on("close", () => {
-      for (const answer of this.waiting.values()) answer({ ok: false, error: "the engine closed the connection" });
-      this.waiting.clear();
-    });
+    this.client = await Client.open(engine, this.env.XDG_RUNTIME_DIR!, `${this.dir}/engine.log`);
   }
 
   /** Sends one command and resolves with its final reply. */
   send(cmd: string, args: Record<string, unknown> = {}): Promise<Reply> {
-    const id = this.nextId++;
-    return new Promise((resolve) => {
-      this.waiting.set(id, resolve);
-      this.socket!.write(`${JSON.stringify({ id, cmd, args })}\n`);
-    });
+    return this.client!.send(cmd, args);
   }
 
   async status(): Promise<Status> {
@@ -209,23 +251,67 @@ export class Engine {
     return grim.stdout;
   }
 
+  /** Takes screenshots as fast as they come until `done`, and returns every one. */
+  async watch(screen: ScreenName, done: Promise<unknown>): Promise<Buffer[]> {
+    let going = true;
+    const shots: Buffer[] = [];
+    const camera = async () => {
+      while (going) {
+        const grim = Bun.spawn(["grim", "-o", screen, "-t", "png", "-l", "0", "-"], { env: this.env, stderr: "ignore" });
+        shots.push(Buffer.from(await new Response(grim.stdout).arrayBuffer()));
+        if ((await grim.exited) !== 0) throw new Error("grim failed");
+      }
+    };
+    const cameras = [camera(), camera(), camera()];
+    try {
+      await done;
+    } finally {
+      going = false;
+      await Promise.all(cameras);
+    }
+    return shots;
+  }
+
   /** Whether the engine has loaded an OpenGL driver since it started: Mesa's, by its file name. */
   hasLoadedOpenGL(): boolean {
     return /libgallium|_dri\.so/.test(readFileSync(`/proc/${this.engine!.pid}/maps`, "utf8"));
   }
 
-  /** Plugs a screen in or out. */
-  async plug(screen: ScreenName, plugged: boolean): Promise<void> {
-    await this.configureScreen(screen, plugged ? "enable" : "disable");
+  /** Tells the private sway something, as swaymsg does. */
+  async compositor(...command: string[]): Promise<void> {
+    const swaymsg = spawn("swaymsg", ["-q", ...command], {
+      env: { ...this.env, SWAYSOCK: join(this.env.XDG_RUNTIME_DIR!, this.swaySocket()) },
+    });
+    await exited(swaymsg);
+    if (swaymsg.exitCode !== 0) throw new Error(`sway refused ${command.join(" ")}`);
+  }
+
+  /** Whether OpenGL runs in the engine now: Mesa's software driver has threads of its own while it does. */
+  usesOpenGL(): boolean {
+    const tasks = `/proc/${this.engine!.pid}/task`;
+    return readdirSync(tasks).some((task) => {
+      try {
+        return readFileSync(`${tasks}/${task}/comm`, "utf8").startsWith("llvmpipe");
+      } catch {
+        return false; // it ended just now
+      }
+    });
   }
 
   /** Runs sway's `output` command on a private screen. */
-  async configureScreen(screen: ScreenName, ...command: string[]): Promise<void> {
-    const sway = spawn("swaymsg", ["-q", "output", screen, ...command], {
-      env: { ...this.env, SWAYSOCK: join(this.env.XDG_RUNTIME_DIR!, this.swaySocket()) },
-    });
-    await exited(sway);
-    if (sway.exitCode !== 0) throw new Error(`swaymsg could not ${command.join(" ")} ${screen}`);
+  configureScreen(screen: ScreenName, ...command: string[]): Promise<void> {
+    return this.compositor("output", screen, ...command);
+  }
+
+  /** Plugs a screen in or out. */
+  async plug(screen: ScreenName, plugged: boolean): Promise<void> {
+    await this.configureScreen(screen, plugged ? "enable" : "disable");
+    if (plugged) this.unplugged.delete(screen);
+    else this.unplugged.add(screen);
+  }
+
+  plugged(screen: ScreenName): boolean {
+    return !this.unplugged.has(screen);
   }
 
   private swaySocket(): string {
@@ -241,14 +327,14 @@ export class Engine {
   async restart(whileDown: () => Promise<void> = async () => {}): Promise<Reply> {
     const reply = await this.send("quit");
     await exited(this.engine!);
-    this.socket!.destroy();
+    this.client!.close();
     await whileDown();
     await this.start();
     return reply;
   }
 
   async close(): Promise<void> {
-    this.socket?.destroy();
+    this.client?.close();
     for (const child of [this.engine, this.sway]) {
       child?.kill("SIGKILL");
       if (child) await exited(child);
