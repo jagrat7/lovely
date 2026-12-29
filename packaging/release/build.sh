@@ -7,11 +7,11 @@
 # Produces, in $OUT_DIR (default dist/):
 #   lovely-<VERSION>-linux-x86_64.tar.gz
 #   lovely-<VERSION>-linux-x86_64.tar.gz.sha256
-#   and a copy of both under the old name, linux-wallpaperengine-<VERSION>-...
 #
 # The tarball holds one directory, lovely-<VERSION>-linux-x86_64/,
 # with everything `cmake --install --component lwe` puts in place, a lib/ folder
-# of bundled libraries (see bundle.py), and every ELF stripped.
+# of bundled libraries (see bundle.py), the licenses of all of it (see licenses.py),
+# and every ELF stripped.
 #
 # Environment:
 #   BUILD_DIR      cmake build directory (default build)
@@ -78,19 +78,16 @@ for exe in lovely lwe-web-helper lwe-web-service lwe_bc7enc liblovely.so lwe-vid
 done
 
 echo "== bundle =="
-python3 -I "$here/bundle.py" "$stage/$NAME"
+python3 -I "$here/bundle.py" "$stage/$NAME" "$BUILD_DIR/bundled.json"
 
-# Old names for WallpaperX's Update button, and the archive copy below: remove after 1.5.1
-ln -s lovely "$stage/$NAME/linux-wallpaperengine"
+echo "== licenses =="
+python3 -I "$here/licenses.py" "$stage/$NAME" "$BUILD_DIR" "$BUILD_DIR/bundled.json"
 
 echo "== package =="
 mkdir -p "$OUT_DIR"
 tarball="$OUT_DIR/$NAME.tar.gz"
 tar -C "$stage" --owner=0 --group=0 --numeric-owner --sort=name -czf "$tarball" "$NAME"
 (cd "$OUT_DIR" && sha256sum "$NAME.tar.gz" > "$NAME.tar.gz.sha256")
-old="linux-wallpaperengine-${VERSION}-linux-x86_64.tar.gz"
-cp "$tarball" "$OUT_DIR/$old"
-(cd "$OUT_DIR" && sha256sum "$old" > "$old.sha256")
 
 echo "== smoke test =="
 bash "$here/smoke.sh" "$tarball"
