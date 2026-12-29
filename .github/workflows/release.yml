@@ -132,9 +132,6 @@ jobs:
         run: |
           tag="v$VERSION"
           files=("dist/$NAME.tar.gz" "dist/$NAME.tar.gz.sha256")
-          # the old name, for WallpaperX's Update button: remove after 1.5.1
-          old="linux-wallpaperengine-$VERSION-linux-x86_64"
-          files+=("dist/$old.tar.gz" "dist/$old.tar.gz.sha256")
           # never attach a build of one commit to a tag that names another
           if tagged="$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2>/dev/null)" && [ "$tagged" != "$GITHUB_SHA" ]; then
             echo "$tag points at $tagged, but this run built $GITHUB_SHA" >&2

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make an installed engine directory self-contained, so it runs from any folder.
 
-    python3 bundle.py <install-dir>
+    python3 bundle.py <install-dir> <bundled.json>
 
 <install-dir> is what `cmake --install --component lwe` produced. This:
 
@@ -12,7 +12,8 @@
 3. sets RUNPATH to $ORIGIN on each bundled library, since DT_RUNPATH only covers an
    object's own NEEDED entries and bundled libraries need each other, and makes sure
    every installed ELF that needs a bundled library looks in $ORIGIN/lib;
-4. keeps only the en-US CEF locale.
+4. keeps only the en-US CEF locale;
+5. writes to <bundled.json> which file each library came from, for licenses.py.
 
 libva is bundled into lib/va, for computers without it, and everything looks for the
 system's first: it loads the graphics driver's video decoder, which has to match it.
@@ -22,6 +23,7 @@ dispatch and drivers) and what every desktop able to run Electron already has.
 Everything else is bundled.
 """
 
+import json
 import os
 import re
 import shutil
@@ -174,6 +176,9 @@ def main():
         for f in os.listdir(locales):
             if f != "en-US.pak":
                 os.remove(os.path.join(locales, f))
+
+    with open(sys.argv[2], "w") as f:
+        json.dump(bundled, f)
 
     print(f"bundled {len(bundled)} libraries into lib/:")
     for name in sorted(bundled):

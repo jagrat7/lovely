@@ -8,9 +8,8 @@
 # - ldd on every ELF file must resolve every library;
 # - FFmpeg must use the system's libva where there is one, or no graphics card decodes a video;
 # - the engine's RUNPATH must still be $ORIGIN:$ORIGIN/lib:$ORIGIN/lib64;
+# - Lovely, the browser and every library in lib/ must have their licenses with them;
 # - `lovely --help` must list every flag the app passes.
-# The old names, for WallpaperX's Update button (remove after 1.5.1): the copy of the
-# tarball beside it must match its own .sha256, and the old program name must run.
 set -euo pipefail
 
 tarball="$(realpath "$1")"
@@ -22,13 +21,6 @@ if [ "$top" != "$expected" ]; then
     echo "the tarball must hold one top-level directory, $expected (found: $top)" >&2
     exit 1
 fi
-
-old="linux-wallpaperengine-${expected#lovely-}.tar.gz"
-if [ "$(sha256sum <"$tarball")" != "$(sha256sum <"$(dirname "$tarball")/$old")" ]; then
-    echo "$old must be a copy of $(basename "$tarball")" >&2
-    exit 1
-fi
-(cd "$(dirname "$tarball")" && sha256sum -c "$old.sha256")
 
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
@@ -61,15 +53,25 @@ for exe in lovely liblovely.so; do
     fi
 done
 
+for text in LICENSE licenses/CEF/LICENSE.txt licenses/CEF/CREDITS.html licenses/README.txt; do
+    if [ ! -s "$dir/$text" ]; then
+        echo "the tarball is missing $text" >&2
+        exit 1
+    fi
+done
+while read -r library; do
+    package="$(awk -v l="$library" '$1 == l { print $2 }' "$dir/licenses/README.txt")"
+    if [ -z "$package" ] || [ ! -s "$dir/licenses/ubuntu/$package.txt" ]; then
+        echo "$library has no license in the tarball" >&2
+        exit 1
+    fi
+done < <(find "$dir/lib" -type f -printf '%f\n')
+
 help="$("$dir/lovely" --help 2>&1)" || {
     echo "lovely --help failed:" >&2
     echo "$help" >&2
     exit 1
 }
-if [ "$(readlink "$dir/linux-wallpaperengine")" != lovely ] || ! "$dir/linux-wallpaperengine" --help >/dev/null 2>&1; then
-    echo "linux-wallpaperengine must be a link to lovely that runs" >&2
-    exit 1
-fi
 
 for flag in --screen-root --window --bg --scaling --fps --no-fullscreen-pause \
     --volume --silent --noautomute --no-audio-processing --assets-dir --disable-mouse \
@@ -81,4 +83,4 @@ for flag in --screen-root --window --bg --scaling --fps --no-fullscreen-pause \
     fi
 done
 
-echo "smoke test passed: every library resolves and --help lists every flag the app uses"
+echo "smoke test passed: every library resolves and has its license, and --help lists every flag the app uses"
