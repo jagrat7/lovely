@@ -6,9 +6,8 @@
 
 <p align="center">One program for every wallpaper on your Linux desktop.</p>
 
-Lovely shows pictures, GIFs, videos, plain colors and web pages, and plays Wallpaper
-Engine's animated scenes. It takes the place of awww and swaybg, so you don't need a
-different program for each kind.
+Lovely plays any wallpaper you have: pictures, GIFs, videos, web pages, plain colors, and
+the animated wallpapers of Wallpaper Engine.
 
 It is the part of [WallpaperX](https://github.com/jagrat7/linux-wallpaper-engine) that
 draws the wallpapers. You can also run it on its own.
