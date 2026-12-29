@@ -78,7 +78,7 @@ std::atomic<uint64_t> g_ramSlimTotal { 0 };
 
 // only a capped texture is uploaded again: it keeps one copy, the compressed one when it has it
 void slimRetainedPixels (const WallpaperEngine::Data::Assets::Texture& header, const bool capped) {
-    // video payloads are streamed by the player from the retained buffer - never slim
+    // the player has a video's only copy
     if (header.isVideoMp4 || (header.flags & WallpaperEngine::Data::Assets::TextureFlags_Video) != 0) {
 	return;
     }
@@ -384,10 +384,11 @@ void CTexture::createGL () {
 	this->setupOpenGLParameters (0);
 
 	const auto mipmap = *this->m_header->images.begin ()->second.begin ();
+	mipmap->compressedData.reset ();
 
 	this->m_player = createPlayer (
 	    this->getContext (), this->m_textureID[0],
-	    std::make_unique<MemoryStreamProtocol> (mipmap->uncompressedData.get (), mipmap->uncompressedSize),
+	    std::make_unique<MemoryStreamProtocol> (std::move (mipmap->uncompressedData), mipmap->uncompressedSize),
 	    this->m_header->textureWidth, this->m_header->textureHeight
 	);
 	// setup texture video player
