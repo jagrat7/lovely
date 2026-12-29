@@ -62,6 +62,7 @@ public:
     virtual void setPaused ();
     virtual void clearPaused ();
     virtual void setTargetCap (int64_t width, int64_t height);
+    virtual void setKnownSourceSize (int64_t width, int64_t height);
 
     virtual void render () const;
 
@@ -91,6 +92,10 @@ protected:
     mutable int64_t m_texHeight = 0;
     int64_t m_targetCapWidth = 0;
     int64_t m_targetCapHeight = 0;
+    int64_t m_knownSourceWidth = 0;
+    int64_t m_knownSourceHeight = 0;
+    mutable int64_t m_cuvidResizeWidth = 0;
+    mutable int64_t m_cuvidResizeHeight = 0;
     mutable bool m_hasPicture = false;
     mutable mpv_handle* m_handle = nullptr;
     mutable mpv_render_context* m_renderContext = nullptr;

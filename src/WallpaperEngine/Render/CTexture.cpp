@@ -412,6 +412,7 @@ void CTexture::createGL () {
 	    std::make_unique<MemoryStreamProtocol> (std::move (mipmap->uncompressedData), mipmap->uncompressedSize),
 	    initialW, initialH
 	);
+	this->m_player->setKnownSourceSize (this->m_header->width, this->m_header->height);
 	if (this->m_videoCap.x > 0 && this->m_videoCap.y > 0) {
 	    this->m_player->setTargetCap (this->m_videoCap.x, this->m_videoCap.y);
 	}

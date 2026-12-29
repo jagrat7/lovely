@@ -185,6 +185,18 @@ void GLPlayer::clearPaused () {
 void GLPlayer::setTargetCap (const int64_t width, const int64_t height) {
     this->m_targetCapWidth = std::max<int64_t> (0, width);
     this->m_targetCapHeight = std::max<int64_t> (0, height);
+    if (this->m_handle != nullptr && this->m_cuvidResizeWidth > 0
+	&& (this->m_targetCapWidth == 0 || this->m_targetCapHeight == 0
+	    || this->m_targetCapWidth > this->m_cuvidResizeWidth
+	    || this->m_targetCapHeight > this->m_cuvidResizeHeight)) {
+	this->stop ();
+	this->play ();
+    }
+}
+
+void GLPlayer::setKnownSourceSize (const int64_t width, const int64_t height) {
+    this->m_knownSourceWidth = std::max<int64_t> (0, width);
+    this->m_knownSourceHeight = std::max<int64_t> (0, height);
 }
 
 void GLPlayer::render () const {
@@ -430,11 +442,28 @@ void GLPlayer::init () {
     // such option
     mpv_set_option_string (this->m_handle, "hwdec-threads", "1");
 
+    this->m_cuvidResizeWidth = 0;
+    this->m_cuvidResizeHeight = 0;
     if (nvdec) {
 	// mpv shows NVDEC's own output pictures, so there must be one for every frame that is decoded, and allocates
 	// yet another set that it doesn't use. Without this flag FFmpeg copies each picture to that set, and NVDEC
 	// needs a single output picture.
-	mpv_set_option_string (this->m_handle, "vd-lavc-o", "hwaccel_flags=-unsafe_output");
+	std::string lavcOpts = "hwaccel_flags=-unsafe_output";
+	// mpv < 2.4 opens FFmpeg's *_cuvid decoder, whose hardware scaler shrinks decoded output surfaces in place
+	if (mpv_client_api_version () < MPV_MAKE_VERSION (2, 4) && this->m_knownSourceWidth > 0
+	    && this->m_knownSourceHeight > 0 && this->m_targetCapWidth > 0 && this->m_targetCapHeight > 0) {
+	    auto [rw, rh] = targetSize (
+		this->m_knownSourceWidth, this->m_knownSourceHeight, this->m_targetCapWidth, this->m_targetCapHeight
+	    );
+	    rw = (rw + 1) & ~int64_t { 1 };
+	    rh = (rh + 1) & ~int64_t { 1 };
+	    if (rw >= 16 && rh >= 16 && (rw < this->m_knownSourceWidth || rh < this->m_knownSourceHeight)) {
+		this->m_cuvidResizeWidth = rw;
+		this->m_cuvidResizeHeight = rh;
+		lavcOpts += std::format (",resize={}x{}", rw, rh);
+	    }
+	}
+	mpv_set_option_string (this->m_handle, "vd-lavc-o", lavcOpts.c_str ());
     }
 
     if (mpv_initialize (this->m_handle) < 0) {
@@ -538,6 +567,8 @@ void GLPlayer::stop () {
     }
 
     this->m_cudaInteropLoaded = false;
+    this->m_cuvidResizeWidth = 0;
+    this->m_cuvidResizeHeight = 0;
 }
 
 extern "C" GLPlayer* lweCreatePlayer (
