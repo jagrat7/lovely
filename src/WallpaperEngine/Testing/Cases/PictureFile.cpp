@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -90,8 +92,42 @@ std::string read (const std::filesystem::path& path) {
 }
 } // namespace
 
+TEST_CASE ("what decodes a picture is only in memory while it does, and mpv never is", "[picture]") {
+    const auto loaded = [] () -> std::string {
+	const auto maps = read ("/proc/self/maps");
+	std::string names;
+
+	for (const std::string name : { "lwe-picture", "libavcodec", "libjxl", "libdav1d", "librsvg", "libmpv" }) {
+	    names += maps.contains ("/" + name) ? name + " " : "";
+	}
+
+	return names;
+    };
+    // GLib can't let go of librsvg, nor of what that needs, and another case may have drawn an SVG
+    const auto before = loaded ();
+    CHECK_FALSE (before.contains ("lwe-picture"));
+    CHECK_FALSE (before.contains ("libavcodec"));
+    CHECK_FALSE (before.contains ("libjxl"));
+
+    for (const auto* name : { "photo.jpg", "photo.avif", "photo.jxl", "photo.svg" }) {
+	INFO (name);
+	const auto picture = open (file (name));
+	CHECK (loaded () == "lwe-picture libavcodec libjxl libdav1d librsvg ");
+
+	for (int i = 0; i < 2; i++) {
+	    picture->dropPixels ();
+	    CHECK ((picture->scalable () || loaded () == before));
+	    CHECK_FALSE (loaded ().contains ("libavcodec"));
+	    CHECK (look (*picture) == "rrggbbyy");
+	}
+
+	picture->dropPixels ();
+    }
+}
+
 TEST_CASE ("every picture type is read by its content", "[picture]") {
-    for (const auto* name : { "photo.jpg", "rotated.jpg", "photo.bmp", "photo.gif", "photo.webp" }) {
+    for (const auto* name : { "photo.jpg", "rotated.jpg", "photo.bmp", "photo.gif", "photo.webp", "photo.avif",
+			      "rotated.avif", "photo.jxl", "rotated.jxl" }) {
 	INFO (name);
 	const TemporaryFile copy (read (file (name)));
 	const auto picture = open (copy.path);
@@ -102,7 +138,7 @@ TEST_CASE ("every picture type is read by its content", "[picture]") {
     }
 
     // green is half see-through over black, blue wholly so
-    for (const auto* name : { "see-through.png", "see-through.webp" }) {
+    for (const auto* name : { "see-through.png", "see-through.webp", "see-through.avif", "see-through.jxl" }) {
 	INFO (name);
 	const auto pixels = open (file (name))->draw ({ .x = 0, .y = 0, .width = 96, .height = 64 }, 96, 64);
 	CHECK (letter (pixels[10 * 96 + 10]) == 'r');
@@ -174,7 +210,8 @@ TEST_CASE ("a file that can't be shown is refused with the reason", "[picture]")
     CHECK (broken ("") == "the file is empty");
     CHECK (broken ("just some text\n").starts_with ("it is not a JPG"));
 
-    for (const auto* name : { "photo.jpg", "large.png", "photo.webp", "moving.webp", "photo.bmp" }) {
+    for (const auto* name : { "photo.jpg", "large.png", "photo.webp", "moving.webp", "photo.bmp", "photo.avif",
+			      "tiles.avif", "see-through.avif", "photo.jxl", "photo.svg" }) {
 	INFO (name);
 	const auto content = read (file (name));
 	CHECK (broken (content.substr (0, content.size () / 2)) != "");
@@ -205,19 +242,90 @@ TEST_CASE ("a picture whose pixels were dropped reads its file again", "[picture
     CHECK_THROWS (look (*picture));
 }
 
+TEST_CASE ("an AVIF is put together from its tiles, turned and mirrored", "[picture]") {
+    const auto picture = open (file ("tiles.avif"));
+    CHECK (picture->width () == 192);
+    CHECK (picture->height () == 128);
+    CHECK (look (*picture) == "rrggbbyy");
+
+    // the last byte of its irot is how many quarter turns to the left it takes
+    auto content = read (file ("rotated.avif"));
+    const auto turn = content.find ("irot");
+    REQUIRE (turn != std::string::npos);
+    CHECK (content[turn + 4] == 3);
+
+    for (const auto& [turns, looks] :
+	 { std::pair ('\0', "ggyyrrbb"), std::pair ('\1', "yybbggrr"), std::pair ('\2', "bbrryygg") }) {
+	content[turn + 4] = turns;
+	CHECK (look (*open (TemporaryFile (content).path)) == looks);
+    }
+
+    // a sequence is a video
+    const auto moving = PictureFile::open (file ("moving.avif"));
+    REQUIRE (moving.has_value ());
+    CHECK (*moving == nullptr);
+}
+
+TEST_CASE ("an SVG is known by its first element and has its shape", "[picture]") {
+    const auto shape = [] (const std::string& content) -> std::string {
+	const auto opened = PictureFile::open (TemporaryFile (content).path);
+
+	if (!opened.has_value ()) {
+	    return opened.error ();
+	}
+
+	CHECK ((*opened)->scalable ());
+	return std::to_string (std::lround (100.0 * (*opened)->width () / (*opened)->height ()));
+    };
+    const std::string space = " xmlns=\"http://www.w3.org/2000/svg\"";
+
+    CHECK (look (*open (file ("photo.svg"))) == "rrggbbyy");
+    CHECK (shape ("<svg" + space + " width=\"1.6\" height=\"0.9\"/>") == "178");
+    CHECK (shape ("\xEF\xBB\xBF\n<svg" + space + " viewBox=\"5 5 400 100\"/>") == "400");
+    CHECK (shape ("<svg" + space + " width=\"100%\" viewBox=\"0 0 400 100\"/>") == "400");
+    CHECK (shape ("<svg" + space + "/>") == "200");
+    CHECK (shape ("<a:svg xmlns:a=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 1 1\"/>") == "100");
+    CHECK (shape ("<!--" + std::string (2000, 'x') + "<svg>--><svg" + space + " viewBox=\"0 0 1 1\"/>") == "100");
+
+    CHECK (shape ("<svg" + space + " viewBox=\"0 0 0 0\"/>") == "the picture is empty");
+    CHECK (shape ("<svg" + space + "><rect>").starts_with ("the file is broken"));
+    CHECK (shape ("<html><svg" + space + "/></html>").starts_with ("it is not a JPG"));
+    CHECK (shape ("<!-- <svg> -->").starts_with ("it is not a JPG"));
+}
+
+TEST_CASE ("sharp pixels are copied, never blended", "[picture]") {
+    const auto picture = open (file ("pixels.png"));
+    std::vector<uint32_t> pixels (60 * 50);
+    const auto draw = [&] (const WallpaperEngine::Render::WallpaperState::TextureUVs& window, const uint32_t clamp) {
+	drawStillPicture (
+	    *picture, window, clamp | TextureFlags_NoInterpolation, 0, { 1.0f, 1.0f, 1.0f, 0.0f }, pixels, 60, 50
+	);
+	return sample (pixels, 60);
+    };
+
+    // six by five pixels, on ten times as many
+    CHECK (draw ({ 0.0f, 1.0f, 0.0f, 1.0f }, TextureFlags_ClampUVs) == "rgbyrgybw.wbrw.g.wg.r.b.bw.g.w");
+    CHECK (pixels[9] == RED);
+    CHECK (pixels[10] == GREEN);
+    // one pixel to the right, and what fills the column that leaves
+    CHECK (draw ({ -1.0f / 6, 5.0f / 6, 0.0f, 1.0f }, TextureFlags_ClampUVsBorder) == ".rgbyr.ybw.w.rw.g..g.r.b.bw.g.");
+    CHECK (draw ({ -1.0f / 6, 5.0f / 6, 0.0f, 1.0f }, TextureFlags_NoFlags) == "grgbyrbybw.wwrw.g..g.r.bwbw.g.");
+}
+
 TEST_CASE ("a still picture is placed and corrected like one OpenGL draws", "[picture]") {
     const auto picture = open (file ("photo.bmp"));
     std::vector<uint32_t> pixels (80 * 20);
     const auto draw = [&] (const float left, const float right, const uint32_t clamp, const glm::vec4& cc) {
 	drawStillPicture (
-	    *picture, { .ustart = left, .uend = right, .vstart = 0.0f, .vend = 1.0f }, clamp, cc, pixels, 80, 20
+	    *picture, { .ustart = left, .uend = right, .vstart = 0.0f, .vend = 1.0f }, clamp, 0xFFFFFF, cc, pixels, 80,
+	    20
 	);
 	return sample (pixels, 80);
     };
     const glm::vec4 plain (1.0f, 1.0f, 1.0f, 0.0f);
 
     // the picture in the middle half of the screen, and what fills the rest
-    CHECK (draw (-0.5f, 1.5f, TextureFlags_ClampUVsBorder, plain) == "..rrgg....bbyy..");
+    CHECK (draw (-0.5f, 1.5f, TextureFlags_ClampUVsBorder, plain) == "wwrrggwwwwbbyyww");
     CHECK (draw (-0.5f, 1.5f, TextureFlags_ClampUVs, plain) == "rrrrggggbbbbyyyy");
     CHECK (draw (-0.5f, 1.5f, TextureFlags_NoFlags, plain) == "ggrrggrryybbyybb");
     // zoomed in on the right half
@@ -227,17 +335,4 @@ TEST_CASE ("a still picture is placed and corrected like one OpenGL draws", "[pi
     draw (0.0f, 1.0f, TextureFlags_ClampUVs, { 1.0f, 1.0f, 0.0f, 0.0f });
     CHECK ((pixels[0] & 0xFF) == (pixels[0] >> 8 & 0xFF));
     CHECK ((pixels[0] & 0xFF) == (pixels[0] >> 16 & 0xFF));
-}
-
-TEST_CASE ("FFmpeg is only in memory while a picture is decoded, and mpv never is", "[picture]") {
-    const auto loaded = [] (const std::string& library) { return read ("/proc/self/maps").contains (library); };
-    CHECK_FALSE (loaded ("libavcodec"));
-
-    const auto picture = open (file ("photo.jpg"));
-    CHECK (loaded ("libavcodec"));
-    CHECK_FALSE (loaded ("libmpv"));
-
-    picture->dropPixels ();
-    CHECK_FALSE (loaded ("libavcodec"));
-    CHECK (look (*picture) == "rrggbbyy");
 }

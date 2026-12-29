@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <map>
+#include <ranges>
+#include <string>
 #include <string_view>
 
 using namespace WallpaperEngine::Data::Parsers;
@@ -103,6 +106,278 @@ template <typename Each> void webpChunks (const Bytes bytes, size_t at, const Ea
     }
 }
 
+/** Reads numbers one after another, zeros past the end. */
+struct Reader {
+    Bytes bytes;
+    size_t at = 0;
+
+    [[nodiscard]] bool done () const { return this->at >= this->bytes.size (); }
+
+    uint64_t take (const size_t count) {
+	uint64_t value = 0;
+
+	for (size_t i = 0; i < count; i++, this->at++) {
+	    value = value << 8 | (this->done () ? 0 : this->bytes[this->at]);
+	}
+
+	return value;
+    }
+};
+
+/** Calls `each` with the type and content of every box of an MP4-like file until one doesn't fit. */
+template <typename Each> void boxes (const Bytes bytes, const Each& each) {
+    for (size_t at = 0; at + 8 <= bytes.size ();) {
+	Reader reader { bytes, at };
+	uint64_t length = reader.take (4);
+	const Bytes type = bytes.subspan (at + 4, 4);
+	reader.take (4);
+
+	if (length == 1) {
+	    length = reader.take (8);
+	} else if (length == 0) {
+	    length = bytes.size () - at;
+	}
+
+	if (length < reader.at - at || length > bytes.size () - at) {
+	    return;
+	}
+
+	each (type, bytes.subspan (reader.at, length - (reader.at - at)));
+	at += length;
+    }
+}
+
+/** An entry of an AVIF: a picture, a tile, or how tiles go together. */
+struct AvifItem {
+    struct Extent {
+	uint64_t start;
+	uint64_t length;
+    };
+
+    std::string type;
+    std::vector<Extent> extents;
+    /** whether it is in the file or in the box beside the list */
+    bool inFile = true;
+    std::vector<size_t> properties;
+    /** the entries it refers to, by the kind of reference */
+    std::map<std::string, std::vector<uint32_t>> references;
+};
+
+struct AvifMeta {
+    uint32_t primary = 0;
+    std::map<uint32_t, AvifItem> items;
+    std::vector<std::pair<std::string, Bytes>> properties;
+    Bytes data;
+};
+
+std::string text (const Bytes bytes) { return { bytes.begin (), bytes.end () }; }
+
+void readLocations (const Bytes box, AvifMeta& meta) {
+    Reader reader { box };
+    const auto version = reader.take (1);
+    reader.take (3);
+    const auto sizes = reader.take (2);
+    const size_t offsetSize = sizes >> 12, lengthSize = sizes >> 8 & 15, baseSize = sizes >> 4 & 15;
+    const size_t indexSize = version > 0 ? sizes & 15 : 0;
+
+    for (auto count = reader.take (version < 2 ? 2 : 4); count > 0 && !reader.done (); count--) {
+	auto& item = meta.items[static_cast<uint32_t> (reader.take (version < 2 ? 2 : 4))];
+	item.inFile = version == 0 || (reader.take (2) & 15) == 0;
+	reader.take (2);
+	const auto base = reader.take (baseSize);
+
+	for (auto extents = reader.take (2); extents > 0 && !reader.done (); extents--) {
+	    reader.take (indexSize);
+	    const auto start = base + reader.take (offsetSize);
+	    item.extents.push_back ({ .start = start, .length = reader.take (lengthSize) });
+
+	    // parts without a place or a length are all the same
+	    if (indexSize + offsetSize + lengthSize == 0) {
+		break;
+	    }
+	}
+    }
+}
+
+void readProperties (const Bytes box, AvifMeta& meta) {
+    boxes (box, [&meta] (const Bytes type, const Bytes content) {
+	if (matches (type, 0, "ipco")) {
+	    boxes (content, [&meta] (const Bytes name, const Bytes value) {
+		meta.properties.emplace_back (text (name), value);
+	    });
+	} else if (matches (type, 0, "ipma")) {
+	    Reader reader { content };
+	    const auto version = reader.take (1);
+	    const bool wide = (reader.take (3) & 1) != 0;
+
+	    for (auto count = reader.take (4); count > 0 && !reader.done (); count--) {
+		auto& item = meta.items[static_cast<uint32_t> (reader.take (version < 1 ? 2 : 4))];
+
+		for (auto uses = reader.take (1); uses > 0; uses--) {
+		    // the first bit says that a reader must know the property
+		    item.properties.push_back (reader.take (wide ? 2 : 1) & (wide ? 0x7FFF : 0x7F));
+		}
+	    }
+	}
+    });
+}
+
+AvifMeta readMeta (const Bytes box) {
+    AvifMeta meta;
+
+    boxes (box.subspan (std::min<size_t> (4, box.size ())), [&meta] (const Bytes type, const Bytes content) {
+	Reader reader { content };
+
+	if (matches (type, 0, "idat")) {
+	    meta.data = content;
+	} else if (matches (type, 0, "iloc")) {
+	    readLocations (content, meta);
+	} else if (matches (type, 0, "iprp")) {
+	    readProperties (content, meta);
+	} else if (matches (type, 0, "pitm")) {
+	    const auto version = reader.take (4) >> 24;
+	    meta.primary = static_cast<uint32_t> (reader.take (version == 0 ? 2 : 4));
+	} else if (matches (type, 0, "iinf")) {
+	    const auto version = reader.take (4) >> 24;
+	    reader.take (version == 0 ? 2 : 4);
+
+	    boxes (content.subspan (std::min (reader.at, content.size ())), [&meta] (const Bytes, const Bytes entry) {
+		Reader info { entry };
+		const size_t idSize = info.take (4) >> 24 < 3 ? 2 : 4;
+		const auto id = static_cast<uint32_t> (info.take (idSize));
+
+		if (entry.size () >= 4 + idSize + 6) {
+		    meta.items[id].type = text (entry.subspan (4 + idSize + 2, 4));
+		}
+	    });
+	} else if (matches (type, 0, "iref") && content.size () >= 4) {
+	    const size_t idSize = reader.take (4) >> 24 == 0 ? 2 : 4;
+
+	    boxes (content.subspan (4), [&meta, idSize] (const Bytes kind, const Bytes reference) {
+		Reader ids { reference };
+		auto& to = meta.items[static_cast<uint32_t> (ids.take (idSize))].references[text (kind)];
+
+		for (auto count = ids.take (2); count > 0 && !ids.done (); count--) {
+		    to.push_back (static_cast<uint32_t> (ids.take (idSize)));
+		}
+	    });
+	}
+    });
+    return meta;
+}
+
+/** Gives the entries of an AVIF, and no more bytes in all than the file has. */
+class AvifItems {
+public:
+    AvifItems (const Bytes file, const AvifMeta& meta) : m_file (file), m_meta (meta), m_left (file.size ()) { }
+
+    /** The property of this name, empty when the entry has none */
+    [[nodiscard]] Bytes property (const AvifItem& item, const std::string_view name) const {
+	for (const size_t index : item.properties) {
+	    if (index > 0 && index <= this->m_meta.properties.size ()
+		&& this->m_meta.properties[index - 1].first == name) {
+		return this->m_meta.properties[index - 1].second;
+	    }
+	}
+
+	return {};
+    }
+
+    /** Without tiles when any of it is missing */
+    AvifPicture picture (const AvifItem& item) {
+	const auto size = this->property (item, "ispe");
+	AvifPicture picture { .width = number (size, 4, 4, true), .height = number (size, 8, 4, true) };
+
+	if (item.type != "grid") {
+	    this->addTile (item, picture);
+	    return picture;
+	}
+
+	const auto layout = this->content (item);
+	const auto tiles = item.references.find ("dimg");
+	const size_t rows = number (layout, 2, 1, true) + 1;
+	picture.columns = number (layout, 3, 1, true) + 1;
+
+	if (layout.size () < 8 || tiles == item.references.end () || tiles->second.size () != rows * picture.columns) {
+	    return picture;
+	}
+
+	for (const uint32_t id : tiles->second) {
+	    if (const auto tile = this->m_meta.items.find (id);
+		tile == this->m_meta.items.end () || !this->addTile (tile->second, picture)) {
+		picture.tiles.clear ();
+		break;
+	    }
+	}
+
+	return picture;
+    }
+
+private:
+    bool addTile (const AvifItem& item, AvifPicture& picture) {
+	auto tile = item.type == "av01" ? this->content (item) : std::vector<uint8_t> ();
+	return !tile.empty () && (picture.tiles.push_back (std::move (tile)), true);
+    }
+
+    /** Empty when some of it is missing */
+    std::vector<uint8_t> content (const AvifItem& item) {
+	const Bytes from = item.inFile ? this->m_file : this->m_meta.data;
+	std::vector<uint8_t> content;
+
+	for (const auto& [start, length] : item.extents) {
+	    // no length means the rest
+	    const uint64_t count = length == 0 && start < from.size () ? from.size () - start : length;
+
+	    if (start > from.size () || count > from.size () - start || count > this->m_left) {
+		return {};
+	    }
+
+	    const auto part = from.subspan (start, count);
+	    content.insert (content.end (), part.begin (), part.end ());
+	    this->m_left -= count;
+	}
+
+	return content;
+    }
+
+    Bytes m_file;
+    const AvifMeta& m_meta;
+    size_t m_left;
+};
+
+/** Whether the file is XML whose first element is an svg. */
+bool isSvg (const Bytes file) {
+    std::string_view text (reinterpret_cast<const char*> (file.data ()), file.size ());
+    const auto skip = [&text] (const std::string_view start, const std::string_view end) -> bool {
+	if (!text.starts_with (start)) {
+	    return false;
+	}
+
+	const auto at = text.find (end);
+	text.remove_prefix (at == std::string_view::npos ? text.size () : at + end.size ());
+	return true;
+    };
+
+    skip ("\xEF\xBB\xBF", "\xBF");
+
+    do {
+	text.remove_prefix (std::min (text.find_first_not_of (" \t\r\n"), text.size ()));
+
+	// the entities of a doctype have a > of their own
+	if (text.starts_with ("<!DOCTYPE") && text.substr (0, text.find ('>')).contains ('[')) {
+	    skip ("<", "]");
+	    text.remove_prefix (std::min (text.find_first_not_of (" \t\r\n>"), text.size ()));
+	}
+    } while (skip ("<?", "?>") || skip ("<!--", "-->") || skip ("<!DOCTYPE", ">"));
+
+    if (!text.starts_with ('<')) {
+	return false;
+    }
+
+    const auto name = text.substr (1, std::min (text.find_first_of (" \t\r\n/>"), text.size ()) - 1);
+    return name.substr (name.find (':') + 1) == "svg";
+}
+
 void append (std::vector<uint8_t>& out, const std::string_view text) {
     out.insert (out.end (), text.begin (), text.end ());
 }
@@ -136,7 +411,22 @@ std::optional<PictureType> PictureParser::pictureType (const Bytes file) {
 	return PictureType::Bmp;
     }
 
-    return std::nullopt;
+    if (matches (file, 0, "\xFF\x0A") || matches (file, 0, { "\0\0\0\x0CJXL \r\n\x87\n", 12 })) {
+	return PictureType::JpegXl;
+    }
+
+    // the brands a file can be read as; one that is first of all a sequence plays as a video
+    if (matches (file, 4, "ftyp") && !matches (file, 8, "avis")) {
+	const size_t end = std::min<size_t> (number (file, 0, 4, true), file.size ());
+
+	for (size_t at = 8; at + 4 <= end; at += 4) {
+	    if (matches (file, at, "avif")) {
+		return PictureType::Avif;
+	    }
+	}
+    }
+
+    return isSvg (file) ? std::optional (PictureType::Svg) : std::nullopt;
 }
 
 PictureHeader PictureParser::pictureHeader (const Bytes file, const PictureType type) {
@@ -171,6 +461,10 @@ PictureHeader PictureParser::pictureHeader (const Bytes file, const PictureType 
 		});
 		return header;
 	    }
+	case PictureType::Avif:
+	case PictureType::JpegXl:
+	case PictureType::Svg:
+	    break;
     }
 
     return {};
@@ -211,4 +505,44 @@ std::vector<uint8_t> PictureParser::webpFrameFile (const WebPFrame& frame) {
     append (file, frame.height - 1, 3);
     file.insert (file.end (), frame.data.begin (), frame.data.end ());
     return file;
+}
+
+Avif PictureParser::readAvif (const Bytes file) {
+    Avif avif;
+
+    boxes (file, [&] (const Bytes type, const Bytes content) {
+	if (!matches (type, 0, "meta") || !avif.color.tiles.empty ()) {
+	    return;
+	}
+
+	const auto meta = readMeta (content);
+	const auto primary = meta.items.find (meta.primary);
+
+	if (primary == meta.items.end ()) {
+	    return;
+	}
+
+	AvifItems items (file, meta);
+	avif.color = items.picture (primary->second);
+
+	for (const auto& item : meta.items | std::views::values) {
+	    const auto of = item.references.find ("auxl");
+
+	    // also written as urn:mpeg:hevc:2015:auxid:1
+	    if (of != item.references.end () && std::ranges::contains (of->second, meta.primary)) {
+		const auto use = text (items.property (item, "auxC"));
+
+		if (use.contains (":alpha") || use.contains (":auxid:1")) {
+		    avif.alpha = items.picture (item);
+		}
+	    }
+	}
+
+	// a quarter turn to the left as often as irot says, then a mirror by imir: top to bottom, or left to right
+	constexpr int ORIENTATIONS[3][4] = { { 1, 8, 3, 6 }, { 4, 5, 2, 7 }, { 2, 7, 4, 5 } };
+	const auto mirror = items.property (primary->second, "imir");
+	avif.orientation = ORIENTATIONS[mirror.empty () ? 0 : 1 + (mirror[0] & 1)]
+				       [number (items.property (primary->second, "irot"), 0, 1, true) & 3];
+    });
+    return avif;
 }

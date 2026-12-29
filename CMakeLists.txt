@@ -864,7 +864,7 @@ add_executable(linux-wallpaperengine
 
 target_link_libraries (linux-wallpaperengine PUBLIC linux-wallpaperengine-lib)
 
-# what needs mpv or FFmpeg, opened by PlaybackLibraries.cpp when a wallpaper needs it
+# what needs mpv, FFmpeg or librsvg, opened by PlaybackLibraries.cpp when a wallpaper needs it
 add_library(lwe-video MODULE
     src/WallpaperEngine/VideoPlayback/MPV/GLPlayer.cpp
     src/WallpaperEngine/VideoPlayback/MPV/MemoryStreamProtocol.cpp)
@@ -873,7 +873,8 @@ add_library(lwe-sound MODULE
     src/WallpaperEngine/Audio/AudioStream.cpp)
 target_link_libraries(lwe-sound PRIVATE linux-wallpaperengine-lib ${FFMPEG_LIBRARIES})
 add_library(lwe-picture MODULE
-    src/WallpaperEngine/Data/Assets/PictureDecoder.cpp)
+    src/WallpaperEngine/Data/Assets/PictureDecoder.cpp
+    src/WallpaperEngine/Data/Assets/SvgPicture.cpp)
 target_link_libraries(lwe-picture PRIVATE linux-wallpaperengine-lib ${FFMPEG_LIBRARIES})
 # symbols marked unique would keep it loaded after its last picture
 target_compile_options(lwe-picture PRIVATE -fno-gnu-unique)

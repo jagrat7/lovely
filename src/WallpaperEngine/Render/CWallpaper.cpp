@@ -129,10 +129,22 @@ void CWallpaper::setupShaders () {
 		    "uniform sampler2D g_Texture0;\n"
 		    "uniform vec4 g_CC;\n" // x=brightness y=contrast z=saturation w=hue(radians)
 		    "uniform float g_SrgbOut;\n"
+		    "uniform bool g_Border;\n"
+		    "uniform bool g_Nearest;\n"
+		    "uniform vec3 g_Padding;\n"
 		    "in vec2 v_TexCoord;\n"
 		    "out vec4 out_FragColor;\n"
 		    "void main () {\n"
-		    "vec4 src = texture (g_Texture0, v_TexCoord);\n"
+		    "vec2 uv = v_TexCoord;\n"
+		    // the smooth filter would mix the border into the edge of the wallpaper
+		    "vec2 size = vec2 (textureSize (g_Texture0, 0));\n"
+		    "if (g_Border) { uv = clamp (uv, 0.5 / size, 1.0 - 0.5 / size); }\n"
+		    // the middle of a pixel is blended with nothing; nearestAxis in StillPicture.cpp
+		    // picks the same pixel
+		    "if (g_Nearest) { uv = (floor (uv * size + 1.0 / 512.0) + 0.5) / size; }\n"
+		    "vec4 src = g_Nearest ? textureLod (g_Texture0, uv, 0.0) : texture (g_Texture0, uv);\n"
+		    "if (g_Border && (any (lessThan (v_TexCoord, vec2 (0.0)))\n"
+		    "    || any (greaterThan (v_TexCoord, vec2 (1.0))))) { src = vec4 (g_Padding, 1.0); }\n"
 		    "vec3 c = src.rgb;\n"
 		    "c *= g_CC.x;\n" // brightness
 		    "c = (c - 0.5) * g_CC.y + 0.5;\n" // contrast around mid-grey
@@ -213,6 +225,9 @@ void CWallpaper::setupShaders () {
     this->a_TexCoord = glGetAttribLocation (this->m_shader, "a_TexCoord");
     this->g_CC = glGetUniformLocation (this->m_shader, "g_CC");
     this->g_SrgbOut = glGetUniformLocation (this->m_shader, "g_SrgbOut");
+    this->g_Border = glGetUniformLocation (this->m_shader, "g_Border");
+    this->g_Nearest = glGetUniformLocation (this->m_shader, "g_Nearest");
+    this->g_Padding = glGetUniformLocation (this->m_shader, "g_Padding");
 }
 
 void CWallpaper::setDestinationFramebuffer (GLuint framebuffer) { this->m_destFramebuffer = framebuffer; }
@@ -346,6 +361,12 @@ void CWallpaper::render (
 	    = (getenv ("LWE_SRGBALBEDO") != nullptr || getenv ("LWE_SRGBALL") != nullptr) ? 1.0f : 0.0f;
 	glUniform1f (this->g_SrgbOut, srgbOut);
     }
+    glUniform1i (this->g_Border, (this->m_state.getClampingMode () & TextureFlags_ClampUVsBorder) != 0);
+    glUniform1i (this->g_Nearest, (this->m_state.getClampingMode () & TextureFlags_NoInterpolation) != 0);
+    glUniform3f (
+	this->g_Padding, static_cast<float> (this->m_padding >> 16 & 0xFF) / 255.0f,
+	static_cast<float> (this->m_padding >> 8 & 0xFF) / 255.0f, static_cast<float> (this->m_padding & 0xFF) / 255.0f
+    );
     // write the framebuffer as is to the screen
     glBindBuffer (GL_ARRAY_BUFFER, this->m_texCoordBuffer);
     glDrawArrays (GL_TRIANGLES, 0, 6);
@@ -392,12 +413,15 @@ void CWallpaper::setAudioVolume (int volume) { this->m_audioVolume = volume; }
 
 void CWallpaper::setColorCorrection (const glm::vec4& cc) { this->m_colorCorrection = cc; }
 
+void CWallpaper::setPadding (const uint32_t color) { this->m_padding = color; }
+
 void CWallpaper::setupFramebuffers () {
     const glm::vec2 capped
 	= this->clampToCap ({ static_cast<float> (this->getWidth ()), static_cast<float> (this->getHeight ()) });
     const auto width = static_cast<uint32_t> (capped.x);
     const auto height = static_cast<uint32_t> (capped.y);
-    const uint32_t clamp = this->m_state.getClampingMode ();
+    // a sharp filter is for the screen; a scene's own effects read this texture too
+    const uint32_t clamp = this->m_state.getClampingMode () & ~TextureFlags_NoInterpolation;
 
     // create framebuffer for the scene
     this->m_sceneFBO

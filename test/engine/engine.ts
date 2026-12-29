@@ -26,6 +26,11 @@ export interface ScreenStatus {
   mouse: boolean;
   audio_processing: boolean;
   fit: { zoom: number; pan_x: number; pan_y: number };
+  /** The plain color it shows, "" for none */
+  color: string;
+  padding_color: string;
+  clamp: string;
+  filter: string;
   connected: boolean;
   /** Which loaded wallpaper it shows; 0 for none, equal on screens that share one, new after a rebuild */
   load: number;
@@ -189,7 +194,7 @@ export class Engine {
     cpSync(LIBRARY, at("data/lwe/wallpapers"), { recursive: true });
     for (const name of ["default", "left_ptr"]) writeFileSync(at(`cursors/none/cursors/${name}`), NO_CURSOR);
     cpSync(FILES, at("files"), { recursive: true });
-    for (const name of ["large.png", "photo.webp", "video.jpg"]) {
+    for (const name of ["large.png", "photo.webp", "video.jpg", "photo.avif", "photo.jxl", "photo.svg"]) {
       cpSync(join(FILES, name), at(`files/broken-${name}`));
       truncateSync(at(`files/broken-${name}`), 100);
     }
@@ -282,7 +287,12 @@ export class Engine {
 
   /** Whether the engine has loaded an OpenGL driver since it started: Mesa's, by its file name. */
   hasLoadedOpenGL(): boolean {
-    return /libgallium|_dri\.so/.test(readFileSync(`/proc/${this.engine!.pid}/maps`, "utf8"));
+    return this.hasLoaded("libgallium") || this.hasLoaded("_dri.so");
+  }
+
+  /** Whether the engine holds a library now, by a part of its file name. */
+  hasLoaded(library: string): boolean {
+    return readFileSync(`/proc/${this.engine!.pid}/maps`, "utf8").includes(library);
   }
 
   /** Tells the private sway something, as swaymsg does. */

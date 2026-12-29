@@ -32,16 +32,20 @@ namespace WallpaperEngine::Application {
 struct Look {
     /** The settings a wallpaper is built with; changing one means building it again */
     struct Build {
-	/** The wallpaper's folder, or a picture or video file; empty shows nothing */
+	/** The wallpaper's folder, or a picture or video file; empty shows `color` */
 	std::filesystem::path path;
 	Render::WallpaperState::TextureUVsScaling scaling = Render::WallpaperState::TextureUVsScaling::DefaultUVs;
 	TextureFlags clamp = TextureFlags_ClampUVs;
+	/** Keeps the pixels of the wallpaper sharp on a larger screen instead of blending them */
+	bool nearest = false;
 	std::map<std::string, std::string> properties;
 	decltype (ApplicationContext::settings.render.quality) quality;
 	std::vector<int> skipEffects;
 	bool particles = true;
 
 	bool operator== (const Build& other) const;
+	/** The clamp and the filter in one value */
+	[[nodiscard]] uint32_t textureFlags () const;
     } build;
 
     /** The settings a wallpaper reads while it runs, so screens can only share one that agree on them */
@@ -59,13 +63,22 @@ struct Look {
     int volume = 15;
     glm::vec4 cc = { 1.0f, 1.0f, 1.0f, 0.0f };
     Api::Fit fit;
+    /** Fills what the wallpaper leaves empty where the clamp is a border */
+    Api::Color padding = 0;
+    /** A plain color in place of a wallpaper; without one the screen is black */
+    std::optional<Api::Color> color;
 
     /** The show as the client sent it; no id when the wallpaper came from the command line or a playlist */
     Api::ShowRecord show;
 
     void setSpeed (float speed);
     void setColorCorrection (const glm::vec4& cc);
-    /** The settings of this show on a screen that looks like this one; what the args leave out is as launched */
+    /** What fills a screen without a wallpaper, as 0xFFRRGGBB */
+    [[nodiscard]] uint32_t emptyPixel () const;
+    /**
+     * The settings of this show on a screen that looks like this one; what the args leave out is as launched.
+     * `path` is empty for a plain color, which the args name.
+     */
     [[nodiscard]] Look shown (const Look& launch, const std::filesystem::path& path, const nlohmann::json& args) const;
 };
 

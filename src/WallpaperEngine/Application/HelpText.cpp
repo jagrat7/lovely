@@ -19,9 +19,10 @@ const char* engineHelpText () {
                                         apply to the group, and a screen can belong to only one
                                         group.
   --wallpaper, -b, --bg <id or path>    The wallpaper for the screen or span group named just before
-                                        it: an id, a wallpaper's folder, or a picture or video file.
-                                        Every --wallpaper also becomes the default wallpaper for
-                                        screens and windows that have none.
+                                        it: an id, a wallpaper's folder, a picture or video file, or
+                                        a plain color such as "#1e2a3b". Every --wallpaper also
+                                        becomes the default wallpaper for screens and windows that
+                                        have none.
   --steamplaylist, --playlist <name>    Plays a playlist saved in Wallpaper Engine's own
                                         config.json: after --screen it rotates on that screen, and
                                         with no screen before it, it rotates only in window mode (on
@@ -34,6 +35,14 @@ const char* engineHelpText () {
                                         inherited the same way as --scaling. Default extend. Takes
                                         extend | blank | tile; the old values clamp | border |
                                         repeat still work.
+  --filter <linear|nearest>             How a wallpaper smaller than the screen is enlarged: linear
+                                        blends its pixels, nearest keeps them sharp, for pixel art.
+                                        Placed and inherited the same way as --scaling. Default
+                                        linear.
+  --padding-color <"#rrggbb">           The color of what the wallpaper leaves empty on the screen,
+                                        as with --scaling fit; placed and inherited the same way as
+                                        --scaling. Sets --edge blank, the only one that leaves
+                                        anything empty. Default black.
   --layer <background|bottom|top|overlay>
                                         Wayland only: which desktop layer the wallpaper sits on; on
                                         niri, background together with its place-within-backdrop

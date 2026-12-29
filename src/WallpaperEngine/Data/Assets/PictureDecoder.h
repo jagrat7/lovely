@@ -4,7 +4,7 @@
 
 namespace WallpaperEngine::Data::Assets {
 /**
- * The part of PictureFile that needs FFmpeg. It lives in lwe-picture.so, which is loaded while a
+ * The part of PictureFile that needs FFmpeg, or librsvg. It lives in lwe-picture.so, which is loaded while a
  * decoder exists and unloaded with the last one, so a still picture on screen holds none of it
  */
 class PictureDecoder {
@@ -24,6 +24,7 @@ public:
     int width = 0;
     int height = 0;
     bool animated = false;
+    bool scalable = false;
 };
 
 /** Loads lwe-picture.so if no other decoder has */

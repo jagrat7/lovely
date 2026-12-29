@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <string>
 
 namespace WallpaperEngine::Api {
@@ -15,6 +17,13 @@ struct ShowRecord {
     std::string uiId;
     nlohmann::json args = nlohmann::json::object ();
 };
+
+/** 0xRRGGBB */
+using Color = uint32_t;
+
+/** The color written as #rrggbb, none for any other text */
+std::optional<Color> colorFromHex (const std::string& text);
+std::string colorToHex (Color color);
 
 /** The wallpaper layer of the fit window, from the show's fit arg or set-fit. */
 struct Fit {

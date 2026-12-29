@@ -68,7 +68,8 @@ just changes, and a restart never plays one again. `transition` under each scree
 | `cmd` | `args` | What it does |
 |---|---|---|
 | `status` | none | Everything the engine is doing, including its `version` and settings |
-| `show` | `id`, and optional settings for that wallpaper | Changes the wallpaper |
+| `show` | `id`, `path` or `color`, and optional settings for that wallpaper | Changes the wallpaper |
+| `clear` | none | Takes the wallpaper away, which leaves the screen black |
 | `pause`, `resume` | none | Freezes the wallpaper, and starts it again |
 | `set-volume` | `volume`, 0 to 128 | Sets the sound volume |
 | `set-fps` | `fps`, 1 to 480 | Sets how many frames are drawn each second |
@@ -78,9 +79,20 @@ just changes, and a restart never plays one again. `transition` under each scree
 | `release-outputs`, `acquire-outputs` | none | Takes the wallpaper off the screens, and puts it back (Wayland desktop only) |
 | `quit` | none | Stops the engine |
 
-`show` takes a wallpaper's id, never a path. The engine looks in
-`$XDG_DATA_HOME/lwe/wallpapers`, then `~/.local/share/lwe/wallpapers`, then your Steam
-Workshop folders.
+`show` finds a wallpaper by its id in `$XDG_DATA_HOME/lwe/wallpapers`, then
+`~/.local/share/lwe/wallpapers`, then your Steam Workshop folders. It can also show a file
+or a plain color:
+
+```
+{"id":4,"cmd":"show","args":{"path":"/home/me/photo.avif","scaling":"fit","padding_color":"#1e2a3b"}}
+{"id":5,"cmd":"show","args":{"path":"/home/me/pixel-art.png","filter":"nearest"}}
+{"id":6,"cmd":"show","args":{"color":"#1e2a3b","screens":["DP-1"]}}
+```
+
+- `path` is the full path of a JPG, PNG, BMP, GIF, WebP, AVIF, JPEG XL, SVG or video file.
+- `padding_color` fills what the wallpaper leaves empty, for any type of wallpaper.
+- `filter` is `linear`, or `nearest` to keep the pixels of pixel art sharp.
+- `screens` picks the screens; the others keep their wallpaper.
 
 All 24 commands, with every argument and limit, are in the
 [fork map, chapter 8](FORK-MAP.md#3-command-api-verb--argument-vocabulary-srcwallpaperengineapicommanddispatchercpp---fork-only-file);
