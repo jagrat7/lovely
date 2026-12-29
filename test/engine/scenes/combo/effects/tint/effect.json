@@ -1,0 +1,8 @@
+{
+  "name": "tint",
+  "passes": [
+    {
+      "material": "materials/tint.json"
+    }
+  ]
+}

@@ -267,6 +267,90 @@ void preferOwnFunctions (std::string& source) {
 	}
     }
 }
+
+struct RecoveredCombo {
+    std::string name;
+    int value;
+};
+
+std::optional<std::string_view> topLevelField (const std::string_view text, const std::string_view key) {
+    int depth = 0;
+    for (size_t i = 0; i < text.size (); i++) {
+	if (text[i] == '{') {
+	    depth++;
+	    continue;
+	}
+	if (text[i] == '}') {
+	    depth--;
+	    continue;
+	}
+	if (depth != 1 || text[i] != '"') {
+	    continue;
+	}
+	size_t before = i;
+	while (before > 0 && isSpace (text[before - 1])) {
+	    before--;
+	}
+	if (before == 0 || (text[before - 1] != '{' && text[before - 1] != ',')) {
+	    continue;
+	}
+	if (i + key.size () + 1 >= text.size () || text.compare (i + 1, key.size (), key) != 0
+	    || text[i + 1 + key.size ()] != '"') {
+	    continue;
+	}
+	size_t at = i + key.size () + 2;
+	while (at < text.size () && isSpace (text[at])) {
+	    at++;
+	}
+	if (at < text.size () && text[at] == ':') {
+	    at++;
+	    while (at < text.size () && isSpace (text[at])) {
+		at++;
+	    }
+	    return text.substr (at);
+	}
+    }
+    return std::nullopt;
+}
+
+std::optional<RecoveredCombo> recoverCombo (const std::string_view content, const int defaultValue) {
+    const auto nameField = topLevelField (content, "combo");
+    if (!nameField.has_value () || nameField->empty () || (*nameField)[0] != '"') {
+	return std::nullopt;
+    }
+    const size_t end = nameField->find ('"', 1);
+    if (end == std::string_view::npos || end == 1) {
+	return std::nullopt;
+    }
+    const std::string_view name = nameField->substr (1, end - 1);
+    if (std::isdigit (static_cast<unsigned char> (name[0])) != 0 || !std::ranges::all_of (name, isNameChar)) {
+	return std::nullopt;
+    }
+
+    int value = defaultValue;
+    if (const auto defField = topLevelField (content, "default"); defField.has_value () && !defField->empty ()) {
+	std::string_view number = *defField;
+	if (number[0] == '"') {
+	    const size_t close = number.find ('"', 1);
+	    number = close == std::string_view::npos ? std::string_view {} : number.substr (1, close - 1);
+	}
+	try {
+	    size_t consumed = 0;
+	    const double parsed = std::stod (std::string (number), &consumed);
+	    if (consumed > 0 && std::isfinite (parsed)) {
+		const bool closed = consumed == number.size () || isSpace (number[consumed]) || number[consumed] == ','
+		    || number[consumed] == '}';
+		if (closed) {
+		    value = static_cast<int> (std::round (parsed));
+		}
+	    }
+	} catch (const std::exception&) {
+	    value = defaultValue;
+	}
+    }
+
+    return RecoveredCombo { .name = std::string (name), .value = value };
+}
 } // namespace
 
 ShaderUnit::ShaderUnit (
@@ -1134,49 +1218,51 @@ void ShaderUnit::forgetCompatibilityRewrites () { s_compatibilityRewrites.clear 
 
 void ShaderUnit::parseComboConfiguration (const std::string& content, const int defaultValue) {
     // TODO: SUPPORT REQUIRES SO WE PROPERLY FOLLOW THE REQUIRED CHAIN
+    std::string combo;
+    int value = defaultValue;
     JSON data;
+    bool parsed = false;
     try {
 	data = WallpaperEngine::Data::JSON::parseLenient (content);
+	parsed = true;
     } catch (const std::exception& e) {
 	sLog.error ("Cannot parse combo metadata in shader ", this->m_file, ": ", e.what ());
-	return;
+	const auto recovered = recoverCombo (content, defaultValue);
+	if (!recovered.has_value ()) {
+	    return;
+	}
+	combo = recovered->name;
+	value = recovered->value;
     }
-    const auto combo = data.require<std::string> ("combo", "cannot parse combo information");
-    // ignore type as it seems to be used only on the editor
-    // const auto type = data.find ("type");
-    const auto defvalue = data.find ("default");
 
-    // check the combos
-    const auto entry = this->m_combos.find (combo);
-    const auto entryOverride = this->m_overrideCombos.find (combo);
-
-    // add the combo to the found list
-    this->m_usedCombos.emplace (combo, true);
-
-    // if the combo was not found in the predefined values this means that the default value in the JSON data can be
-    // used so only define the ones that are not already defined
-    if (entry == this->m_combos.end () && entryOverride == this->m_overrideCombos.end ()) {
-	// if no combo is defined just load the default settings
+    if (parsed) {
+	combo = data.require<std::string> ("combo", "cannot parse combo information");
+	const auto defvalue = data.find ("default");
 	if (defvalue == data.end ()) {
 	    // TODO: PROPERLY SUPPORT EMPTY COMBOS
-	    this->m_discoveredCombos.emplace (combo, defaultValue);
+	    value = defaultValue;
 	} else if (defvalue->is_number_float ()) {
-	    this->m_discoveredCombos.emplace (combo, static_cast<int> (std::round (defvalue->get<float> ())));
+	    value = static_cast<int> (std::round (defvalue->get<float> ()));
 	} else if (defvalue->is_number_integer ()) {
-	    this->m_discoveredCombos.emplace (combo, defvalue->get<int> ());
+	    value = defvalue->get<int> ();
 	} else if (defvalue->is_string ()) {
 	    try {
-		this->m_discoveredCombos.emplace (combo, std::stoi (defvalue->get<std::string> ()));
+		value = std::stoi (defvalue->get<std::string> ());
 	    } catch (const std::exception&) {
 		sLog.error (
 		    "Cannot parse string combo default for ", combo, " in shader ", this->m_file, " - using ",
 		    defaultValue
 		);
-		this->m_discoveredCombos.emplace (combo, defaultValue);
 	    }
 	} else {
 	    sLog.exception ("cannot parse combo information ", combo, ". unknown type for ", defvalue->dump ());
 	}
+    }
+
+    this->m_usedCombos.emplace (combo, true);
+
+    if (!this->m_combos.contains (combo) && !this->m_overrideCombos.contains (combo)) {
+	this->m_discoveredCombos.emplace (combo, value);
     }
 }
 

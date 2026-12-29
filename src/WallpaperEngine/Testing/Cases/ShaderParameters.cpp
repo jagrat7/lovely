@@ -584,3 +584,61 @@ TEST_CASE ("a number may start with a zero in an annotation", "[shaders]") {
     REQUIRE (shader.shader.findParameter ("say \"001\" 002").fragment != nullptr);
     CHECK (shader.shader.findParameter ("say \"001\" 002").fragment->getFloat () == 0.5f);
 }
+
+TEST_CASE ("malformed combo notes still recover their combo name and default", "[shaders]") {
+    const ShaderFolder folder;
+    folder.write (
+	"brokencombo.vert",
+	"// [COMBO] {\"material\":\"Missing end quote,\"combo\":\"RELATIVE_MASK\",\"type\":\"options\",\"default\":1,\"require\":{\"BASE\":1}}\n"
+	"// [COMBO] {\"material\":\"Nested decoy,\"options\":{\"default\":9,\"combo\":\"WRONG\"},\"combo\":\"NESTED_SAFE\",\"default\":\"2\"}\n"
+	"// [COMBO] {\"material\":\"No default,\"combo\":\"NO_DEFAULT\"}\n"
+	"// [COMBO] {\"material\":\"Unquoted key\",\"combo\":\"OVERRIDDEN\",\"default\":3,\"options\":{Bad\":0}}\n"
+	"// [COMBO] {\"material\":\"No combo key,\"default\":4}\n"
+	"attribute vec3 a_Position;\n"
+	"void main() {\n"
+	"\tgl_Position = vec4(a_Position, 1.0);\n"
+	"}\n"
+    );
+    folder.write (
+	"brokencombo.frag",
+	"// [COMBO] {\"material\":\"Mode\",\"combo\":\"TONE_MODE\",\"type\":\"options\",\"default\":2,\"options\":{Flat\":0,\"Warm\":2}}\n"
+	"uniform float u_RelativeOn;\n"
+	"uniform float u_ToneWarm;\n"
+	"uniform float u_NestedTwo;\n"
+	"uniform float u_NoDefaultZero;\n"
+	"uniform float u_OverriddenZero;\n"
+	"void main() {\n"
+	"\tfloat sum = 0.0;\n"
+	"#if RELATIVE_MASK == 1\n"
+	"\tsum += u_RelativeOn;\n"
+	"#endif\n"
+	"#if TONE_MODE == 2\n"
+	"\tsum += u_ToneWarm;\n"
+	"#endif\n"
+	"#if NESTED_SAFE == 2\n"
+	"\tsum += u_NestedTwo;\n"
+	"#endif\n"
+	"#if defined(NO_DEFAULT) && NO_DEFAULT == 0\n"
+	"\tsum += u_NoDefaultZero;\n"
+	"#endif\n"
+	"#if OVERRIDDEN == 0\n"
+	"\tsum += u_OverriddenZero;\n"
+	"#endif\n"
+	"\tgl_FragColor = vec4(sum);\n"
+	"}\n"
+    );
+    const auto locator = folder.locator ();
+    const Compiled shader (locator, "brokencombo", { { "OVERRIDDEN", 0 } });
+
+    const auto& vertexCombos = shader.shader.getVertex ().getDiscoveredCombos ();
+    CHECK (vertexCombos.at ("RELATIVE_MASK") == 1);
+    CHECK (vertexCombos.at ("NESTED_SAFE") == 2);
+    CHECK (vertexCombos.at ("NO_DEFAULT") == 0);
+    CHECK_FALSE (vertexCombos.contains ("WRONG"));
+    CHECK_FALSE (vertexCombos.contains ("OVERRIDDEN"));
+    CHECK (shader.shader.getFragment ().getDiscoveredCombos ().at ("TONE_MODE") == 2);
+    CHECK (
+	shader.translation.fragmentUniforms
+	== std::set<std::string> { "u_RelativeOn", "u_ToneWarm", "u_NestedTwo", "u_NoDefaultZero", "u_OverriddenZero" }
+    );
+}
