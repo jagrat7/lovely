@@ -53,7 +53,7 @@ jobs:
           cef="$(sed -n 's/^set(CEF_VERSION "\(.*\)")$/\1/p' CMakeLists.txt)"
           test -n "$version" && test -n "$cef"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "name=linux-wallpaperengine-$version-linux-x86_64" >> "$GITHUB_OUTPUT"
+          echo "name=lovely-$version-linux-x86_64" >> "$GITHUB_OUTPUT"
           echo "cef=$cef" >> "$GITHUB_OUTPUT"
 
       - name: Check the tag matches VERSION
@@ -131,15 +131,19 @@ jobs:
           NAME: ${{ needs.build.outputs.name }}
         run: |
           tag="v$VERSION"
+          files=("dist/$NAME.tar.gz" "dist/$NAME.tar.gz.sha256")
+          # the old name, for WallpaperX's Update button: remove after 1.5.1
+          old="linux-wallpaperengine-$VERSION-linux-x86_64"
+          files+=("dist/$old.tar.gz" "dist/$old.tar.gz.sha256")
           # never attach a build of one commit to a tag that names another
           if tagged="$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha 2>/dev/null)" && [ "$tagged" != "$GITHUB_SHA" ]; then
             echo "$tag points at $tagged, but this run built $GITHUB_SHA" >&2
             exit 1
           fi
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "dist/$NAME.tar.gz" "dist/$NAME.tar.gz.sha256" --clobber
+            gh release upload "$tag" "${files[@]}" --clobber
           else
-            gh release create "$tag" "dist/$NAME.tar.gz" "dist/$NAME.tar.gz.sha256" \
-              --target "$GITHUB_SHA" --title "linux-wallpaperengine $VERSION" \
-              --notes "Ready-to-run Linux x86_64 build of linux-wallpaperengine $VERSION. Extract it anywhere and run linux-wallpaperengine from the extracted folder; it needs glibc 2.39 or newer."
+            gh release create "$tag" "${files[@]}" \
+              --target "$GITHUB_SHA" --title "Lovely $VERSION" \
+              --notes "Ready-to-run Linux x86_64 build of Lovely $VERSION. Extract it anywhere and run lovely from the extracted folder; it needs glibc 2.39 or newer."
           fi

@@ -34,7 +34,7 @@ void ApplicationContext::loadSettingsFromArgv () {
     std::optional<std::string> fullscreenWord;
     bool noFullscreenPause = false;
 
-    argparse::ArgumentParser program ("linux-wallpaperengine", LWE_VERSION, argparse::default_arguments::none);
+    argparse::ArgumentParser program ("lovely", LWE_VERSION, argparse::default_arguments::none);
 
     program.add_argument ("-h", "--help")
 	.help ("Prints the help text and exits")
@@ -620,16 +620,16 @@ void ApplicationContext::loadSettingsFromArgv () {
 
     program.add_epilog (
 	"Usage examples:\n"
-	"  linux-wallpaperengine --screen-root HDMI-1 --bg 2317494988 --scaling fill --clamp border\n"
+	"  lovely --screen-root HDMI-1 --bg 2317494988 --scaling fill --clamp border\n"
 	"    Runs the background 2317494988 on screen HDMI-1, scaling it to fill the screen and clamping the UVs to "
 	"the border\n\n"
-	"  linux-wallpaperengine 2317494988\n"
+	"  lovely 2317494988\n"
 	"    Previews the background 2317494988 on a window\n\n"
-	"  linux-wallpaperengine --screen-root HDMI-1 --bg 2317494988 --screen-root HDMI-2 --bg 1108150151\n"
+	"  lovely --screen-root HDMI-1 --bg 2317494988 --screen-root HDMI-2 --bg 1108150151\n"
 	"    Runs two backgrounds on two screens, one on HDMI-1 and the other on HDMI-2\n\n"
-	"  linux-wallpaperengine --screen-root HDMI-1 --screen-root HDMI-2 2317494988\n"
+	"  lovely --screen-root HDMI-1 --screen-root HDMI-2 2317494988\n"
 	"    Runs the background 2317494988 on two screens, one on HDMI-1 and the other on HDMI-2\n\n"
-	"  linux-wallpaperengine --screen-span HDMI-1,HDMI-2 --bg 2317494988 --scaling fill\n"
+	"  lovely --screen-span HDMI-1,HDMI-2 --bg 2317494988 --scaling fill\n"
 	"    Spans the background 2317494988 across HDMI-1 and HDMI-2 as a single stretched wallpaper\n\n"
     );
 

@@ -12,7 +12,7 @@ The engine only listens when you ask it to:
   It also saves its state (below), and frees the screens while an app is fullscreen.
 
 ```
-linux-wallpaperengine --daemon
+lovely --daemon
 ```
 
 On the Wayland desktop that is for every screen that is plugged in, now or later. With

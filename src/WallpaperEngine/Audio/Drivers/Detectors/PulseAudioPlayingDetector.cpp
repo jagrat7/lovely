@@ -95,7 +95,7 @@ PulseAudioPlayingDetector::~PulseAudioPlayingDetector () {
 
 void PulseAudioPlayingDetector::connectContext () {
     this->m_connectStarted = std::chrono::steady_clock::now ();
-    this->m_context = pa_context_new (this->m_mainloopApi, "wallpaperengine");
+    this->m_context = pa_context_new (this->m_mainloopApi, "lovely");
 
     if (this->m_context == nullptr) {
 	this->m_contextLost = true;

@@ -34,8 +34,8 @@ GLFWOpenGLDriver::GLFWOpenGLDriver (const char* windowTitle, ApplicationContext&
     glfwWindowHint (GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint (GLFW_VISIBLE, GLFW_FALSE);
     // set X11-specific hints
-    glfwWindowHintString (GLFW_X11_CLASS_NAME, "linux-wallpaperengine");
-    glfwWindowHintString (GLFW_X11_INSTANCE_NAME, "linux-wallpaperengine");
+    glfwWindowHintString (GLFW_X11_CLASS_NAME, "lovely");
+    glfwWindowHintString (GLFW_X11_INSTANCE_NAME, "lovely");
 
     // for forced window mode, we can set some hints that'll help position the window
     if (context.settings.render.mode == Application::ApplicationContext::EXPLICIT_WINDOW) {
@@ -195,7 +195,7 @@ __attribute__ ((constructor)) void registerGLFWOpenGLDriver () {
     sVideoFactories.registerDriver (
 	ApplicationContext::DESKTOP_BACKGROUND, "x11",
 	[] (ApplicationContext& context, WallpaperApplication& application) -> std::unique_ptr<VideoDriver> {
-	    return std::make_unique<GLFWOpenGLDriver> ("wallpaperengine", context, application);
+	    return std::make_unique<GLFWOpenGLDriver> ("lovely", context, application);
 	}
     );
     sVideoFactories.registerDriver (
@@ -203,14 +203,14 @@ __attribute__ ((constructor)) void registerGLFWOpenGLDriver () {
 	[] (ApplicationContext& context, WallpaperApplication& application) -> std::unique_ptr<VideoDriver> {
 	    const char* title = getenv ("LWE_WINTITLE");
 	    return std::make_unique<GLFWOpenGLDriver> (
-		title != nullptr ? title : "wallpaperengine", context, application
+		title != nullptr ? title : "lovely", context, application
 	    );
 	}
     );
     sVideoFactories.registerDriver (
 	ApplicationContext::NORMAL_WINDOW, DEFAULT_WINDOW_NAME,
 	[] (ApplicationContext& context, WallpaperApplication& application) -> std::unique_ptr<VideoDriver> {
-	    return std::make_unique<GLFWOpenGLDriver> ("wallpaperengine", context, application);
+	    return std::make_unique<GLFWOpenGLDriver> ("lovely", context, application);
 	}
     );
 }

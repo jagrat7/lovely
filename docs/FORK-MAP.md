@@ -330,7 +330,7 @@ All paths are relative to the repository root unless prefixed `upstream:`. Every
 
 - **What it does**: A standalone BUILD_TESTING-only executable (`CMakeLists.txt::lwe-web-frame-probe`) that acts as a fake engine: spawns a real service via `HelperClient`, then runs one of three proofs - frame transport (default; sequence monotonicity, tear-free reads under a forced writer-lap stall, resize generation change), `--verbs` (per-verb behavioral assertions measured as frame-delta over a quiet baseline with a 0.10 floor: clicks, moves, live set-property typing, audio, resize), or `--lifecycle` (teardown-to-zero, SIGKILL respawn with property replay, crash-loop guard timing, then a census of `/proc` comms and `/dev/shm` for orphans). CLI: `--wallpaper=<dir>` (required), `--assets=`, `--seconds=`, `--width/--height/--resize-width/--resize-height/--fps=`, `--verbs|--lifecycle`, `--crashguard=`, `--idle-exit=` (the last two setenv the corresponding env vars, tools/web-frame-probe.cpp::LWE_WEB_IDLE_EXIT_MS).
 - **Where it lives**: New file `tools/web-frame-probe.cpp` (1695 lines).
-- **Coupling**: None - links only `linux-wallpaperengine-lib`.
+- **Coupling**: None - links only `lovely-lib`.
 
 ---
 
@@ -1061,7 +1061,7 @@ These three helper/CEF vars reach the helper via inherited `environ` in `posix_s
 | `LWE_HWDEC` | `Application/Config.cpp::LWE_HWDEC` | mpv `hwdec` property string | `"auto"` |
 | `LWE_MPV_EXTRA_FRAMES` | `GLPlayer.cpp::LWE_MPV_EXTRA_FRAMES` | mpv `hwdec-extra-frames` | `"1"` for NVDEC, else `"2"` |
 | `LWE_MPV_REALSYNC` | `GLPlayer.cpp::LWE_MPV_REALSYNC` | Restore mpv real ARB_sync entry points + direct rendering (fence stubs otherwise) | off |
-| `LWE_WINTITLE` | `Render/Drivers/GLFWOpenGLDriver.cpp::LWE_WINTITLE` | Window title for EXPLICIT_WINDOW mode | `"wallpaperengine"` |
+| `LWE_WINTITLE` | `Render/Drivers/GLFWOpenGLDriver.cpp::LWE_WINTITLE` | Window title for EXPLICIT_WINDOW mode | `"lovely"` |
 | `LWE_OVERLAY_TEXT` | `Render/OverlayLabel.cpp::LWE_OVERLAY_TEXT` | Non-empty string seeds the GL text overlay drawn each frame | off |
 | `LWE_OVERLAY_FONT` | `Render/OverlayLabel.cpp::LWE_OVERLAY_FONT` | Path of the overlay's font face, tried before the built-in DejaVu/Liberation list | built-in list |
 | `LWE_OVERLAY_SIZE` | `Render/OverlayLabel.cpp::LWE_OVERLAY_SIZE` | Heading pixel size at 2160 px viewport height, 8..200; body lines draw at two thirds | 40 |
@@ -1186,7 +1186,7 @@ Ranked by what a porter would actually have to take, using the coupling assessme
 each chapter. "Self-contained" means new files plus at most a few call-site lines.
 
 ### Install route
-- **What it does**: `install.sh` installs through `cmake --install`, which copies the fork's binaries with their permissions from `install(TARGETS)`, and links the engine into `~/.local/bin` both as `linux-wallpaperengine` and as `lwe`, the name under which it is the shell client (chapter 1, "The `lwe` name"). Every binary carries the run path `$ORIGIN:$ORIGIN/lib:$ORIGIN/lib64` in the build tree as well as installed (CMakeLists.txt::CMAKE_BUILD_WITH_INSTALL_RPATH), so it finds its libraries beside itself and never in the working directory, and nothing is rewritten at install time; a separate build run path would end in an empty entry, which the loader reads as the working directory. Every rule of the fork's own sits in one install component and only that component installs, which skips the vendored projects' rules (kissfft benchmarks and tests, the quickjs and glslang tools, the SPIRV-Cross CLI) (CMakeLists.txt::install). The Arch package list carries glm, which the engine includes from more than fifty files (`packaging/archlinux/PKGBUILD`). The package links `/usr/bin/lwe` straight to `/opt/linux-wallpaperengine/linux-wallpaperengine`, not through the `/usr/bin/linux-wallpaperengine` wrapper, so `lwe` keeps its own name and the caller's working directory.
+- **What it does**: `cmake --install` copies the fork's binaries with their permissions from `install(TARGETS)`; the release archive is made from that install (`packaging/release/build.sh`). Run under the name `lwe`, the engine is the shell client (chapter 1, "The `lwe` name"). Every binary carries the run path `$ORIGIN:$ORIGIN/lib:$ORIGIN/lib64` in the build tree as well as installed (CMakeLists.txt::CMAKE_BUILD_WITH_INSTALL_RPATH), so it finds its libraries beside itself and never in the working directory, and nothing is rewritten at install time; a separate build run path would end in an empty entry, which the loader reads as the working directory. Every rule of the fork's own sits in one install component and only that component installs, which skips the vendored projects' rules (kissfft benchmarks and tests, the quickjs and glslang tools, the SPIRV-Cross CLI) (CMakeLists.txt::install).
 - **Tests**: `src/WallpaperEngine/Testing/Cases/RunPath.cpp` reads the run path of the built engine and its library beside the tests binary (DT_RUNPATH, else DT_RPATH) and refuses any entry that is not an absolute folder, `$ORIGIN` or `$ORIGIN/` followed by a folder.
 
 ## Tier 1 - clean lifts (self-contained; hours, not days)

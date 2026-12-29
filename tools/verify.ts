@@ -23,7 +23,7 @@ const HELP = `Runs the real engine on private screens that nobody sees, and keep
   restart [--crash]      quits or kills the engine, and starts it again on what it saved
   stop                   ends it all, and keeps the pictures and engine.log in build/verify
 
-LOVELY_ENGINE is the engine to start; without it, build/output/linux-wallpaperengine.
+LOVELY_ENGINE is the engine to start; without it, build/output/lovely.
 LOVELY_VERIFY is another folder than build/verify, for a second engine beside the first.`;
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));

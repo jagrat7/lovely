@@ -40,7 +40,7 @@ bool hasSpelling (const std::string& text, const std::string& spelling) {
 } // namespace
 
 TEST_CASE ("the engine help text starts with the usage line", "[help]") {
-    CHECK_THAT (std::string (engineHelpText ()), StartsWith ("Usage: linux-wallpaperengine [options] [wallpaper]"));
+    CHECK_THAT (std::string (engineHelpText ()), StartsWith ("Usage: lovely [options] [wallpaper]"));
 }
 
 TEST_CASE ("the engine help text names every spelling the parser registers", "[help]") {
@@ -225,7 +225,7 @@ TEST_CASE ("each entry of the engine help text lists exactly the spellings of it
 }
 
 TEST_CASE ("the engine binary prints the engine help text for -h and --help and exits with status 0", "[help]") {
-    const auto engine = std::filesystem::read_symlink ("/proc/self/exe").parent_path () / "linux-wallpaperengine";
+    const auto engine = std::filesystem::read_symlink ("/proc/self/exe").parent_path () / "lovely";
 
     if (!std::filesystem::exists (engine)) {
 	FAIL ("the engine binary is missing: " << engine.string ());

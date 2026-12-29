@@ -109,7 +109,7 @@ TEST_CASE ("a run path passes only with absolute folders and $ORIGIN", "[runpath
 TEST_CASE ("the engine and its library look for libraries only in absolute folders and $ORIGIN", "[runpath]") {
     const auto folder = std::filesystem::read_symlink ("/proc/self/exe").parent_path ();
 
-    for (const char* name : { "linux-wallpaperengine", "liblinux-wallpaperengine-lib.so" }) {
+    for (const char* name : { "lovely", "liblovely.so" }) {
 	const auto file = folder / name;
 
 	if (!std::filesystem::exists (file)) {

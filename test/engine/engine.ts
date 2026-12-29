@@ -8,7 +8,7 @@ import { Pointer } from "./pointer.ts";
 
 export const LIBRARY = fileURLToPath(new URL("./library", import.meta.url));
 const FILES = fileURLToPath(new URL("./files", import.meta.url));
-export const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/linux-wallpaperengine", import.meta.url)));
+export const ENGINE = resolve(process.env.LOVELY_ENGINE ?? fileURLToPath(new URL("../../build/output/lovely", import.meta.url)));
 
 /** The private sway's two screens, of different sizes so nothing can pass by mixing them up. */
 export const SCREENS = ["HEADLESS-1", "HEADLESS-2"] as const;

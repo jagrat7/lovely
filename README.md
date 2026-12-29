@@ -38,37 +38,35 @@ original engine, and its pictures and transitions are modeled on
 
 If you use WallpaperX, press Install when it asks. There is nothing else to do.
 
-To install it yourself, download `linux-wallpaperengine-<version>-linux-x86_64.tar.gz`
-from the [latest release](https://github.com/jagrat7/lovely/releases/latest). The program
-is called `linux-wallpaperengine`, because WallpaperX looks for that name.
+To install it yourself, download `lovely-<version>-linux-x86_64.tar.gz`
+from the [latest release](https://github.com/jagrat7/lovely/releases/latest).
 
 ```
-mkdir -p ~/.local/lib/linux-wallpaperengine ~/.local/bin
-tar -xzf linux-wallpaperengine-*-linux-x86_64.tar.gz -C ~/.local/lib/linux-wallpaperengine --strip-components=1
-ln -s ~/.local/lib/linux-wallpaperengine/linux-wallpaperengine ~/.local/bin/linux-wallpaperengine
+mkdir -p ~/.local/lib/lovely ~/.local/bin
+tar -xzf lovely-*-linux-x86_64.tar.gz -C ~/.local/lib/lovely --strip-components=1
+ln -s ~/.local/lib/lovely/lovely ~/.local/bin/lovely
 ```
 
 You need a 64-bit Intel or AMD computer, glibc 2.39 or newer (Arch, Fedora 40, Ubuntu
 24.04, Debian 13, or later), and Wallpaper Engine installed through Steam.
 
-On Arch-family systems, `bash install.sh` builds and installs it from this repository
-instead. [More about installing and removing](docs/installing.md).
+[More about installing, updating and removing](docs/installing.md).
 
 ## Run it
 
 Name a screen and a wallpaper, by its Steam Workshop number or its folder:
 
 ```
-linux-wallpaperengine --screen DP-1 --wallpaper 2317494988
+lovely --screen DP-1 --wallpaper 2317494988
 ```
 
 A photo works the same way:
 
 ```
-linux-wallpaperengine --screen DP-1 --wallpaper ~/Pictures/photo.jpg
+lovely --screen DP-1 --wallpaper ~/Pictures/photo.jpg
 ```
 
-Leave out the screen to try it in a window. `linux-wallpaperengine --help` lists every
+Leave out the screen to try it in a window. `lovely --help` lists every
 option, and [the command line guide](docs/command-line.md) explains them.
 
 ## Control it while it runs
@@ -76,7 +74,7 @@ option, and [the command line guide](docs/command-line.md) explains them.
 Start it with `--daemon`, and it waits for commands:
 
 ```
-linux-wallpaperengine --daemon
+lovely --daemon
 ```
 
 Then, from another terminal, tell it what to show:

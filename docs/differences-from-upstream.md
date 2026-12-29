@@ -52,7 +52,7 @@ and documentation.
   the lane system (rotation, schedules, timed advance) and the `lwe-ui` control
   panel are gone, and so are upstream's `--playlist` and `--steamplaylist`.
 - **Releases.** Each `v<version>` tag publishes a ready-to-run x86_64 build,
-  `linux-wallpaperengine-<version>-linux-x86_64.tar.gz`, with its libraries
+  `lovely-<version>-linux-x86_64.tar.gz`, with its libraries
   bundled and a `.sha256` beside it. See [Installing](installing.md).
 
 ## What portghost-dev changed from upstream

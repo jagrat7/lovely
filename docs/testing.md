@@ -17,7 +17,7 @@ the real program on a private screen you won't see, so your own wallpaper is lef
 ```
 cd test/engine
 bun install
-LOVELY_ENGINE=../../build/dev/output/linux-wallpaperengine bun run test
+LOVELY_ENGINE=../../build/dev/output/lovely bun run test
 ```
 
 ## See it for yourself
@@ -37,7 +37,7 @@ If you changed how something looks on purpose, approve the new pictures from
 `test/engine`, and look at them before you commit them:
 
 ```
-LOVELY_APPROVE=1 LOVELY_ENGINE=../../build/dev/output/linux-wallpaperengine bun run pictures
+LOVELY_APPROVE=1 LOVELY_ENGINE=../../build/dev/output/lovely bun run pictures
 ```
 
 For the transitions it is `bun run frames`.
