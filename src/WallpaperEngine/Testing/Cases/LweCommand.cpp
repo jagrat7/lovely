@@ -591,18 +591,24 @@ TEST_CASE ("lwe -j prints the engine's status object on one line", "[lwe]") {
     CHECK (finished.err.empty ());
 }
 
-TEST_CASE ("lwe status against an engine that never answers exits 2", "[lwe]") {
+TEST_CASE ("lwe status against an engine that never answers exits 2", "[lwe][slow]") {
     const ScratchLwe lwe;
     ScratchServer server (lwe.socket (), [] (const std::string&) -> std::optional<std::string> {
 	return std::nullopt;
     });
 
+    const auto asked = std::chrono::steady_clock::now ();
     const auto finished = lwe.run ({ "status" });
+    const auto waited = std::chrono::steady_clock::now () - asked;
+
     CHECK_FALSE (finished.timedOut);
     REQUIRE (WIFEXITED (finished.status));
     CHECK (WEXITSTATUS (finished.status) == 2);
+    CHECK (waited >= std::chrono::milliseconds (2900));
+    CHECK (waited < std::chrono::milliseconds (6000));
     CHECK (finished.out.empty ());
     CHECK (finished.err == "lwe: the engine did not answer within 3 seconds\n");
+    CHECK (server.lines () == std::vector<std::string> { R"({"cmd":"status","id":1})" });
 }
 
 TEST_CASE ("lwe status against a reply it cannot read exits 2", "[lwe]") {
