@@ -7,10 +7,10 @@ two are. It waits until the new one has something to show, so nothing flashes bl
 
 | What | Automatic test |
 |---|---|
-| Fade, wipe, wave and grow look right, and no frame has a color of neither wallpaper | `frames.test.ts` |
-| From and to photos, scenes, videos and web pages | `pictures.test.ts`, `frames.test.ts` |
-| A new `show` in the middle goes on from what is on the screen | `frames.test.ts` |
-| Pausing, unplugging, releasing or restarting in the middle leaves nothing behind | `screens.test.ts`, `engine.tear.ts` |
+| Fade, wipe, wave and grow look right, and no frame has a color of neither wallpaper | `frames.integration.test.ts` |
+| From and to photos, scenes, videos and web pages | `pictures.integration.test.ts`, `frames.integration.test.ts` |
+| A new `show` in the middle goes on from what is on the screen | `frames.integration.test.ts` |
+| Pausing, unplugging, releasing or restarting in the middle leaves nothing behind | `screens.integration.test.ts`, `engine.tear.ts` |
 
 ## How to get to it
 
@@ -41,5 +41,5 @@ tools/verify.ts stop
 
 ## Gotchas
 
-- The pictures are taken at about the middle, not exactly. `frames.test.ts` stops the clock to
+- The pictures are taken at about the middle, not exactly. `frames.integration.test.ts` stops the clock to
   compare them to approved ones.

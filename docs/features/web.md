@@ -7,11 +7,11 @@ with the first page and end when none is left, so the others never pay for them.
 
 | What | Automatic test |
 |---|---|
-| A page is drawn, and comes on once it has painted | `frames.test.ts`, `web.test.ts` |
-| Pages without a workshop id, from outside the library, or beside another page | `web.test.ts` |
+| A page is drawn, and comes on once it has painted | `frames.integration.test.ts`, `web.integration.test.ts` |
+| Pages without a workshop id, from outside the library, or beside another page | `web.integration.test.ts` |
 | The browser ends after the last page | none |
-| A crash of the browser leaves the engine running, and the page comes back | `web.test.ts` |
-| Pages don't need an X server | `web.test.ts`, without WebGL, which needs a graphics card |
+| A crash of the browser leaves the engine running, and the page comes back | `web.integration.test.ts` |
+| Pages don't need an X server | `web.integration.test.ts`, without WebGL, which needs a graphics card |
 
 ## How to get to it
 

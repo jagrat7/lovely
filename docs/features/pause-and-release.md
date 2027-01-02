@@ -7,9 +7,9 @@ by hand, or the engine does it by itself while an app is fullscreen or a listed 
 
 | What | Automatic test |
 |---|---|
-| Pause and resume, for all screens or one | `screens.test.ts`, `engine.tear.ts` |
-| A pause of over 10 seconds stops the video's player, and its picture stays | `video.test.ts` |
-| Release and take back the screens | `screens.test.ts`, `engine.tear.ts` |
+| Pause and resume, for all screens or one | `screens.integration.test.ts`, `engine.tear.ts` |
+| A pause of over 10 seconds stops the video's player, and its picture stays | `video.integration.test.ts` |
+| Release and take back the screens | `screens.integration.test.ts`, `engine.tear.ts` |
 | Release while an app is fullscreen | none; `FullscreenPolicy.cpp` covers the choice alone |
 | Pause or release while a listed program runs | none |
 

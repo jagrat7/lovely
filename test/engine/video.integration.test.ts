@@ -28,6 +28,36 @@ const between = (low: number, high: number) =>
     return is >= low && is <= high ? is : undefined;
   });
 
+const stillPicture = async (otherScreen?: (typeof SCREENS)[number]) => {
+  let stable = 0;
+  let lastBrightness = -1;
+  let lastFrames = -1;
+  return until("the picture to stand still", async () => {
+    const status = await engine.status();
+    const frameCount = status.screens[ONE].frames;
+    const level = now();
+    const otherMoved = !otherScreen || status.screens[otherScreen].frames > 0;
+    if (otherMoved && frameCount === lastFrames && level === lastBrightness) {
+      stable++;
+      if (stable >= 10) return level;
+    } else {
+      stable = 0;
+      lastFrames = frameCount;
+      lastBrightness = level;
+    }
+    return undefined;
+  });
+};
+
+const holdStill = async (seconds: number, expected: number, tolerance = 0, extra?: () => void) => {
+  const start = (await engine.status()).uptime_s;
+  await until(`the picture to stay steady for ${seconds}s`, async () => {
+    extra?.();
+    expect(Math.abs(now() - expected)).toBeLessThanOrEqual(tolerance);
+    return (await engine.status()).uptime_s >= start + seconds ? true : undefined;
+  });
+};
+
 test("a video goes on where it was after a long pause, which stops its player", async () => {
   engine = await Engine.open();
   await ok("show", { path: fileURLToPath(new URL("./videos/brighter.mp4", import.meta.url)), screens: [ONE] });
@@ -35,17 +65,14 @@ test("a video goes on where it was after a long pause, which stops its player", 
   await between(110, 140);
   await ok("pause", { screens: [ONE] });
   await until("both players", () => engine.players() === 2 || undefined);
-  const paused = await until("the picture to stand still", async () => {
-    const was = now();
-    await Bun.sleep(200);
-    return now() === was ? was : undefined;
-  });
+  const paused = await stillPicture(TWO);
 
   // a short pause keeps the player, so that it can go on at once
-  await Bun.sleep(3000);
-  expect(engine.players()).toBe(2);
-  await until("the paused video's player to stop", () => engine.players() === 1 || undefined);
-  expect(now()).toBe(paused);
+  await holdStill(4, paused, 0, () => expect(engine.players()).toBe(2));
+  await until("the paused video's player to stop", () => {
+    expect(now()).toBe(paused);
+    return engine.players() === 1 ? true : undefined;
+  });
   await engine.plug(ONE, false);
   await until("the screen to go", async () => (await engine.status()).screens[ONE].connected ? undefined : true);
   await engine.plug(ONE, true);
@@ -109,20 +136,22 @@ test("a video inside a paused scene stands still during the first 10 seconds", a
   await between(70, 110);
 
   await ok("pause", { screens: [ONE] });
-  await Bun.sleep(200);
-  const paused = now();
-  await Bun.sleep(3000);
-  expect(now()).toBe(paused);
+  const paused = await stillPicture();
+  await holdStill(4, paused, 0);
   await ok("resume", { screens: [ONE] });
-  await Bun.sleep(200);
-  expect(now() - paused).toBeLessThan(20);
+  const resumed = await until("the video to advance after resume", () => {
+    const level = now();
+    return level !== paused ? level : undefined;
+  });
+  expect(resumed).toBeGreaterThan(paused);
+  expect(resumed - paused).toBeLessThan(20);
 
   await between(70, 110);
   await ok("set-speed", { speed: 0, screens: [ONE] });
-  await Bun.sleep(200);
+  const beforeStopFrames = (await engine.status()).screens[ONE].frames;
+  await until("speed 0 to render", async () => (await engine.status()).screens[ONE].frames >= beforeStopFrames + 5 || undefined);
   const stopped = now();
-  await Bun.sleep(2500);
-  expect(Math.abs(now() - stopped)).toBeLessThanOrEqual(2);
+  await holdStill(3, stopped, 2);
 });
 
 const stripeContrast = (picture: Buffer): number => {

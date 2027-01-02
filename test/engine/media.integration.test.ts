@@ -158,12 +158,12 @@ test("a cover address that is empty or leads nowhere is no cover", async () => {
   });
 }, 40_000);
 
-// Regression: the drawing thread waited for the cover of a song that was skipped until it was decoded.
+// Regression: 2337145b, the drawing thread waited for the cover of a song that was skipped until it was decoded.
 test("the picture keeps moving when a song is skipped whose cover takes long", async () => {
   await listen(`Playing\tFour\tSinger\t${cover("red cover")}`, async (sees, play, drawn) => {
     await sees({ sleeve: RED });
-    play(`Playing\tSlow\tSinger\t${cover("slow")}`);
-    await Bun.sleep(700);
+    play(`Playing\tSlowing\tSinger\t${cover("slow")}`);
+    await sees({ title: 7 });
     let last = drawn();
     let since = performance.now();
     let longest = 0;

@@ -52,7 +52,8 @@ const LAUNCH = { volume: 15, speed: 1, mouse: true, audio: true, zoom: 1, color:
 
 const REFUSED = ["show-missing", "unknown-screen", "refused-file", "refused-args"];
 const NOT_ARGS = [{}, { id: "gif", color: "#112233" }, { path: "/a.jpg", color: "#112233" }, { color: "red" },
-  { color: "#12345" }, { color: "#12345g" }, { color: 1122867 }, { id: "gif", padding_color: "112233" }];
+  { color: "#12345" }, { color: "#12345g" }, { color: 1122867 }, { id: "gif", padding_color: "112233" },
+  { id: "mp4", transition: { type: "spin" } }];
 // "" is the folder the files are in
 const NOT_SHOWABLE = ["gone.jpg", "", "./photo.jpg", "text.jpg", "empty.png", "huge.png", "broken-large.png",
   "broken-photo.webp", "broken-video.jpg", "broken-photo.avif", "broken-photo.jxl", "broken-photo.svg"];
@@ -273,10 +274,10 @@ export default test<Act, Expected, { engine: typeof engine }>({
     expect(ok, "only-what-does-not-exist-is-refused").toEqual(!REFUSED.includes(a.op));
     expect(torn, "screens-share-only-what-plays-the-same").toEqual(false);
     if (a.op === "restart" || switched) return;
-    // a setting for one of two screens that share a wallpaper gives that screen its own; no other setting reloads
     const may: readonly ScreenName[] =
       a.op.startsWith("show") || a.op === "clear" ? (a.screens ?? SCREENS)
       : a.op === "speed" || a.op === "mouse" || a.op === "audio" ? (a.screens ?? [])
+      : a.op === "plug" && a.on ? [LOOSE]
       : [];
     expect(reloaded.filter((name) => !may.includes(name)), "no-other-screen-reloads").toEqual([]);
     // a wallpaper that a setting loads again just appears

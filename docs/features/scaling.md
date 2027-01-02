@@ -7,10 +7,10 @@ sharp as at 100%. It stays so when the scale, size or rotation changes.
 
 | What | Automatic test |
 |---|---|
-| Sharp at 1, 1.25, 1.5 and 2, for scenes and photos | `scaling.test.ts` |
-| Still sharp after the scale, size or rotation changes | `scaling.test.ts` |
-| Screens with different scales side by side | `scaling.test.ts` |
-| The wallpaper knows where the pointer is | `scaling.test.ts` |
+| Sharp at 1, 1.25, 1.5 and 2, for scenes and photos | `scaling.integration.test.ts` |
+| Still sharp after the scale, size or rotation changes | `scaling.integration.test.ts` |
+| Screens with different scales side by side | `scaling.integration.test.ts` |
+| The wallpaper knows where the pointer is | `scaling.integration.test.ts` |
 
 ## How to get to it
 

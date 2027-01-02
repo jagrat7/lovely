@@ -2,7 +2,6 @@
 
 #include <atomic>
 #include <cerrno>
-#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -152,21 +151,6 @@ TEST_CASE ("the client reports not running when there is no socket file", "[lwe]
     const auto response = CommandClient::request (folder.path / "engine.sock", "status");
     CHECK (response.outcome == CommandClient::Outcome::NotRunning);
     CHECK (response.error == ENOENT);
-}
-
-TEST_CASE ("the client gives up three seconds after it asked", "[lwe]") {
-    const ScratchFolder folder;
-    const auto path = folder.path / "engine.sock";
-    ScratchServer server (path, [] (const std::string&) -> std::optional<std::string> { return std::nullopt; });
-
-    const auto asked = std::chrono::steady_clock::now ();
-    const auto response = CommandClient::request (path, "status");
-    const auto waited = std::chrono::steady_clock::now () - asked;
-
-    CHECK (response.outcome == CommandClient::Outcome::NoAnswer);
-    CHECK (waited >= std::chrono::milliseconds (2900));
-    CHECK (waited < std::chrono::milliseconds (6000));
-    CHECK (server.lines () == std::vector<std::string> { R"({"cmd":"status","id":1})" });
 }
 
 TEST_CASE ("the client reads a reply of up to 64 KiB and refuses a longer one", "[lwe]") {

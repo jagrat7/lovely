@@ -110,11 +110,13 @@ jobs:
         working-directory: test/engine
         env:
           LOVELY_ENGINE: ${{ github.workspace }}/build/dev/output/lovely
+          LOVELY_TEST_JOBS: "2"
         run: |
           chmod 4755 "$(dirname "$LOVELY_ENGINE")/chrome-sandbox"
           bun install --frozen-lockfile
           bun run typecheck
-          bun run test
+          bun run test:fast
+          bun run run.ts
 
       - uses: actions/upload-artifact@v7
         if: failure() && matrix.preset == 'dev'
