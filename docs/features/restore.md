@@ -7,9 +7,9 @@ restart or a crash, without any other program. If it keeps crashing, it starts e
 
 | What | Automatic test |
 |---|---|
-| Each screen's wallpaper and settings come back | `engine.tear.ts`, `screens.test.ts` |
-| A screen that is away at the restart keeps its wallpaper | `screens.test.ts` |
-| State files of older versions still load | `screens.test.ts` |
+| Each screen's wallpaper and settings come back | `engine.tear.ts`, `screens.integration.test.ts` |
+| A screen that is away at the restart keeps its wallpaper | `screens.integration.test.ts` |
+| State files of older versions still load | `screens.integration.test.ts` |
 | After two crashes in a row it starts empty, until something is shown | `BootGuard.cpp` |
 
 ## How to get to it

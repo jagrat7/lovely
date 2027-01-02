@@ -6,17 +6,17 @@ Wallpaper Engine's video wallpapers, and any video file, play in a loop.
 
 | What | Automatic test |
 |---|---|
-| Video wallpapers play | `frames.test.ts`, `screens.test.ts` |
-| Video files play by their path | `pictures.test.ts`, their first picture; `engine.tear.ts` |
-| The old picture stays until a video has one, without a black gap | `frames.test.ts`, `pictures.test.ts` |
-| One screen plays a video while the other stands still | `pictures.test.ts` |
+| Video wallpapers play | `frames.integration.test.ts`, `screens.integration.test.ts` |
+| Video files play by their path | `pictures.integration.test.ts`, their first picture; `engine.tear.ts` |
+| The old picture stays until a video has one, without a black gap | `frames.integration.test.ts`, `pictures.integration.test.ts` |
+| One screen plays a video while the other stands still | `pictures.integration.test.ts` |
 | Volume | `engine.tear.ts`, only that it is kept |
-| A video plays without the graphics card's decoder, and `status` says so | `routing.test.ts` |
-| A video goes on after the graphics driver was reset | `routing.test.ts` |
-| A video goes on where it was after a long pause, which stops its player | `video.test.ts` |
-| A video sized to the screen stays sharp under zoom, spans and on a larger screen | `video.test.ts` |
-| A video in a paused scene stands still | `video.test.ts` |
-| Decoding on the graphics card, and the memory it takes | `graphics-memory.test.ts`, on a computer with an NVIDIA or AMD card; the check below |
+| A video plays without the graphics card's decoder, and `status` says so | `routing.integration.test.ts` |
+| A video goes on after the graphics driver was reset | `routing.integration.test.ts` |
+| A video goes on where it was after a long pause, which stops its player | `video.integration.test.ts` |
+| A video sized to the screen stays sharp under zoom, spans and on a larger screen | `video.integration.test.ts` |
+| A video in a paused scene stands still | `video.integration.test.ts` |
+| Decoding on the graphics card, and the memory it takes | `graphics-memory.integration.test.ts`, on a computer with an NVIDIA or AMD card; the check below |
 
 ## How to get to it
 

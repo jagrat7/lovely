@@ -8,13 +8,13 @@ then costs next to nothing.
 
 | What | Automatic test |
 |---|---|
-| PNG, JPEG, WebP, BMP, GIF, AVIF, JPEG XL and SVG look right, see-through and turned ones too | `pictures.test.ts` |
-| Animated GIF, WebP and AVIF files move | `pictures.test.ts`, their first picture |
-| A still picture is drawn once, without OpenGL | `pictures.test.ts` |
-| An SVG is sharp at any zoom, and can't load other files or anything from the network | `pictures.test.ts` |
-| A plain color fills a screen | `pictures.test.ts` |
-| The padding color fills what any wallpaper leaves empty, and shows behind see-through parts of a picture | `pictures.test.ts` |
-| `nearest` keeps the pixels of pixel art sharp | `pictures.test.ts` |
+| PNG, JPEG, WebP, BMP, GIF, AVIF, JPEG XL and SVG look right, see-through and turned ones too | `pictures.integration.test.ts` |
+| Animated GIF, WebP and AVIF files move | `pictures.integration.test.ts`, their first picture |
+| A still picture is drawn once, without OpenGL | `pictures.integration.test.ts` |
+| An SVG is sharp at any zoom, and can't load other files or anything from the network | `pictures.integration.test.ts` |
+| A plain color fills a screen | `pictures.integration.test.ts` |
+| The padding color fills what any wallpaper leaves empty, and shows behind see-through parts of a picture | `pictures.integration.test.ts` |
+| `nearest` keeps the pixels of pixel art sharp | `pictures.integration.test.ts` |
 | A broken, huge or missing file is refused, and the old wallpaper stays | `engine.tear.ts`, `test/fuzz` |
 
 ## How to get to it

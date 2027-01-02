@@ -11,14 +11,21 @@ cmake --build --preset dev -j$(nproc)
 ctest --preset dev
 ```
 
-Those are the unit tests, which check the code piece by piece. The engine tests start
+Those are the unit tests, which check the code piece by piece (to skip the 3-second CLI
+timeout check while iterating, run `./build/dev/output/tests '~[slow]'`). The engine tests start
 the real program on a private screen you won't see, so your own wallpaper is left alone:
 
 ```
 cd test/engine
 bun install
+bun run test:fast
 LOVELY_ENGINE=../../build/dev/output/lovely bun run test
 ```
+
+`bun run test:fast` runs only the pure TypeScript property tests (`*.test.ts`). `bun run test`
+runs `test:fast` first and then schedules the real-engine suites (`*.integration.test.ts`) and
+sharded Tear model checks (`engine.tear.ts`) in parallel under `LOVELY_TEST_JOBS` (default `4`
+locally, `2` in CI). Run `bun run settings` for the sharded Tear suite alone.
 
 ## See it for yourself
 
